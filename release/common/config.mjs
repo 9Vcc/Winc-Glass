@@ -1,10 +1,14 @@
-// Release build inputs: update channel and public key, signing thumbprint, and MSI version.
+// Release build inputs: update manifest locations and public key, signing thumbprint, and MSI version.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { publicKey, signingKey } from "./update-signing.mjs";
 import { workspaceVersion } from "./version.mjs";
 
 export const version = () => workspaceVersion();
+
+export const GITHUB_REPOSITORY = "9Vcc/Winc-Glass";
+export const DEFAULT_CNB_REPOSITORY = "MR9vcc/WincGlass-Updater";
+export const MANIFEST_FILE = "update-windows.json";
 
 export function msiVersion(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
@@ -19,29 +23,44 @@ export function msiVersion(version) {
   return `${core}.${revision}`;
 }
 
-// The update channel served by winc.si. Packages and appcasts are deployed under its URL; a
-// prerelease version (with "-", such as 1.2.0-beta.1) goes to the beta channel.
-export const channelOf = (version) => version.includes("-") ? "beta" : "stable";
-export const channelBase = (version) => `https://winc.si/releases${channelOf(version) === "beta" ? "/beta" : ""}`;
+export const githubManifestUrl = (repository = GITHUB_REPOSITORY) =>
+  `https://github.com/${repository}/releases/latest/download/${MANIFEST_FILE}`;
 
-function releaseConfig({ version, thumbprint, key }) {
+export function cnbRepository(env = process.env) {
+  const value = (env.CNB_REPO ?? "").trim();
+  return value || DEFAULT_CNB_REPOSITORY;
+}
+
+export const cnbManifestUrl = (repo) =>
+  `https://cnb.cool/${repo}/-/git/raw/main/${MANIFEST_FILE}`;
+
+function releaseConfig({ version, thumbprint, key, cnbRepo }) {
+  if (!/^[^/]+\/[^/]+$/.test(cnbRepo)) throw new Error("CNB_REPO must be in group/repo form");
   if (thumbprint && !/^[0-9A-Fa-f]{40}$/.test(thumbprint)) throw new Error("--thumbprint must be a 40-digit SHA-1 certificate thumbprint");
   return {
-    version, channel: channelOf(version), productName: "winc", identifier: "com.deeix.winc",
+    version, productName: "winc", identifier: "com.deeix.winc",
     msiVersion: msiVersion(version), certificateThumbprint: thumbprint?.toUpperCase() ?? "",
-    updateChannels: `${channelOf(version)}=${channelBase(version)}`, updatePublicKey: publicKey(key),
+    updateGithubManifest: githubManifestUrl(), updateCnbRepo: cnbRepo,
+    updateCnbManifest: cnbManifestUrl(cnbRepo), updatePublicKey: publicKey(key),
   };
 }
 
 function main() {
   const args = process.argv.slice(2);
   const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
-  const config = releaseConfig({ version: version(), thumbprint: value("--thumbprint"), key: signingKey() });
+  const config = releaseConfig({
+    version: version(), thumbprint: value("--thumbprint"), key: signingKey(),
+    cnbRepo: value("--cnb-repo") ?? cnbRepository(),
+  });
   if (value("--output")) writeFileSync(value("--output"), `${JSON.stringify(config)}\n`);
   else process.stdout.write(`${JSON.stringify(config)}\n`);
   if (process.env.GITHUB_ENV) {
-    appendFileSync(process.env.GITHUB_ENV,
-      `WINC_UPDATE_CHANNELS=${config.updateChannels}\nWINC_UPDATE_PUBLIC_KEY=${config.updatePublicKey}\n`);
+    appendFileSync(process.env.GITHUB_ENV, [
+      `WINC_UPDATE_GITHUB_MANIFEST=${config.updateGithubManifest}`,
+      `WINC_UPDATE_CNB_REPO=${config.updateCnbRepo}`,
+      `WINC_UPDATE_CNB_MANIFEST=${config.updateCnbManifest}`,
+      `WINC_UPDATE_PUBLIC_KEY=${config.updatePublicKey}`,
+    ].join("\n") + "\n");
   }
 }
 

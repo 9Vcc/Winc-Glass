@@ -1,40 +1,38 @@
-// Sign native payloads and Sparkle feeds before a platform's artifact is uploaded.
-import { mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+// Sign the native installers and write the metadata each platform contributes to update-windows.json.
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { releaseAssets, requireFile } from "./collect-assets.mjs";
-import { channelBase, version as currentVersion } from "./config.mjs";
-import { signingKey, signBytes, signFeed, verifyFeed, verificationKey, publicKey } from "./update-signing.mjs";
+import { version as currentVersion } from "./config.mjs";
+import { signBytes, signingKey } from "./update-signing.mjs";
 
-const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-
-// Download URLs point at the update channel on winc.si, which serves each version's files.
-function signUpdates({ platform, version, bundle, key }) {
+function signUpdates({ platform, version, bundle, out, key }) {
   const specs = releaseAssets(platform, version);
   const packages = specs.filter((spec) => spec.update);
   for (const spec of packages) requireFile(join(bundle, spec.directory, spec.name));
-  const items = [];
+  const installers = {};
   for (const spec of packages) {
-    const file = join(bundle, spec.directory, spec.name);
-    const signature = signBytes(readFileSync(file), key);
-    const arch = platform.endsWith("-arm64") ? "aarch64" : "x86_64";
-    const url = `${channelBase(version)}/${encodeURIComponent(spec.name)}`;
-    items.push(`    <item>\n      <title>${escape(version)}</title>\n      <sparkle:version>${escape(version)}</sparkle:version>\n      <sparkle:shortVersionString>${escape(version)}</sparkle:shortVersionString>\n      <enclosure url="${escape(url)}" length="${statSync(file).size}" type="application/octet-stream" sparkle:os="windows" arch="${arch}" installer="${spec.directory}" sparkle:edSignature="${signature}"/>\n    </item>\n`);
+    const bytes = readFileSync(join(bundle, spec.directory, spec.name));
+    installers[spec.directory] = {
+      name: spec.name,
+      length: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      signature: signBytes(bytes, key),
+    };
   }
-  const xml = `<?xml version="1.0" encoding="utf-8"?>\n<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n  <channel>\n    <title>winc</title>\n${items.join("")}  </channel>\n</rss>\n`;
-  const feed = signFeed(xml, key);
-  if (!verifyFeed(feed, verificationKey(publicKey(key)))) throw new Error("Invalid appcast signature");
-  const spec = specs.find((spec) => spec.feed);
-  mkdirSync(join(bundle, spec.directory), { recursive: true });
-  writeFileSync(join(bundle, spec.directory, spec.name), feed);
-  return feed;
+  const meta = { version, platform, installers };
+  mkdirSync(out, { recursive: true });
+  const target = join(out, `update-meta-${platform}.json`);
+  writeFileSync(target, `${JSON.stringify(meta, null, 2)}\n`);
+  return target;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2);
     const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
-    if (!value("--platform") || !value("--bundle")) throw new Error("--platform and --bundle are required");
-    signUpdates({ platform: value("--platform"), version: currentVersion(), bundle: value("--bundle"), key: signingKey() });
+    if (!value("--platform") || !value("--bundle") || !value("--out")) throw new Error("--platform, --bundle and --out are required");
+    console.log(signUpdates({ platform: value("--platform"), version: currentVersion(), bundle: value("--bundle"), out: value("--out"), key: signingKey() }));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

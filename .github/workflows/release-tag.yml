@@ -1,11 +1,10 @@
 name: Release Tag
 
-# Every merge into main is a release: tag the version in the VERSION file as
-# `v<version>` and start the Release workflow, which opens a draft release. Publishing the draft is
-# still a human step. A push whose version is already tagged fails, because the version was not
-# raised; the "Release version" check on pull requests into main stops that before the merge.
-# A manual run with the version already tagged does nothing, so a failed release can be retried by
-# running the Release workflow on the existing tag.
+# Every push to winc-glass is a release: tag the version in the VERSION file as `v<version>` and
+# start the Release workflow, which publishes the GitHub Release and mirrors it to CNB. A push
+# whose version is already tagged fails, because the version was not raised. A manual run with
+# the version already tagged does nothing, so a failed release can be retried by running the
+# Release workflow on the existing tag.
 #
 # The tag is pushed with GITHUB_TOKEN, and events raised that way do not start
 # other workflows, so they are started explicitly via workflow_dispatch (the
@@ -13,7 +12,7 @@ name: Release Tag
 
 on:
   push:
-    branches: [main]
+    branches: [winc-glass]
   workflow_dispatch:
 
 permissions:
@@ -28,9 +27,9 @@ concurrency:
 jobs:
   tag:
     name: Tag and dispatch
-    # Only main of this repository is released: a manual run on another branch would tag and build
-    # a commit that has not been merged, and a fork has no signing secrets.
-    if: github.repository == 'DEEIX-AI/Winc' && github.ref == 'refs/heads/main'
+    # Only winc-glass of this repository is released: a manual run on another branch would tag and
+    # build a commit that has not been merged, and a fork has no signing secrets.
+    if: github.repository == '9Vcc/Winc-Glass' && github.ref == 'refs/heads/winc-glass'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

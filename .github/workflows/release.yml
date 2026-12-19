@@ -31,7 +31,7 @@ jobs:
   dispatch:
     name: Dispatch release on its tag
     if: >-
-      github.repository == 'DEEIX-AI/Winc'
+      github.repository == '9Vcc/Winc-Glass'
       && inputs.release_tag != '' && github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     permissions:
@@ -51,7 +51,7 @@ jobs:
     name: Prepare shared inputs
     # Forks have no signing secrets; the later jobs need this one and are skipped with it.
     if: >-
-      github.repository == 'DEEIX-AI/Winc'
+      github.repository == '9Vcc/Winc-Glass'
       && (inputs.release_tag == '' || github.ref_type == 'tag')
     uses: ./.github/workflows/release-prepare.yml
     with:
@@ -97,7 +97,7 @@ jobs:
           overwrite: true
 
   # The packages do not carry the remote servers: the app downloads the one an SSH host needs
-  # from the update channel. They become release assets here, deployed to winc.si with the rest.
+  # from the update source. They become release assets here, published to GitHub and CNB with the rest.
   server-assets:
     name: Stage remote servers
     needs: [prepare, windows-servers]
@@ -159,10 +159,13 @@ jobs:
     secrets: inherit
 
   publish:
-    name: Assemble draft release
+    name: Publish release
     needs: [prepare, server-assets, windows-x64, windows-arm64]
     if: needs.prepare.outputs.release-tag != ''
     runs-on: ubuntu-24.04
+    environment:
+      name: release
+      deployment: false
     permissions:
       contents: write
     steps:
@@ -184,12 +187,31 @@ jobs:
           pattern: release-assets-*
           path: release-assets
           merge-multiple: true
-      # One writer creates the draft and SHA256SUMS only after both targets pass
-      # verification. Publishing the draft, and deploying it to winc.si, remain human steps.
-      - name: Upload release assets
+      - name: Download update metadata
+        uses: actions/download-artifact@v8
+        with:
+          pattern: update-meta-*
+          path: update-meta
+          merge-multiple: true
+      # One writer generates update-windows.json, writes SHA256SUMS, and publishes the GitHub
+      # Release only after both targets pass verification.
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source-sha }}
-        run: node release/common/publish.mjs --tag "$RELEASE_TAG" --sha "$SOURCE_SHA" --dir release-assets
+        run: node release/common/publish.mjs --tag "$RELEASE_TAG" --sha "$SOURCE_SHA" --dir release-assets --meta update-meta
+      # Mirrors the release assets and writes the CNB update-windows.json. The same tag may be
+      # replaced on retry; older releases and tags are always kept.
+      - name: Publish to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO || 'MR9vcc/WincGlass-Updater' }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
+        run: |
+          if [[ -z "$CNB_TOKEN" ]]; then
+            echo "::notice::CNB_TOKEN is not configured; skipping the CNB release and update manifest"
+            exit 0
+          fi
+          node release/common/publish-cnb.mjs --tag "$RELEASE_TAG" --dir release-assets --meta update-meta

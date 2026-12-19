@@ -1,30 +1,31 @@
-# Releasing winc (Windows)
+# Releasing Winc (Windows)
 
-Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
-dispatches the Release workflow on that tag, builds the Windows x64 and arm64 packages, and
-assembles one **draft** GitHub Release. A maintainer reviews and publishes the draft. No build job
-uploads directly to a Release.
+Every push to the default branch `winc-glass` is a release. The Release Tag workflow creates the
+annotated tag `v<version>`, explicitly dispatches the Release workflow on that tag, builds the
+Windows x64 and arm64 packages, publishes a GitHub Release directly (no draft review step), and
+mirrors the release assets and `update-windows.json` to the CNB updater repository.
 
-Raise the version on `dev` before opening the pull request into `main`: its "Release version" check
-fails while the version is already tagged, and a push to `main` with such a version fails instead
-of releasing it again. To retry a failed build, rerun the Release workflow on the existing tag.
+Raise the version in `VERSION` before pushing to `winc-glass`: the tag workflow fails while the
+version is already tagged, instead of releasing it again. To retry a failed build, rerun the
+Release workflow on the existing tag; the same tag's assets are replaced. Older releases and tags
+are never removed on GitHub or CNB.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `.github/workflows/release-tag.yml` | Tags each merge into `main` and starts the Release workflow |
-| `.github/workflows/release.yml` | Entry point: prepare, the Windows builds, and the draft |
+| `.github/workflows/release-tag.yml` | Tags each push to `winc-glass` and starts the Release workflow |
+| `.github/workflows/release.yml` | Entry point: prepare, Windows builds, GitHub publication and CNB mirror |
 | `.github/workflows/release-prepare.yml` | Resolves the source commit and release tag |
-| `.github/workflows/release-windows.yml` | Reusable Windows x64/arm64 build and packaging job |
+| `.github/workflows/release-windows.yml` | Reusable Windows x64/arm64 build, signing and packaging job |
 | `.github/actions/build-setup/` | Shared source check and toolchain setup; pins the release Rust version |
 | `release/windows/` | `package.ps1` (NSIS, MSI, portable zip), `sign.ps1`, `signpath.ps1`, `verify.ps1`, `conpty.ps1`, installer templates |
-| `release/common/` | Shared by the release steps: version, build config, update signing, remote servers, asset staging, publication |
+| `release/common/` | Shared by the release steps: version, build config, update metadata signing, remote servers, manifests, GitHub/CNB publication |
 
 ## Version and source
 
 The release version is the single line of the `VERSION` file at the repository root. To prepare a
-version, edit that file, commit it, then merge into `main`. The program reads the same file at
+version, edit that file, commit it, then push to `winc-glass`. The program reads the same file at
 compile time through the `winc-version` crate.
 
 The crates themselves carry no version: Cargo hashes a package's version into its build
@@ -34,22 +35,24 @@ version. The Release workflow rejects a `Cargo.lock` that does not match `Cargo.
 does not equal `v<version>`, a checkout that differs from the workflow's immutable commit, or a
 tag that moved after the build began.
 
-The Release workflow can also be dispatched manually. With `release_tag` set, a branch-context request
-dispatches a new run on that existing tag. With no tag selected, a branch run builds downloadable
-Actions artifacts and does not create a Release. The builds sign the update feed, so a branch run
-needs that branch added to the `release` environment's deployment branches first. An existing
-version tag is not recreated; rerun the Release workflow on that tag to retry a failed build.
+The Release workflow can also be dispatched manually. With `release_tag` set, a branch-context
+request dispatches a new run on that existing tag. With no tag selected, a branch run builds
+downloadable Actions artifacts and does not create a Release. The builds sign update metadata, so
+a branch run needs that branch added to the `release` environment's deployment branches first. An
+existing version tag is not recreated; rerun the Release workflow on that tag to retry a failed
+build.
 
 ## Signing configuration
 
 Store private values as **Secrets** of the `release` environment (**Settings → Environments →
 release**), not as repository Secrets, Variables or committed files. The environment admits only
 `v*` tags and needs a maintainer's approval, so a workflow changed on a branch cannot read the
-keys. Each release run waits for that approval before the Windows builds start.
+keys. Each release run waits for that approval before the Windows builds and publication start.
 
 | Secrets | Purpose |
 | --- | --- |
-| `WINC_UPDATE_PRIVATE_KEY` | Required: contents of a current Sparkle exported key file, base64 encoding a 32-byte Ed25519 seed |
+| `WINC_UPDATE_PRIVATE_KEY` | Required: contents of an exported Ed25519 key file, base64 encoding a 32-byte seed; signs every NSIS and MSI installer |
+| `CNB_TOKEN` | Required for CNB publication: CNB access token with `repo-release:rw` and `repo-code:rw` on the updater repository. If unset, the CNB step prints a notice and is skipped |
 | `SIGNPATH_API_TOKEN` | Optional Windows Authenticode provider via [SignPath](https://signpath.io); pair with `release` environment Variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, and optional `SIGNPATH_SIGNING_POLICY` (defaults to `release-signing`) |
 | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional local Windows Authenticode provider; certificate is a base64-encoded PFX |
 
@@ -58,16 +61,17 @@ A complete SignPath configuration takes priority over a local Windows PFX certif
 signing the NSIS and MSI installers via `winc-installers`). Partial provider configuration fails;
 without a Windows signing provider, installers are unsigned. Updater signatures remain mandatory.
 
-`WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
-it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
-tools, generate a dedicated Winc key and export it using
-`generate_keys --account com.deeix.winc`, followed by
-`generate_keys --account com.deeix.winc -x <private-key-file>`. Use the exported file's contents as
-the Secret; do not commit it. Older 96-byte Sparkle exports are rejected.
-Keep this key across releases: an installed application trusts the public key embedded in its build.
+`WINC_UPDATE_PRIVATE_KEY` is an Ed25519 seed that signs every update package (the installer's
+SHA-256 and signature are stored in the signed update metadata). Store it in the `release`
+environment; it is never shared with other projects. Generate a dedicated Winc key and encode its
+32-byte seed as standard base64 with padding; do not commit it. Older 96-byte exports are rejected.
+Keep this key across releases: an installed application trusts the public key embedded in its
+build.
 
-The build derives `WINC_UPDATE_PUBLIC_KEY` from that seed and `WINC_UPDATE_CHANNELS` from the
-version through `release/common/config.mjs`. Neither needs a repository Variable.
+The build derives the compilation variables through `release/common/config.mjs`:
+`WINC_UPDATE_GITHUB_MANIFEST`, `WINC_UPDATE_CNB_REPO`, `WINC_UPDATE_CNB_MANIFEST`, and
+`WINC_UPDATE_PUBLIC_KEY`. `WINC_UPDATE_CNB_REPO` defaults to `MR9vcc/WincGlass-Updater` and can be
+overridden with the repository Variable `CNB_REPO`.
 
 ## Release assets
 
@@ -79,9 +83,9 @@ version through `release/common/config.mjs`. Neither needs a repository Variable
 | `Winc-<version>-windows-arm64-setup.exe` | NSIS installer (ARM64) |
 | `Winc-<version>-windows-arm64.msi` | MSI installer (ARM64) |
 | `Winc-<version>-windows-arm64-portable.zip` | Portable zip (ARM64) |
-| `appcast-windows.xml`, `appcast-windows-arm64.xml` | Signed in-app update feeds |
+| `update-windows.json` | Signed in-app update manifest for GitHub Releases; the CNB manifest is written to the updater repository's `main` branch |
 | `winc-server-<version>-Windows-x86_64`, `winc-server-<version>-Windows-aarch64` | Remote server programs for Windows SSH hosts |
-| `SHA256SUMS` | Checksums of the release assets |
+| `SHA256SUMS` | Checksums of the release assets, including `update-windows.json` |
 
 The Windows build also compiles the WSL file watcher (`winc-watch`) for Linux targets; it is
 shipped inside the Windows packages and runs in WSL distributions, not as a separate release build.
@@ -100,42 +104,69 @@ Both read the published GitHub Release; neither is built here.
   update itself: it finds Scoop's record beside `winc.exe` and tells the user to run
   `scoop update winc`.
 
-### Update channel (winc.si)
+## Update sources (GitHub and CNB)
 
-The workflows only produce these files; winc.si deploys them and serves the update channel. The
-contract between the two:
+The app checks the JSON manifest from the source selected in Settings (`update.source`: `github`,
+the default, or `cnb`). No Sparkle appcast or `winc.si` update channel is used.
 
-| Version | Channel URL built into the app |
-| --- | --- |
-| Release, such as `1.2.0` | `https://winc.si/releases` |
-| Prerelease, such as `1.2.0-beta.1` | `https://winc.si/releases/beta` |
+| Source | Manifest URL | Package URL |
+| --- | --- | --- |
+| GitHub Releases | `https://github.com/9Vcc/Winc-Glass/releases/latest/download/update-windows.json` | `https://github.com/9Vcc/Winc-Glass/releases/download/v<version>/<file>` |
+| CNB updater | `https://cnb.cool/MR9vcc/WincGlass-Updater/-/git/raw/main/update-windows.json` | `https://cnb.cool/MR9vcc/WincGlass-Updater/-/releases/download/v<version>/<file>` |
 
-The app reads `<channel URL>/appcast-windows.xml` (or `appcast-windows-arm64.xml`), and each
-appcast's download URLs are `<channel URL>/<file name>`. To ship a version, deploy its appcasts and
-the files they list to that URL, together with its two `winc-server-<version>-Windows-*` files.
-Keep the servers of every released version there: an installed version downloads its own servers
-whenever it meets a new kind of host, and cannot connect to one without them. Appcasts are signed,
-so winc.si must serve them unchanged. The channel URL is defined once, in `channelBase` in
-`release/common/config.mjs`.
+The manifest generated by `release/common/release-manifest.mjs` has this shape:
 
-The in-app release notes are not part of a channel. The app reads
-`https://winc.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;
-winc.si generates these files from its changelog. Each release starts with a `## <version> · <date>`
-line, which the app uses to pick the releases to show (`crates/winc-app/src/release_notes.rs`).
+```json
+{
+  "version": "0.3.798",
+  "page": "https://github.com/9Vcc/Winc-Glass/releases/tag/v0.3.798",
+  "pub_date": "2026-12-19T00:00:00.000Z",
+  "platforms": {
+    "windows-x64": {
+      "nsis": { "url": "...", "length": 123, "sha256": "64-hex", "signature": "base64-ed25519" },
+      "msi": { "url": "...", "length": 456, "sha256": "64-hex", "signature": "base64-ed25519" }
+    },
+    "windows-arm64": { "nsis": {}, "msi": {} }
+  }
+}
+```
+
+The client chooses `windows-x64` or `windows-arm64` and `nsis` or `msi` (a portable installation
+only reads the version to show an update notice). It verifies the download's length, SHA-256 and
+Ed25519 signature before installing or preparing the update.
+
+The GitHub manifest is served from `releases/latest`: the GitHub Release must be published (not a
+draft) and must not be a prerelease. The publish job creates the GitHub Release directly with
+`draft: false`; a prerelease version (`-` in the version) is published with `prerelease: true`, so
+`releases/latest` will not point at it.
+
+The CNB updater repository root `update-windows.json` on `main` points at CNB Release attachments
+for the matching tag. Both GitHub and CNB keep every historical Release and tag: an installed
+version downloads its own `winc-server-<version>-<system>` from the Release with its version tag
+whenever it meets a new kind of host, and cannot connect to one without it. CNB publication on a
+retry replaces only the same tag's Release and pushes the root manifest; it never prunes old
+releases or tags. When the CNB token is configured, the updater repository is created on first
+publish if it is still empty.
+
+The in-app release notes and download links still point at `winc.si` (`crates/winc-app/src/release_notes.rs`)
+and are independent of the update source.
 
 Windows NSIS installations are per-user; MSI installations are per-machine and use the fixed
 UpgradeCode `00FDC6A5-D527-59AE-B4A5-E051B25222F3`. Do not change it between releases. Each installer
-writes `winc-installation` beside the executable. The updater selects the matching NSIS/MSI
-enclosure, verifies its signature, waits for the app to exit, installs silently, and restarts only
-when requested. MSI updates request elevation when required. Portable installations continue to use
-manual updates.
+writes `winc-installation` beside the executable. The updater selects the matching NSIS/MSI entry,
+verifies its length, SHA-256 and Ed25519 signature, waits for the app to exit, installs silently,
+and restarts only when requested. MSI updates request elevation when required. Portable
+installations continue to use manual updates.
 
 ## Verification and publication
 
 Before uploading, Windows checks signatures and exercises NSIS/MSI installation and the update
-launcher using paths containing spaces.
+launcher using paths containing spaces. Each architecture build signs its installers and uploads
+`update-meta-windows-<arch>` metadata (`name`, `length`, `sha256`, `signature`).
 
-The single publication job requires both verified Windows target artifacts. It refuses missing,
-duplicate or unexpected assets, multiple drafts for the tag, and replacing an already published
-Release. Retrying a draft replaces the same expected asset names. Publishing remains a manual
-action after reviewing the draft, release notes and checksums.
+The single publication job downloads `release-assets-*` and `update-meta-*`. It refuses missing,
+duplicate or unexpected assets, stale metadata, length or SHA-256 mismatches, and invalid
+signatures. It generates the GitHub `update-windows.json`, writes `SHA256SUMS` (including the
+manifest), publishes the GitHub Release directly, and replaces the same tag's assets on retry. It
+then mirrors the assets to the CNB updater repository and pushes the CNB `update-windows.json` to
+`main`; older releases and tags are left untouched.

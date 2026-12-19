@@ -4,16 +4,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { msiVersion, version as currentVersion } from "./config.mjs";
 
-// Each platform's files: [bundle directory, file suffix, role]. "update" payloads are listed in the
-// platform's signed appcast; "feed" is the appcast itself, under its fixed name.
+// Each platform's files: [bundle directory, file suffix, role]. "update" installers are signed and
+// listed in update-windows.json; "download" files are only offered on the release page.
 const specifications = {
   "windows-x64": [
     ["nsis", "-setup.exe", "update"], ["msi", ".msi", "update"], ["portable", "-portable.zip", "download"],
-    ["updates", "appcast-windows.xml", "feed"],
   ],
   "windows-arm64": [
     ["nsis", "-setup.exe", "update"], ["msi", ".msi", "update"], ["portable", "-portable.zip", "download"],
-    ["updates", "appcast-windows-arm64.xml", "feed"],
   ],
 };
 export const releasePlatforms = Object.keys(specifications);
@@ -21,9 +19,9 @@ export const releasePlatforms = Object.keys(specifications);
 export function releaseAssets(platform, version) {
   msiVersion(version);
   if (!specifications[platform]) throw new Error(`unsupported release platform: ${platform}`);
-  const assets = specifications[platform].map(([directory, suffix, role]) => ({
-    directory, extension: suffix, update: role === "update", feed: role === "feed",
-    name: role === "feed" ? suffix : `Winc-${version}-${platform}${suffix}`,
+  const assets = specifications[platform].map(([directory, extension, role]) => ({
+    directory, extension, update: role === "update",
+    name: `Winc-${version}-${platform}${extension}`,
   }));
   return assets;
 }
@@ -36,7 +34,7 @@ function collectReleaseAssets({ platform, version, bundle, out }) {
   const plan = [];
   for (const spec of releaseAssets(platform, version)) {
     const directory = join(bundle, spec.directory);
-    const matches = existsSync(directory) ? readdirSync(directory).filter((name) => spec.feed ? name === spec.name : name.endsWith(spec.extension)) : [];
+    const matches = existsSync(directory) ? readdirSync(directory).filter((name) => name.endsWith(spec.extension)) : [];
     if (matches.length !== 1 || matches[0] !== spec.name) throw new Error(`expected one ${spec.name} in ${directory}`);
     plan.push({ from: join(directory, spec.name), to: join(out, spec.name) });
   }

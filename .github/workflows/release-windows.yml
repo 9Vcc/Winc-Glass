@@ -126,6 +126,7 @@ jobs:
       - name: Configure build
         env:
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+          CNB_REPO: ${{ vars.CNB_REPO || 'MR9vcc/WincGlass-Updater' }}
         run: |
           args=()
           if [[ -n "${WINDOWS_CERTIFICATE_THUMBPRINT:-}" ]]; then
@@ -236,12 +237,12 @@ jobs:
         if: env.WINDOWS_SIGNING_PROVIDER == 'signpath'
         shell: pwsh
         run: ./release/windows/signpath.ps1 -Phase apply-installers -Target $env:TARGET
-      - name: Sign the update feed
+      - name: Sign update metadata
         env:
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
         run: |
-          node release/common/sign-updates.mjs --platform "$PLATFORM" --bundle "target/$TARGET/release/bundle"
-          cargo test --locked --target "$TARGET" -p winc-app updates::tests::release_appcast_matches_packages -- --ignored
+          node release/common/sign-updates.mjs --platform "$PLATFORM" \
+            --bundle "target/$TARGET/release/bundle" --out "$RUNNER_TEMP/update-meta"
       - name: Verify Windows signatures
         shell: pwsh
         run: |
@@ -281,6 +282,13 @@ jobs:
         run: |
           node release/common/collect-assets.mjs --platform "$PLATFORM" \
             --bundle "target/$TARGET/release/bundle" --out "$RUNNER_TEMP/release-assets"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-meta-windows-${{ inputs.arch }}
+          path: ${{ runner.temp }}/update-meta
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
       # GitHub provides attestations for public repositories only, so private builds skip this.
       # The action records the workflow, commit, and run as SLSA provenance.
       - name: Attest Windows build provenance
