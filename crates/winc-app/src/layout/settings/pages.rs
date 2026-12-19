@@ -118,6 +118,7 @@ impl SettingsPage {
                 // 关闭最后一个窗口总是退出，不列出「随最后一个窗口退出」。
                 let window = vec![
                     S::RestoreWindow,
+                    S::OpenFolderInNewWindow,
                     S::OpenFilesInNewWindow,
                     S::CloseWhenEmpty,
                     S::ConfirmClose,
@@ -617,6 +618,7 @@ impl Setting {
             | S::RestoreFolder
             | S::StartupView
             | S::RestoreWindow
+            | S::OpenFolderInNewWindow
             | S::OpenFilesInNewWindow
             | S::RecordRecentFolders
             | S::RecordRecentFiles => SettingsPage::General,
