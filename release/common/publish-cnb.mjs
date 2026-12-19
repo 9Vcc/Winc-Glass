@@ -15,6 +15,7 @@ import { resolveVerifyUrl } from "./cnb-release-utils.mjs";
 import { releaseAssets, releasePlatforms, requireFile } from "./collect-assets.mjs";
 import { DEFAULT_CNB_REPOSITORY, MANIFEST_FILE, version as currentVersion } from "./config.mjs";
 import { writeReleaseManifest } from "./release-manifest.mjs";
+import { releaseNotesSection, releaseNotesSource } from "./release-notes.mjs";
 import { serverAsset, serverSystems } from "./servers.mjs";
 
 const API = "https://api.cnb.cool";
@@ -160,7 +161,7 @@ async function createRelease({ repository, tag, version, token }) {
     body: {
       tag_name: tag,
       name: `Winc ${tag}`,
-      body: `Winc ${version}`,
+      body: releaseNotesSection(version, "zh-cn"),
       target_commitish: "main",
       prerelease: version.includes("-"),
       draft: false,
@@ -224,10 +225,14 @@ async function updateManifestBranch({ repository, token, manifest, tag }) {
     git(["config", "user.name", "winc-updater-bot"]);
     git(["config", "user.email", "winc-updater-bot@users.noreply.cnb.cool"]);
     writeFileSync(join(repoDir, MANIFEST_FILE), manifest, "utf8");
+    const notesDir = join(repoDir, "release", "notes");
+    mkdirSync(notesDir, { recursive: true });
+    writeFileSync(join(notesDir, "en.md"), releaseNotesSource("en"), "utf8");
+    writeFileSync(join(notesDir, "zh-cn.md"), releaseNotesSource("zh-cn"), "utf8");
     git(["add", "-A"]);
     const status = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: repoDir });
     if (status.status === 0) {
-      console.log("update-windows.json is unchanged; skipping the CNB git push");
+      console.log("update-windows.json and release notes are unchanged; skipping the CNB git push");
       return;
     }
     if (status.status !== 1) throw new Error(`git diff --cached --quiet failed with exit ${status.status}`);
@@ -237,7 +242,7 @@ async function updateManifestBranch({ repository, token, manifest, tag }) {
     } catch (error) {
       throw new Error(`${error.message}${cloneFailure ? `\nThe initial clone also failed: ${cloneFailure}` : ""}`);
     }
-    console.log("Pushed update-windows.json to the CNB repository main branch");
+    console.log("Pushed update-windows.json and release notes to the CNB repository main branch");
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
@@ -266,7 +271,7 @@ async function main() {
   if (dryRun) {
     console.log(`DRY_RUN: CNB release ${tag} in ${repository} would upload:`);
     for (const name of uploads) console.log(`  ${name}`);
-    console.log(`DRY_RUN: ${MANIFEST_FILE} written to main:`);
+    console.log(`DRY_RUN: ${MANIFEST_FILE} and release/notes/*.md written to main:`);
     process.stdout.write(manifest);
     return;
   }
@@ -292,6 +297,7 @@ async function main() {
   const summary = [
     `CNB release page: https://cnb.cool/${repository}/-/releases`,
     `CNB manifest: https://cnb.cool/${repository}/-/git/raw/main/${MANIFEST_FILE}`,
+    `CNB release notes: https://cnb.cool/${repository}/-/git/raw/main/release/notes/zh-cn.md`,
     `Uploaded ${uploads.length} assets; older CNB releases and tags were kept.`,
   ].join("\n");
   console.log(summary);

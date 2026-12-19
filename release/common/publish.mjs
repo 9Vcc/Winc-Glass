@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { releaseAssets, releasePlatforms, requireFile } from "./collect-assets.mjs";
 import { GITHUB_REPOSITORY, MANIFEST_FILE } from "./config.mjs";
 import { writeReleaseManifest } from "./release-manifest.mjs";
+import { releaseNotesSection } from "./release-notes.mjs";
 import { serverAsset, serverSystems } from "./servers.mjs";
 import { workspaceVersion } from "./version.mjs";
 
@@ -81,14 +82,8 @@ function existingRelease(releases, tag) {
 
 function releaseNotes(version) {
   const stem = `Winc-${version}`;
-  return `### What's changed
-
-- First Windows-only Winc Glass release, based on upstream Winc 0.3.798.
-- Added the transparent glass theme with Windows system backdrop support.
-- Switched in-app updates to signed JSON manifests with selectable GitHub or CNB sources.
-- Removed macOS, Linux and WSL support; remote SSH hosts remain supported.
-- Refreshed the default open-with document icon.
-
+  const notes = releaseNotesSection(version, "en");
+  return `${notes}
 ### ⏬ Download
 
 | Platform | Download |

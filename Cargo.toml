@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 license = "GPL-3.0-or-later"
-repository = "https://github.com/DEEIX-AI/Winc"
+repository = "https://github.com/9Vcc/Winc-Glass"
 homepage = "https://winc.si"
 
 [workspace.dependencies]

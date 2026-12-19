@@ -3,10 +3,11 @@
 Releases are triggered by pushing an annotated version tag `v<version>` (or by manually dispatching
 the Release workflow on an existing tag). The Release workflow resolves the source commit and
 version, builds the Windows x64 packages, publishes a GitHub Release directly (no draft
-review step), and mirrors the release assets and `update-windows.json` to the CNB updater
-repository.
+review step), and mirrors the release assets, `update-windows.json` and release notes to the CNB
+updater repository.
 
-Raise the version in `VERSION`, commit it, and push the matching tag `v<version>`: the workflow
+Raise the version in `VERSION`, add a matching section to `release/notes/en.md` and
+`release/notes/zh-cn.md`, commit them, and push the matching tag `v<version>`: the workflow
 rejects a tag that does not equal `v<version>`. To retry a failed build, rerun the Release workflow
 on the existing tag; the same tag's assets are replaced. Older releases and tags are never removed
 on GitHub or CNB.
@@ -19,7 +20,8 @@ on GitHub or CNB.
 | `.github/workflows/release-windows.yml` | Reusable Windows build, signing and packaging job |
 | `.github/actions/build-setup/` | Shared source check and toolchain setup; pins the release Rust version |
 | `release/windows/` | `package.ps1` (NSIS, MSI, portable zip), `sign.ps1`, `signpath.ps1`, `verify.ps1`, `conpty.ps1`, installer templates |
-| `release/common/` | Shared by the release steps: version, build config, update metadata signing, remote servers, manifests, GitHub/CNB publication |
+| `release/common/` | Shared by the release steps: version, build config, update metadata signing, remote servers, manifests, release notes, GitHub/CNB publication |
+| `release/notes/` | Per-language release notes (`en.md`, `zh-cn.md`); each version is a `## <version> · <date>` section |
 
 ## Version and source
 
@@ -99,8 +101,10 @@ Both read the published GitHub Release; neither is built here.
 
 ## Update sources (GitHub and CNB)
 
-The app checks the JSON manifest from the source selected in Settings (`update.source`: `github`,
-the default, or `cnb`). No Sparkle appcast or `winc.si` update channel is used.
+The app checks the JSON manifest from the source selected in Settings (`update.source`: `auto`,
+the default, `github`, or `cnb`). `auto` requests both manifests concurrently, picks the faster
+successful source, and caches the choice for a short time. No Sparkle appcast or `winc.si` update
+channel is used.
 
 | Source | Manifest URL | Package URL |
 | --- | --- | --- |
@@ -140,8 +144,12 @@ retry replaces only the same tag's Release and pushes the root manifest; it neve
 releases or tags. When the CNB token is configured, the updater repository is created on first
 publish if it is still empty.
 
-The in-app release notes and download links still point at `winc.si` (`crates/winc-app/src/release_notes.rs`)
-and are independent of the update source.
+Release notes live in `release/notes/en.md` and `release/notes/zh-cn.md`, with one
+`## <version> · <date>` section per version. The app reads them from the selected update source's
+raw files (`crates/winc-app/src/release_notes.rs`), falling back to the other source if the first
+request fails. GitHub Release bodies come from `en.md` plus the download table; CNB Release bodies
+use the `zh-cn.md` section. The CNB updater repository `main` branch mirrors `update-windows.json`
+and both release notes files. In-app download and release-page links follow the selected source.
 
 Windows NSIS installations are per-user; MSI installations are per-machine and use the fixed
 UpgradeCode `00FDC6A5-D527-59AE-B4A5-E051B25222F3`. Do not change it between releases. Each installer
@@ -160,5 +168,5 @@ The single publication job downloads `release-assets-*` and `update-meta-*`. It 
 duplicate or unexpected assets, stale metadata, length or SHA-256 mismatches, and invalid
 signatures. It generates the GitHub `update-windows.json`, writes `SHA256SUMS` (including the
 manifest), publishes the GitHub Release directly, and replaces the same tag's assets on retry. It
-then mirrors the assets to the CNB updater repository and pushes the CNB `update-windows.json` to
-`main`; older releases and tags are left untouched.
+then mirrors the assets to the CNB updater repository and pushes the CNB `update-windows.json`
+and release notes to `main`; older releases and tags are left untouched.
