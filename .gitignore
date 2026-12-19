@@ -1,9 +1,45 @@
+# Rust build output
 /target/
-samples/
+**/*.rs.bk
+
+# Local documentation (kept outside version control)
+/docs/
+
+# Generated samples and local release staging
+/samples/
+/release/out/
+
+# IDE, agent, and local tool state
+/.opencode/
+/.idea/
+/.vs/
+/.vscode/
+/.devin/
+/.claude/
+/.codex/
+
+# OS metadata
 .DS_Store
-release/out/
-docs/
-.idea/
-.devin/
-.claude/
-.codex/
+Thumbs.db
+desktop.ini
+
+# Editor and temporary files
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# Windows IDE/build metadata
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Local logs and environment files
+*.log
+.env
+.env.*
+!.env.example
