@@ -339,6 +339,7 @@ impl App {
                     // 从最小化还原后重新设置亚克力背景：窗口隐藏期间 accent 可能被清除。
                     self.sync_acrylic();
                 }
+                let prev_w = self.layout.window.w;
                 let rescaled = self.frame.renderer.as_mut().is_some_and(|renderer| {
                     let before = renderer.scale();
                     renderer.resize();
@@ -347,6 +348,12 @@ impl App {
                 if rescaled {
                     self.measure_fonts();
                 }
+                let next_w = self
+                    .frame
+                    .renderer
+                    .as_ref()
+                    .map_or(prev_w, |renderer| renderer.logical_size().0);
+                self.note_window_resize(prev_w, next_w, Instant::now());
                 self.sync_fullscreen();
                 self.sync_window_corners();
 
@@ -1028,6 +1035,7 @@ impl App {
         earliest(&mut wake, self.file_hover_tick(now));
 
         earliest(&mut wake, self.window_frame_tick(now));
+        earliest(&mut wake, self.window_resize_tick(now));
 
         earliest(&mut wake, self.backup_tick(now));
 
