@@ -64,7 +64,7 @@ impl Shell {
     fn with(fixed: Option<Vars>) -> Self {
         let listing = fixed
             .as_ref()
-            .map(|vars| Arc::new(Listing::read(path_value(vars, cfg!(windows)))));
+            .map(|vars| Arc::new(Listing::read(path_value(vars, true))));
         Shell(Arc::new(Shared {
             vars: RwLock::new(None),
             resolving: Mutex::new(()),
@@ -120,7 +120,7 @@ impl Shell {
         // 远端连接所用的 `ssh` 也要用登录 shell 环境中的代理套接字，与格式化共用这一次查询。
         let socket = vars.iter().find(|(name, _)| name == "SSH_AUTH_SOCK");
         winc_backend::remote::set_agent_socket(socket.map(|(_, value)| value.clone()));
-        let listing = Listing::read(path_value(&vars, cfg!(windows)));
+        let listing = Listing::read(path_value(&vars, true));
         *self.listing() = Some(Arc::new(listing));
         *self.0.vars.write().unwrap_or_else(PoisonError::into_inner) = Some(vars.clone());
         vars
@@ -150,7 +150,7 @@ impl Shell {
     /// 取到环境，会等待。
     pub fn find(&self, name: &str) -> Option<PathBuf> {
         let vars = self.vars();
-        let found = find_in_path(name, path_value(&vars, cfg!(windows)));
+        let found = find_in_path(name, path_value(&vars, true));
         // 清单中没有的程序是列出之后才安装的，此时更新清单。
         if found.is_some() && self.peek(name) == Some(None) {
             self.list();
@@ -177,7 +177,7 @@ impl Shell {
     /// 返回取到的环境中的 `PATH`，不等待：尚未取到环境时返回 `None`。
     pub fn path_now(&self) -> Option<OsString> {
         let vars = self.0.fixed.clone().or_else(|| self.current())?;
-        path_value(&vars, cfg!(windows)).map(OsStr::to_os_string)
+        path_value(&vars, true).map(OsStr::to_os_string)
     }
 
     /// 重新列出 `PATH` 各目录的文件，返回清单是否有变化。
@@ -185,7 +185,7 @@ impl Shell {
     /// 要读取每个目录，应在后台线程调用；第一次调用要先取到环境，会等待。
     pub fn list(&self) -> bool {
         let vars = self.vars();
-        let listing = Listing::read(path_value(&vars, cfg!(windows)));
+        let listing = Listing::read(path_value(&vars, true));
         let mut current = self.listing();
         if current.as_deref() == Some(&listing) {
             return false;
@@ -316,7 +316,7 @@ fn name_key(name: &str) -> u64 {
 /// `PATHEXT` 依次追加扩展名（没有 `PATHEXT` 时使用 `.COM;.EXE;.BAT;.CMD`）；已带扩展名的原样返回。
 /// 其他系统上就是程序名本身。
 pub(crate) fn file_names(name: &str, pathext: Option<&OsStr>) -> Vec<String> {
-    if cfg!(not(windows)) || Path::new(name).extension().is_some() {
+    if false || Path::new(name).extension().is_some() {
         return vec![name.to_owned()];
     }
     windows_names(name, pathext.map(OsStr::to_string_lossy).as_deref())
@@ -341,12 +341,6 @@ pub(crate) fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
     metadata.is_file()
 }
 

@@ -15,8 +15,6 @@ use crate::svg::Drawing;
 
 mod animation;
 pub use animation::Gif;
-#[cfg(target_os = "macos")]
-mod imageio;
 
 /// 解码后保留的图片最大边长（像素）。
 ///
@@ -752,33 +750,9 @@ impl Scatter {
 /// macOS 上要缩小的交给 `ImageIO` 按目标大小解码（见 [`imageio`]），不先解出整张原图；`ImageIO`
 /// 解不出来时改用 zune-jpeg 解出整张再缩小。
 fn decode_jpeg_fitted(bytes: &[u8], max: u32) -> Result<(Pixels, (u32, u32)), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let (width, height) = jpeg_size(bytes)?;
-        if width.max(height) > max
-            && let Some(pixels) = imageio::decode_scaled(bytes, max)
-        {
-            return Ok((pixels, (width, height)));
-        }
-    }
     let pixels = decode_jpeg(bytes)?;
     let size = (pixels.width, pixels.height);
     Ok((shrink(pixels, max), size))
-}
-
-/// 只读 JPEG 的头，返回图片大小；大小不合要求（见 [`check_size`]）时返回原因。
-#[cfg(target_os = "macos")]
-fn jpeg_size(bytes: &[u8]) -> Result<(u32, u32), String> {
-    use zune_jpeg::zune_core::bytestream::ZCursor;
-
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), jpeg_options());
-    decoder.decode_headers().map_err(|e| e.to_string())?;
-    let info = decoder
-        .info()
-        .ok_or(winc_i18n::t!("preview-image-size-unreadable"))?;
-    let (width, height) = (u32::from(info.width), u32::from(info.height));
-    check_size(width, height)?;
-    Ok((width, height))
 }
 
 /// JPEG 解码的选项：宽、高放宽到格式允许的最大值（65535），像素数由 [`check_size`] 限制。

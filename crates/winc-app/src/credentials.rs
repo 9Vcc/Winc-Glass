@@ -12,16 +12,10 @@ use std::borrow::Cow;
 
 use sha2::{Digest, Sha256};
 
-#[cfg(all(target_os = "macos", not(test)))]
-#[path = "credentials/macos.rs"]
-mod imp;
-#[cfg(all(windows, not(test)))]
+#[cfg(not(test))]
 #[path = "credentials/windows.rs"]
 mod imp;
-#[cfg(all(unix, not(target_os = "macos"), not(test)))]
-#[path = "credentials/secret_service.rs"]
-mod imp;
-#[cfg(any(test, not(any(unix, windows))))]
+#[cfg(test)]
 mod imp {
     use std::collections::BTreeMap;
     use std::sync::{Mutex, PoisonError};
@@ -208,8 +202,7 @@ fn key_digest(key: &str) -> String {
 /// 把 `ssh` 提示中的路径换成本系统可打开的写法：Windows 上 Git 附带的 `ssh` 把 `C:/` 写作
 /// `/c/`。
 fn key_path(key: &str) -> Cow<'_, str> {
-    if cfg!(windows)
-        && let [b'/', drive, b'/', ..] = key.as_bytes()
+    if let [b'/', drive, b'/', ..] = key.as_bytes()
         && drive.is_ascii_alphabetic()
     {
         return Cow::Owned(format!("{}:{}", char::from(*drive), &key[2..]));

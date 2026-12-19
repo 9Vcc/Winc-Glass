@@ -7,13 +7,9 @@
 #[cfg(test)]
 mod tests;
 
-#[cfg(windows)]
 mod job;
-#[cfg(windows)]
 pub use job::ProcessJob;
-#[cfg(windows)]
 mod pipe;
-#[cfg(windows)]
 pub use pipe::PipeStop;
 
 mod desktop;
@@ -34,7 +30,7 @@ pub fn replace_file(temp: &Path, path: &Path) -> std::io::Result<()> {
     let mut tries = 0;
     loop {
         match std::fs::rename(temp, path) {
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 if path.is_dir() {
                     return Err(e);
                 }
@@ -83,7 +79,6 @@ fn replace_aside(temp: &Path, path: &Path) -> std::io::Result<()> {
 ///
 /// 只在 Windows 上有这种标记，其他平台上什么也不做。
 pub(crate) fn delete_on_close(path: &Path) {
-    #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         /// `FILE_FLAG_DELETE_ON_CLOSE`。
@@ -98,8 +93,6 @@ pub(crate) fn delete_on_close(path: &Path) {
             .custom_flags(DELETE_ON_CLOSE)
             .open(path);
     }
-    #[cfg(not(windows))]
-    let _ = path;
 }
 
 /// 在 `dir` 中新建一个只有本进程使用的临时文件，以读写方式打开并返回。
@@ -123,12 +116,6 @@ pub fn scratch_file(dir: &Path) -> std::io::Result<std::fs::File> {
     let path = dir.join(format!(".winc-{}-{stamp}-{serial}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         /// `GENERIC_READ | GENERIC_WRITE | DELETE`：关闭后删除要求有删除权限。
@@ -143,8 +130,6 @@ pub fn scratch_file(dir: &Path) -> std::io::Result<std::fs::File> {
             .custom_flags(DELETE_ON_CLOSE);
     }
     let file = options.open(&path)?;
-    #[cfg(unix)]
-    std::fs::remove_file(&path)?;
     Ok(file)
 }
 
@@ -156,9 +141,6 @@ pub fn scratch_file(dir: &Path) -> std::io::Result<std::fs::File> {
 /// 与系统的按偏移写入（Unix 的 `pwrite`，Windows 的 `seek_write`）相同。
 pub fn write_at(file: &std::fs::File, mut offset: u64, mut buf: &[u8]) -> std::io::Result<()> {
     while !buf.is_empty() {
-        #[cfg(unix)]
-        let written = std::os::unix::fs::FileExt::write_at(file, buf, offset);
-        #[cfg(windows)]
         let written = std::os::windows::fs::FileExt::seek_write(file, buf, offset);
         match written {
             Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
@@ -194,12 +176,6 @@ pub fn create_temporary(
 
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
-    #[cfg(unix)]
-    if private {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(not(unix))]
     let _ = private;
 
     let mut end = name.len().min(NAME_BYTES);
@@ -224,60 +200,9 @@ pub fn create_temporary(
 
 /// 把文件内容写入磁盘，保证其后的 `rename` 不会先于文件内容持久化。
 ///
-/// macOS 上标准库的 `sync_all` 使用 `F_FULLFSYNC`，要等磁盘控制器清空写缓存，外置磁盘和网络卷上
-/// 明显更慢，因此改用只保证写入顺序的 `F_BARRIERFSYNC`：断电后磁盘上是完整的旧文件或新文件。
-/// SMB、`WebDAV` 等网络卷不支持这两个命令时改用 `fsync`。
-///
-/// # Errors
-///
-/// 同步失败（不支持完整同步的卷除外）时返回对应的 `io::Error`。
-#[cfg(target_vendor = "apple")]
-// 本函数只有对 `libc::fcntl` 和 `libc::fsync` 的调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[allow(unsafe_code)]
-pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let fd = file.as_raw_fd();
-    // SAFETY: 参数是 `file` 持有的有效文件描述符和整数命令，不涉及指针；`file` 在调用期间被借用，
-    // 描述符不会被关闭。调用失败时只返回 -1。
-    if unsafe { libc::fcntl(fd, libc::F_BARRIERFSYNC) } == 0 {
-        return Ok(());
-    }
-    sync_fallback(file.sync_all(), || {
-        // SAFETY: 同上，`fsync` 只接收有效的文件描述符，失败时返回 -1 并设置 `errno`。
-        match unsafe { libc::fsync(fd) } {
-            0 => Ok(()),
-            _ => Err(std::io::Error::last_os_error()),
-        }
-    })
-}
-
-/// `full` 是 `sync_all`（`F_FULLFSYNC`）的结果：文件系统不支持该 `fcntl`（如 SMB 返回 `ENOTSUP`、
-/// `WebDAV` 返回 `ENOTTY`、部分虚拟文件系统返回 `EINVAL`）时改用 `fsync`；其他错误（如 `EIO`）
-/// 照常返回。
-#[cfg(target_vendor = "apple")]
-fn sync_fallback(
-    full: std::io::Result<()>,
-    fsync: impl FnOnce() -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    match full {
-        Err(e)
-            if matches!(
-                e.raw_os_error(),
-                Some(libc::ENOTSUP | libc::ENOTTY | libc::EINVAL)
-            ) =>
-        {
-            fsync()
-        }
-        other => other,
-    }
-}
-
-/// 把文件内容写入磁盘，保证其后的 `rename` 不会先于文件内容持久化。
-///
 /// # Errors
 ///
 /// `sync_all` 失败时返回对应的 `io::Error`。
-#[cfg(not(target_vendor = "apple"))]
 pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
     file.sync_all()
 }
@@ -288,10 +213,5 @@ pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
 /// 尽力而为：部分平台和文件系统不支持同步目录，出错时忽略，写入本身已经成功。macOS 上不执行：
 /// 目录的 `sync_all` 同样使用 `F_FULLFSYNC`，而文件内容已由 [`sync_file`] 保证先于改名持久化。
 pub fn sync_dir(dir: &Path) {
-    #[cfg(all(unix, not(target_vendor = "apple")))]
-    if let Ok(dir) = std::fs::File::open(dir) {
-        let _ = dir.sync_all();
-    }
-    #[cfg(any(not(unix), target_vendor = "apple"))]
     let _ = dir;
 }

@@ -128,23 +128,21 @@ fn open_document(
             .spawn(task);
     };
     let remote = winc_backend::is_remote(path);
-    if remote || cfg!(windows) {
-        match winc_preview::pdf::read(path) {
-            Ok(bytes) => {
-                // 转为 `Arc<[u8]>` 会复制一份。
-                let bytes = Arc::new(bytes);
-                let shared = Arc::clone(&bytes);
-                spawn(Box::new(move || {
-                    outline(winc_preview::pdf::outline(&shared))
-                }));
-                return Document::from_bytes(&bytes);
-            }
-            Err(reason) if remote => {
-                outline(Vec::new());
-                return Err(reason);
-            }
-            Err(_) => {}
+    match winc_preview::pdf::read(path) {
+        Ok(bytes) => {
+            // 转为 `Arc<[u8]>` 会复制一份。
+            let bytes = Arc::new(bytes);
+            let shared = Arc::clone(&bytes);
+            spawn(Box::new(move || {
+                outline(winc_preview::pdf::outline(&shared))
+            }));
+            return Document::from_bytes(&bytes);
         }
+        Err(reason) if remote => {
+            outline(Vec::new());
+            return Err(reason);
+        }
+        Err(_) => {}
     }
     let file = path.to_owned();
     spawn(Box::new(move || {
@@ -503,7 +501,7 @@ impl PdfPreview {
     }
 
     /// 是否还在等渲染线程的结果（测试中等待用）。
-    #[cfg(all(test, any(target_os = "macos", windows)))]
+    #[cfg(test)]
     pub(crate) fn is_busy(&self) -> bool {
         self.requests.is_some() && (self.pages.is_none() || !self.requested.is_empty())
     }
@@ -941,7 +939,7 @@ impl App {
     }
 
     /// 测试中等渲染线程完成打开和已发出的渲染请求，并收下结果；目录也一并等到。
-    #[cfg(all(test, any(target_os = "macos", windows)))]
+    #[cfg(test)]
     pub(crate) fn wait_for_pdf(&mut self) {
         self.advance_pdf();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

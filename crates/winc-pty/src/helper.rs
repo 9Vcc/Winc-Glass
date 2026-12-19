@@ -7,18 +7,12 @@
 //! 直接跳过。
 
 mod integration;
-#[cfg(unix)]
-mod pty;
-#[cfg(windows)]
 #[path = "helper/conpty.rs"]
 mod pty;
-#[cfg(any(windows, test))]
 mod python;
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -36,12 +30,6 @@ const READ_CHUNK: usize = 64 << 10;
 ///
 /// 取自调参：刷屏的终端每轮最多占 16 次读（见 [`READ_CHUNK`]）。
 const READ_BUDGET: usize = 1 << 20;
-/// 每轮循环里没有帧额度的终端最多读的字节数（字节）。
-///
-/// 没有额度的终端（后台标签，或者帧还在途中）的输出不会马上显示，每轮只处理很少的量，几个终端
-/// 同时刷屏时一轮很快结束，前台终端的输出和主程序的消息不必等它们。
-#[cfg(unix)]
-const BACKGROUND_BUDGET: usize = 8 << 10;
 /// 待写进伪终端的字节上限（字节），16 MiB。
 ///
 /// shell 不读输入时，再来的输入（粘贴、按键、对查询的回答）一律丢弃，内存占用不会持续增长。
@@ -143,9 +131,6 @@ struct Helper {
     theme: Option<Theme>,
     /// 是否新建过终端；没有开过终端时 stdin 结束才退出。
     spawned: bool,
-    /// SIGCHLD 的自写管道。
-    #[cfg(unix)]
-    children: OwnedFd,
     /// 读 stdin 和伪终端共用的缓冲，长度见 [`READ_CHUNK`]。
     buf: Vec<u8>,
 }
@@ -156,8 +141,6 @@ struct Helper {
 ///
 /// 读 stdin、写 stdout、等描述符失败时返回对应的 `std::io::Error`。
 pub fn run() -> io::Result<()> {
-    #[cfg(unix)]
-    pty::close_inherited_on_exec();
     let mut helper = Helper {
         tabs: BTreeMap::new(),
         closing: Vec::new(),
@@ -165,11 +148,8 @@ pub fn run() -> io::Result<()> {
         out: Vec::new(),
         theme: None,
         spawned: false,
-        #[cfg(unix)]
-        children: pty::child_signals()?,
         buf: vec![0; READ_CHUNK],
     };
-    #[cfg(windows)]
     pty::read_stdin_in_background();
     helper.send(&FromHelper::Hello {
         magic: MAGIC,
@@ -244,7 +224,6 @@ impl Helper {
     /// 循环一轮：等到有事可做，处理消息、输出和退出的子进程，再发帧。
     ///
     /// 返回 `false` 时退出。
-    #[cfg(windows)]
     fn turn(&mut self) -> io::Result<bool> {
         let timeout = self.timeout();
         pty::wait((timeout >= 0).then(|| Duration::from_millis(timeout as u64)));
@@ -279,68 +258,6 @@ impl Helper {
         if pty::stdin_pending() || self.tabs.values().any(unread) {
             pty::wake();
         }
-
-        Ok(!(self.spawned && self.tabs.is_empty() && self.closing.is_empty()))
-    }
-
-    /// 循环一轮：`poll` 等到有事可做，处理消息、输出和退出的子进程，再发帧。
-    ///
-    /// 返回 `false` 时退出。
-    #[cfg(unix)]
-    fn turn(&mut self) -> io::Result<bool> {
-        let mut fds = vec![
-            pollfd(0, libc::POLLIN),
-            pollfd(self.children.as_raw_fd(), libc::POLLIN),
-        ];
-        let mut ids = Vec::new();
-        for (&id, tab) in &self.tabs {
-            let Some(pty) = &tab.pty else { continue };
-            let mut events = 0;
-            if !tab.eof {
-                events |= libc::POLLIN;
-            }
-            if !tab.input.is_empty() {
-                events |= libc::POLLOUT;
-            }
-            if events != 0 {
-                fds.push(pollfd(pty.fd(), events));
-                ids.push(id);
-            }
-        }
-        pty::poll(&mut fds, self.timeout())?;
-
-        if fds[0].revents != 0 && !self.read_messages()? {
-            return Ok(false);
-        }
-        // 子进程退出时 SIGCHLD 写入自管道：只在这时回收，不在每一轮对每个进程调用 `waitpid`。
-        let children_exited = fds[1].revents != 0;
-        if children_exited {
-            pty::drain(fds[1].fd);
-        }
-        for (fd, id) in fds[2..].iter().zip(ids) {
-            if let Some(tab) = self.tabs.get_mut(&id) {
-                // 输入先于输出：写给 shell 的字节不排在这个终端的输出之后。
-                if fd.revents & libc::POLLOUT != 0 {
-                    write_input(tab);
-                }
-                let readable = fd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
-                if readable || !tab.unfed.is_empty() {
-                    let budget = if tab.credit {
-                        READ_BUDGET
-                    } else {
-                        BACKGROUND_BUDGET
-                    };
-                    read_output(tab, &mut self.buf, budget);
-                }
-            }
-        }
-        if children_exited {
-            self.reap();
-        }
-        self.settle_closing();
-        self.kill_overdue();
-        self.send_frames();
-        self.flush()?;
 
         Ok(!(self.spawned && self.tabs.is_empty() && self.closing.is_empty()))
     }
@@ -493,7 +410,6 @@ impl Helper {
                 {
                     let job = pty.foreground_group();
                     // 停止时连同脱离控制台的进程一起结束；关闭终端时这些进程继续运行。
-                    #[cfg(windows)]
                     pty.stop_all();
                     pty.hang_up();
                     if let Some(job) = job {
@@ -518,7 +434,7 @@ impl Helper {
         id: u16,
         program: Option<Vec<u8>>,
         mut args: Vec<Vec<u8>>,
-        #[cfg_attr(windows, allow(unused_mut))] mut login: bool,
+        #[allow(unused_mut)] mut login: bool,
         cwd: &[u8],
         env: Vec<(Vec<u8>, Vec<u8>)>,
         scrollback: u32,
@@ -542,7 +458,7 @@ impl Helper {
             .filter(|p| !p.is_empty())
             .or_else(|| {
                 lookup(&env, b"SHELL")
-                    .filter(|s| !s.is_empty() && cfg!(unix))
+                    .filter(|s| !s.is_empty() && false)
                     .map(<[u8]>::to_vec)
             })
             .or_else(|| pty::user_shell(&env))
@@ -556,26 +472,13 @@ impl Helper {
             });
             return;
         };
-        #[cfg(windows)]
         if integration.is_some() && banner.is_empty() {
             python::activate(cwd, &path, &args, &mut env);
         }
-        // 集成脚本只适用于 Unix shell。Windows 上仅注入 WSL 发行版内的 shell，
-        // 其他 shell 不提供命令块。
-        #[cfg(unix)]
-        let nonce = integration
-            .and_then(|dir| integration::inject(&dir, &path, &mut args, &mut login, &mut env));
-        #[cfg(windows)]
         let nonce =
             integration.and_then(|dir| integration::inject_wsl(&dir, &path, &mut args, &mut env));
-        #[cfg(not(any(unix, windows)))]
-        let nonce: Option<_> = {
-            let _ = (integration, &mut login, &mut args, &mut env);
-            None
-        };
         // 远端主机上的 shell：脚本已在那台主机上，这里只生成随机数。
         let nonce = nonce.or_else(|| integration::inject_remote(&path, &mut args));
-        #[cfg(windows)]
         if integration::is_wsl(&path) {
             integration::forward_to_wsl(&mut env);
         }
@@ -610,10 +513,7 @@ impl Helper {
                 );
                 term.resize(size);
                 term.set_theme(self.theme);
-                #[cfg(windows)]
                 let repaints = pty.repaints_on_resize();
-                #[cfg(not(windows))]
-                let repaints = false;
                 restore_output(&mut term, replay, repaints);
                 term.feed(banner);
                 if let Some(nonce) = nonce {
@@ -683,7 +583,6 @@ impl Helper {
     ///
     /// shell 随后退出时还会发 [`FromHelper::Exited`]，主程序以后者为准。程序可能还在做事，这里
     /// 不结束它们，由用户决定何时关闭或重新启动。
-    #[cfg(windows)]
     fn report_disconnected(&mut self, ended: Vec<u16>) {
         for tab in ended {
             if self.tabs.get(&tab).is_some_and(|t| t.pty.is_some()) {
@@ -876,17 +775,9 @@ fn remove(path: &std::path::Path) {
     }
 }
 
-/// 主程序发来的路径：Unix 上按原样的字节，Windows 上是 UTF-8。
+/// 主程序发来的路径：UTF-8 文本。
 fn path_of(bytes: Vec<u8>) -> PathBuf {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        PathBuf::from(std::ffi::OsString::from_vec(bytes))
-    }
-    #[cfg(not(unix))]
-    {
-        PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
-    }
+    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// 返回是否收下一条输入；`rest` 是同一次输入后面还剩的字节数。
@@ -962,15 +853,6 @@ fn coalesce(mut events: Vec<Event>) -> Vec<Event> {
     }
     out.reverse();
     out
-}
-
-#[cfg(unix)]
-fn pollfd(fd: i32, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
 }
 
 /// 一次交给终端仿真的输出的大小（字节，4 KiB）：每交一段核对一次这一轮的工作量。
@@ -1051,10 +933,7 @@ fn restore_output(term: &mut Terminal, replay: &[u8], repaints: bool) {
 /// 先把按旧尺寸输出、已经读到的内容交给终端仿真，再改尺寸，回滚缓冲中的行留在原处（见
 /// [`Terminal::resize_keeping_history`]）。读到结尾的情况留给下一轮的 [`read_output`] 报告。
 fn resize(tab: &mut Tab, size: Size, buf: &mut [u8]) {
-    #[cfg(windows)]
     let repaints = tab.pty.as_ref().is_some_and(Pty::repaints_on_resize);
-    #[cfg(not(windows))]
-    let repaints = false;
     if repaints {
         feed_output(tab, buf, READ_BUDGET);
         tab.term.resize_keeping_history(size);
@@ -1186,11 +1065,7 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         .iter()
         .any(|(k, _)| matches!(&k[..], b"LANG" | b"LC_ALL" | b"LC_CTYPE"))
     {
-        let utf8: &[u8] = if cfg!(target_os = "macos") {
-            b"UTF-8"
-        } else {
-            b"C.UTF-8"
-        };
+        let utf8: &[u8] = if false { b"UTF-8" } else { b"C.UTF-8" };
         env.push((b"LC_CTYPE".to_vec(), utf8.to_vec()));
     }
     env.extend([
@@ -1209,31 +1084,9 @@ fn lookup<'a>(env: &'a [(Vec<u8>, Vec<u8>)], key: &[u8]) -> Option<&'a [u8]> {
     env.iter().find(|(k, _)| k == key).map(|(_, v)| &v[..])
 }
 
-/// 返回程序在 Unix 上的路径：带 `/` 的原样用，否则取 `PATH` 中第一个可执行的文件。
-///
-/// 没有 `PATH` 时按 `/usr/bin:/bin:/usr/sbin:/sbin` 查找。
-#[cfg(unix)]
-fn resolve(program: &[u8], env: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::PermissionsExt;
-
-    if program.contains(&b'/') {
-        return Some(program.to_vec());
-    }
-    let path = lookup(env, b"PATH").unwrap_or(b"/usr/bin:/bin:/usr/sbin:/sbin");
-    path.split(|&b| b == b':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| [dir, b"/", program].concat())
-        .find(|candidate| {
-            std::fs::metadata(std::ffi::OsStr::from_bytes(candidate))
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
-}
-
 /// 返回程序在 Windows 上的路径：带目录（`\\` 或 `/`）的原样用，否则在 `PATH` 中查找。
 ///
 /// `PATH` 以 `;` 分隔；程序没写扩展名时按 `PATHEXT` 逐个补上，取第一个存在的文件。
-#[cfg(windows)]
 fn resolve(program: &[u8], env: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
     let program = String::from_utf8_lossy(program).into_owned();
     if program.contains(['\\', '/']) {

@@ -146,7 +146,7 @@ impl App {
             }
             return false;
         }
-        let control = cmd || (cfg!(target_os = "macos") && self.pointer.modifiers.control_key());
+        let control = cmd;
         if edits_text(event, control) {
             self.edit_at_read_caret();
             if let Some(text) = event.text.filter(|t| !t.contains(char::is_control)) {

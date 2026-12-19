@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use super::*;
 
 impl App {
-    /// 从终端启动时沿用进程环境。图形界面启动时由登录 shell 提供 SSH 代理套接字。
+    /// 从终端启动时沿用进程环境。Windows 上不从登录 shell 读取代理套接字。
     pub(super) fn waiting_for_agent(&self) -> bool {
-        cfg!(unix) && !self.format.formatter.is_ready() && std::env::var_os("TERM").is_none()
+        false
     }
 
     /// 在远端主机的主目录 `home`（虚拟路径）新建终端标签，不打开目录。
@@ -84,7 +84,7 @@ impl App {
 fn start_folder(text: &str, home: Option<&Path>) -> Option<PathBuf> {
     let text = text.trim();
     if let Some(rest) = text.strip_prefix('~') {
-        let separator = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+        let separator = |c: char| c == '/' || c == '\\';
         if !rest.is_empty() && !rest.starts_with(separator) {
             return None;
         }

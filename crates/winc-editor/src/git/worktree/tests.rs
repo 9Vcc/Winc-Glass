@@ -5,7 +5,6 @@ use super::super::tests::fixtures::{init_repo, remove_repo};
 use super::*;
 
 /// 配置的目录与仓库不在同一系统中时用默认位置；对发行版中的仓库，`~/` 指发行版内的主目录。
-#[cfg(windows)]
 #[test]
 fn configured_roots_on_another_system_are_not_used() {
     let main = Path::new(r"\\wsl.localhost\Ubuntu\home\me\winc");

@@ -111,9 +111,6 @@ impl Git {
         limit: u64,
         cancel: &Cancel,
     ) -> Result<VersionContent, String> {
-        #[cfg(unix)]
-        let spec: OsString = std::os::unix::ffi::OsStringExt::from_vec(spec);
-        #[cfg(not(unix))]
         let spec = OsString::from(String::from_utf8_lossy(&spec).into_owned());
         let run = |args: &[&str]| {
             let mut command = self.command(root);
@@ -169,9 +166,6 @@ impl Git {
 /// 把交给 `git` 的版本名 `spec` 转为字节；Windows 上不是有效 UTF-8 的部分按有损转换（同
 /// `nul_separated`）。
 fn spec_bytes(spec: &OsStr) -> Vec<u8> {
-    #[cfg(unix)]
-    return std::os::unix::ffi::OsStrExt::as_bytes(spec).to_vec();
-    #[cfg(not(unix))]
     spec.to_string_lossy().as_bytes().to_vec()
 }
 

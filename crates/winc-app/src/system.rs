@@ -12,48 +12,31 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
-#[cfg(all(unix, not(target_os = "macos")))]
-mod browser;
 pub(crate) mod info;
-#[cfg(windows)]
 mod registry;
-#[cfg(windows)]
 pub(crate) use registry::git_for_windows_installs;
 
 /// 返回「显示文件所在位置」按钮上的文字（按当前界面语言）。
-///
-/// 文字随平台改变：macOS 上取自 `common-reveal-in-finder`，其他平台取自
-/// `common-reveal-in-folder`。
 pub fn reveal_label() -> &'static str {
-    if cfg!(target_os = "macos") {
-        winc_i18n::t!("common-reveal-in-finder")
-    } else {
-        winc_i18n::t!("common-reveal-in-folder")
-    }
+    winc_i18n::t!("common-reveal-in-folder")
 }
 
 /// 用系统为该类文件设置的默认应用打开 `path`。
 ///
 /// # Errors
 ///
-/// 无法启动系统的打开命令（`open`、`rundll32`、`xdg-open`）时返回 `io::Error`。
+/// 无法启动 `rundll32` 时返回 `io::Error`。
 pub fn open_with_default_app(path: &Path) -> io::Result<()> {
     // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
     winc_backend::ensure_local(path)?;
-    if cfg!(target_os = "macos") {
-        spawn(Command::new("open").arg(path))
-    } else if cfg!(windows) {
-        // 不经过 `cmd /C start`：`cmd` 会解释参数中的 `&`、`|`、`%`，网址或文件名中的这些
-        // 字符可以拼出另一条命令。`url.dll` 的 `FileProtocolHandler` 按默认应用打开网址和文件，
-        // 参数原样交给它，不再经过任何解释。
-        spawn(
-            Command::new("rundll32.exe")
-                .arg("url.dll,FileProtocolHandler")
-                .arg(path),
-        )
-    } else {
-        spawn(Command::new("xdg-open").arg(path))
-    }
+    // 不经过 `cmd /C start`：`cmd` 会解释参数中的 `&`、`|`、`%`，网址或文件名中的这些字符可以
+    // 拼出另一条命令。`url.dll` 的 `FileProtocolHandler` 按默认应用打开网址和文件，参数原样
+    // 交给它，不再经过任何解释。
+    spawn(
+        Command::new("rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(path),
+    )
 }
 
 /// 用默认浏览器打开本地网页 `path`。
@@ -71,27 +54,10 @@ pub fn open_in_browser(path: &Path) -> io::Result<()> {
     if cfg!(test) {
         return Ok(());
     }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(browser) = objc2::rc::autoreleasepool(|_| crate::macos::default_browser()) {
-            return spawn(Command::new("open").arg("-a").arg(browser).arg(path));
-        }
-        open_with_default_app(path)
-    }
-    #[cfg(windows)]
-    {
-        crate::windows::open_in_browser(path)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        browser::open(path)
-    }
-    #[cfg(not(any(unix, windows)))]
-    open_with_default_app(path)
+    crate::windows::open_in_browser(path)
 }
 
 /// 没有可用的浏览器、只能退回的文件默认应用又是本程序时的错误。
-#[cfg(not(target_os = "macos"))]
 pub(crate) fn no_browser() -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,
@@ -140,7 +106,6 @@ pub fn wsl_distributions() -> &'static [String] {
 /// 内部发行版：其中没有用户的项目。
 ///
 /// 不启动 `wsl.exe`：未安装 WSL 的系统上，启动它会弹出安装提示。
-#[cfg(windows)]
 #[allow(unsafe_code)] // 读取注册表只能调用系统接口
 pub(crate) fn read_wsl_distributions() -> Vec<String> {
     use std::os::windows::ffi::OsStrExt;
@@ -234,51 +199,19 @@ pub(crate) fn read_wsl_distributions() -> Vec<String> {
     distros
 }
 
-/// 其他平台没有 WSL。
-#[cfg(not(windows))]
-pub(crate) fn read_wsl_distributions() -> Vec<String> {
-    Vec::new()
-}
-
-/// 把文件或目录移到废纸篓（回收站）。
-///
-/// macOS 和 Windows 上交给系统；其他 Unix 平台按 freedesktop.org 的 Trash 规范写入回收站，与
-/// 文件管理器共用同一个回收站。
+/// 把文件或目录移到废纸篓（回收站）：Windows 上交给系统。
 ///
 /// # Errors
 ///
-/// 系统拒绝移动、用户取消、`path` 无法转换时返回 `io::Error`；平台没有回收站时返回
-/// `io::ErrorKind::Unsupported`。
+/// 系统拒绝移动、用户取消、`path` 无法转换时返回 `io::Error`。
 pub fn move_to_trash(path: &Path) -> io::Result<()> {
     // 回收站在本机，只接受本机路径。
     winc_backend::ensure_local(path)?;
-    #[cfg(target_os = "macos")]
-    {
-        crate::macos::move_to_trash(path)
+    // WSL 发行版中的路径是网络路径，没有回收站：直接删除，不交给系统再询问一次。
+    if has_no_trash(path) {
+        return winc_backend::fs::remove_all(path);
     }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        crate::trash::move_to_trash(path).map(|_| ())
-    }
-
-    #[cfg(windows)]
-    {
-        // WSL 发行版中的路径是网络路径，没有回收站：直接删除，不交给系统再询问一次。
-        if has_no_trash(path, true) {
-            return winc_backend::fs::remove_all(path);
-        }
-        crate::windows::move_to_recycle_bin(path)
-    }
-
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = path;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            winc_i18n::t!("common-trash-unsupported"),
-        ))
-    }
+    crate::windows::move_to_recycle_bin(path)
 }
 
 /// 批量把路径移到系统废纸篓（远端路径直接删除）：Windows 上使用默认废纸篓且有多个本机路径时，
@@ -287,7 +220,6 @@ pub fn trash_many(
     paths: Vec<std::path::PathBuf>,
     trash: fn(&Path) -> io::Result<()>,
 ) -> Vec<(std::path::PathBuf, io::Result<()>)> {
-    #[cfg(windows)]
     if paths.len() > 1
         && !paths.iter().any(|p| winc_backend::is_remote(p))
         && std::ptr::fn_addr_eq(trash, move_to_trash as fn(&Path) -> io::Result<()>)
@@ -297,7 +229,7 @@ pub fn trash_many(
         for path in paths {
             if let Err(e) = winc_backend::ensure_local(&path) {
                 results.push((path, Err(e)));
-            } else if has_no_trash(&path, true) {
+            } else if has_no_trash(&path) {
                 let res = winc_backend::fs::remove_all(&path);
                 results.push((path, res));
             } else {
@@ -328,15 +260,12 @@ pub fn trash_many(
         .collect()
 }
 
-/// 在文件管理器中显示并选中 `path`。
-///
-/// Windows 上经 shell 的 `SHOpenFolderAndSelectItems`，macOS 以外的 Unix 平台上经 D-Bus 的
-/// `org.freedesktop.FileManager1` 接口；失败时只打开所在的目录。`path` 不存在时打开其父目录。
+/// 在文件管理器中显示并选中 `path`：Windows 上经 shell 的 `SHOpenFolderAndSelectItems`，失败时
+/// 只打开所在的目录。`path` 不存在时打开其父目录。
 ///
 /// # Errors
 ///
-/// 无法启动系统的文件管理器命令或创建后台线程时返回 `io::Error`；后台的 D-Bus 调用与 shell
-/// 调用不报告错误。
+/// 无法启动系统的文件管理器时返回 `io::Error`。
 pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
     // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
     winc_backend::ensure_local(path)?;
@@ -344,74 +273,18 @@ pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
         let folder = path.parent().unwrap_or(path);
         return open_with_default_app(folder);
     }
-
-    if cfg!(target_os = "macos") {
-        spawn(Command::new("open").arg("-R").arg(path))
-    } else if cfg!(windows) {
-        #[cfg(windows)]
-        {
-            crate::windows::reveal_in_file_manager(path)
-        }
-        #[cfg(not(windows))]
-        Ok(())
-    } else {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if !cfg!(test) {
-            let path = std::path::absolute(path)?;
-            std::thread::spawn(move || {
-                if show_items(&path).is_err() {
-                    let folder = path.parent().unwrap_or(&path);
-                    if let Err(e) = spawn(Command::new("xdg-open").arg(folder)) {
-                        eprintln!("winc: 无法打开文件管理器：{e}");
-                    }
-                }
-            });
-            return Ok(());
-        }
-        let folder = path.parent().unwrap_or(path);
-        spawn(Command::new("xdg-open").arg(folder))
-    }
+    crate::windows::reveal_in_file_manager(path)
 }
 
-/// 请桌面的文件管理器打开 `path` 所在的目录并选中 `path`（接口方法 `ShowItems`）。
-#[cfg(all(unix, not(target_os = "macos")))]
-fn show_items(path: &Path) -> zbus::Result<()> {
-    let connection = zbus::blocking::Connection::session()?;
-    let uri = format!("file://{}", crate::trash::encode_path(path));
-    connection.call_method(
-        Some("org.freedesktop.FileManager1"),
-        "/org/freedesktop/FileManager1",
-        Some("org.freedesktop.FileManager1"),
-        "ShowItems",
-        &(vec![uri.as_str()], ""),
-    )?;
-    Ok(())
-}
-
-/// 未指定终端程序时依次尝试的终端程序名。
-///
-/// 顺序即优先级：先是发行版设置的默认终端（Debian 系的替代项），再是各桌面环境自带的，
-/// 最后是 X 自带的。取第一个在环境变量 `PATH` 的目录中存在可执行文件的项；数量由这些候选项
-/// 决定。
-const TERMINALS: [&str; 6] = [
-    "x-terminal-emulator",
-    "gnome-terminal",
-    "konsole",
-    "xfce4-terminal",
-    "mate-terminal",
-    "xterm",
-];
-
-/// `path` 所在的位置是否没有废纸篓，删除后无法恢复：远端主机上的路径，以及 Windows
-/// （`windows`）上 WSL 发行版中的路径。
-pub fn has_no_trash(path: &Path, windows: bool) -> bool {
-    winc_backend::is_remote(path) || windows && winc_editor::wsl::locate(path).is_some()
+/// `path` 所在的位置是否没有废纸篓，删除后无法恢复：远端主机上的路径，以及 WSL 发行版中的
+/// 路径。
+pub fn has_no_trash(path: &Path) -> bool {
+    winc_backend::is_remote(path) || winc_editor::wsl::locate(path).is_some()
 }
 
 /// 在外部终端中打开 `dir`。
 ///
-/// `app` 是配置中指定的终端程序。未指定时 macOS 用系统自带的终端应用，Windows 用 `cmd.exe`，
-/// 其他平台用环境变量 `$TERMINAL`，未设置时用 [`TERMINALS`] 中第一个已安装的。
+/// `app` 是配置中指定的终端程序，未指定时用 `cmd.exe`。
 ///
 /// # Errors
 ///
@@ -419,37 +292,16 @@ pub fn has_no_trash(path: &Path, windows: bool) -> bool {
 pub fn open_terminal(dir: &Path, app: Option<&str>) -> io::Result<()> {
     // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
     winc_backend::ensure_local(dir)?;
-    if cfg!(target_os = "macos") {
-        // `open -a` 按应用名或应用路径（例如 `/Applications/…`）查找应用，并把 `dir` 作为待打开的
-        // 文档交给它；终端类应用据此在该目录下新建窗口。
-        let app = app.unwrap_or("Terminal");
-        spawn(Command::new("open").args(["-a", app]).arg(dir))
-    } else if cfg!(windows) {
-        let (args, cwd) = windows_terminal(dir, app);
-        let mut command = Command::new("cmd");
-        command.args(["/C", "start", ""]).args(args);
-        if let Some(cwd) = cwd {
-            command.current_dir(cwd);
-        }
-        // 只借用 `cmd` 的 `start` 启动终端：`cmd` 自身不需要窗口，打开的终端有自己的窗口。
-        // `0x0800_0000` 是 `CREATE_NO_WINDOW`，即不为 `cmd` 创建控制台窗口。
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        spawn(&mut command)
-    } else {
-        let app = app
-            .map(str::to_owned)
-            .or_else(|| std::env::var("TERMINAL").ok())
-            .or_else(|| {
-                let path = std::env::var_os("PATH")?;
-                TERMINALS
-                    .into_iter()
-                    .find(|name| std::env::split_paths(&path).any(|d| d.join(name).is_file()))
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| TERMINALS[0].to_owned());
-        spawn(Command::new(app).current_dir(dir))
+    let (args, cwd) = windows_terminal(dir, app);
+    let mut command = Command::new("cmd");
+    command.args(["/C", "start", ""]).args(args);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
     }
+    // 只借用 `cmd` 的 `start` 启动终端：`cmd` 自身不需要窗口，打开的终端有自己的窗口。
+    // `0x0800_0000` 是 `CREATE_NO_WINDOW`，即不为 `cmd` 创建控制台窗口。
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    spawn(&mut command)
 }
 
 /// 返回 Windows 上打开终端时交给 `start` 的程序和参数，以及启动时的工作目录。
@@ -500,23 +352,6 @@ pub fn local_time() -> (i32, i32, i32, i32, i32, i32) {
 }
 
 /// 返回 Unix 秒 `secs` 在本机时区的时间：年、月、日、时、分、秒。夏令时按那一刻的规则算。
-#[cfg(unix)]
-#[allow(unsafe_code)] // localtime_r
-pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
-    let time = secs as libc::time_t;
-    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
-    // SAFETY: `localtime_r` 只读 `time`、只写传入的结构体，失败时返回空指针。
-    if unsafe { libc::localtime_r(&time, tm.as_mut_ptr()).is_null() } {
-        return (1970, 1, 1, 0, 0, 0);
-    }
-    // SAFETY: 调用成功时结构体已初始化。
-    let tm = unsafe { tm.assume_init() };
-    let (y, mo) = (tm.tm_year + 1900, tm.tm_mon + 1);
-    (y, mo, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
-}
-
-/// 返回 Unix 秒 `secs` 在本机时区的时间：年、月、日、时、分、秒。夏令时按那一刻的规则算。
-#[cfg(windows)]
 #[allow(unsafe_code)] // FileTimeToSystemTime、SystemTimeToTzSpecificLocalTime
 pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};

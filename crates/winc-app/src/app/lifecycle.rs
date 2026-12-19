@@ -13,12 +13,8 @@ pub(super) mod alert;
 pub(super) mod appearance;
 pub(super) mod backup;
 pub(super) mod closing;
-#[cfg(target_os = "macos")]
-pub(super) mod command_menus;
 pub(super) mod corners;
 pub(super) mod events;
-#[cfg(target_os = "macos")]
-mod install;
 pub(super) mod notice;
 pub(super) mod one_off;
 pub(in crate::app) mod placement;
@@ -27,8 +23,6 @@ pub(super) mod startup;
 pub(super) mod title_bar;
 pub(super) mod wallpaper;
 pub(super) mod window;
-#[cfg(all(unix, not(target_os = "macos")))]
-pub(in crate::app) mod window_icon;
 
 /// 下一帧画好以后执行的操作，见 [`App::paint_then`]。
 pub(in crate::app) type AfterPaint = Box<dyn FnOnce(&mut App)>;
@@ -42,10 +36,6 @@ pub(crate) struct FrameState {
     /// 动画下一帧的绘制时刻（没有显示链接时按计时器安排）。
     pub(in crate::app) next_frame: Option<Instant>,
     /// 显示器每刷新一次触发一次回调；有动画时据此绘制下一帧（macOS 14 起、Windows）。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) display_link: Option<crate::macos::DisplayLink>,
-    /// 显示器每刷新一次触发一次回调；有动画时据此绘制下一帧（macOS 14 起、Windows）。
-    #[cfg(windows)]
     pub(in crate::app) display_link: Option<crate::windows::DisplayLink>,
     /// 相邻两帧的间隔；动画开始时按窗口所在显示器的刷新率计算。
     pub(in crate::app) frame_interval: Duration,
@@ -170,16 +160,6 @@ pub(crate) struct Opening {
     pub(crate) fullscreen: bool,
     /// 窗口创建后首次空闲时是否打开启动终端，使用一次，见 `App::show_startup_view`。
     pub(crate) terminal: bool,
-    /// 待使用的激活令牌（见 [`App::set_activation`]）。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    activation: Option<winit::window::ActivationToken>,
-    /// 向合成器申请的激活令牌的编号，和令牌发来后要切到前台的窗口（见
-    /// [`App::focus_window_with`]）。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(crate) handoff: Option<(
-        winit::event_loop::AsyncRequestSerial,
-        crate::winc::WindowKey,
-    )>,
 }
 
 /// 本窗口与应用层的联系：事件代理、窗口编号和各窗口共用的状态。
@@ -187,9 +167,6 @@ pub(crate) struct AppLink {
     /// 后台线程和系统回调通过该代理把事件送回事件循环（附带本窗口的编号，见 [`crate::winc`]）；
     /// 测试中没有事件循环，为 `None`。
     pub(in crate::app) proxy: Option<crate::winc::WindowProxy>,
-    /// 窗口的红绿灯（见 [`crate::macos::TrafficLights`]），窗口创建后才有，随窗口一同释放。
-    #[cfg(target_os = "macos")]
-    traffic_lights: Option<crate::macos::TrafficLights>,
     /// 本窗口在进程内的编号；测试中单独创建的 `App` 为 `None`。
     pub(crate) key: Option<crate::winc::WindowKey>,
     /// 各窗口共用的状态：其他窗口打开的内容、剪切的文件，以及请求应用层执行的操作。

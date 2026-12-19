@@ -149,34 +149,6 @@ fn plugin_highlighting_problems_keep_languages_available_as_plain_text() {
     delete_for_test(&dir).unwrap();
 }
 
-#[cfg(unix)]
-#[test]
-fn plugin_highlighting_rejects_a_link_outside_the_plugin_folder() {
-    let dir = search_folder("plugin-highlight-link");
-    let root = dir.join("plugins");
-    manifest(
-        &root,
-        "linked",
-        r#"{
-        "id":"linked","name":"Linked","version":"1.0.0","winc":">=0.2.0",
-        "contributes":{"languages":[{"id":"linked","grammar":"link.syntax"}]}
-    }"#,
-    );
-    let outside = dir.join("outside.syntax");
-    fs::write(&outside, b"language linked\nmode code\n  /name/ keyword\n").unwrap();
-    std::os::unix::fs::symlink(outside, root.join("linked/link.syntax")).unwrap();
-    let mut app = app_with(&dir, false);
-    enable(
-        &mut app,
-        &["linked"],
-        Arc::new(PluginCatalog::load(root, &[], || true)),
-    );
-    assert!(app.editor.find_language("linked").is_some());
-    assert!(app.plugin_registry().is_none());
-    assert!(plugin_has_problem(&app, 0, "link.syntax:1:"));
-    delete_for_test(&dir).unwrap();
-}
-
 #[test]
 fn a_plugin_language_extending_a_built_in_language_uses_its_highlighting() {
     let dir = search_folder("plugin-highlight-extends");

@@ -116,10 +116,8 @@ pub(in crate::app) struct TouchState {
     /// 是否正在把一次点按作为鼠标点击发出；为真时连击判定按 [`TAP_SLOP`] 放宽位置偏差。
     pub(in crate::app) tapping: bool,
     /// 向系统命中测试提供可交互区域的句柄；窗口创建前或安装失败时为 `None`。
-    #[cfg(windows)]
     pub(in crate::app) window_input: Option<crate::windows::WindowInput>,
     /// 接收其他程序拖进窗口的文件的放下目标。窗口创建前或登记失败时为 `None`。
-    #[cfg(windows)]
     pub(in crate::app) file_drop: Option<crate::windows::FileDrop>,
 }
 
@@ -333,7 +331,6 @@ impl App {
                     gesture.mode = Mode::Held;
                 }
                 self.start_touch_window(point, operation);
-                #[cfg(windows)]
                 self.sync_window_input();
                 return;
             }
@@ -355,7 +352,6 @@ impl App {
             self.set_hover(Hover::None);
         }
         // 命中测试的结果取决于是否有接触点（见 `App::window_hit_test`），落指和抬手后需要同步。
-        #[cfg(windows)]
         self.sync_window_input();
     }
 
@@ -423,7 +419,6 @@ impl App {
             self.pointer.last_click = None;
             self.pointer.cursor_inside = false;
             self.set_hover(Hover::None);
-            #[cfg(windows)]
             self.sync_window_input();
         }
     }

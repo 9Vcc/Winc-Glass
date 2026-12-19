@@ -126,7 +126,7 @@ macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保�
 
 ## 从源代码构建
 
-需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。
+需要 Rust 1.100.0，`rust-toolchain.toml` 会自动选用工具链。
 
 ```bash
 cargo run --release                 # 构建并运行

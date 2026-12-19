@@ -18,9 +18,9 @@ pub enum Platform {
 
 impl Platform {
     /// 本机操作系统。
-    pub const LOCAL: Self = if cfg!(windows) {
+    pub const LOCAL: Self = if true {
         Self::Windows
-    } else if cfg!(target_os = "macos") {
+    } else if false {
         Self::Macos
     } else {
         Self::Linux

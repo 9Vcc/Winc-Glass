@@ -158,12 +158,6 @@ impl App {
         }
     }
 
-    /// 返回菜单项 `command` 的图标的逻辑尺寸（宽，高）；没有图标时为 [`MENU_ICON`]。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn menu_icon_size(&self, command: MenuCommand) -> (f32, f32) {
-        (self.menu_icon_kind(command)).map_or(MENU_ICON, MenuIcon::size)
-    }
-
     /// 子菜单这一行左边的图标：块菜单的「转换为提示块」用提示块图标，其余子菜单按首项取（打开
     /// 整个目录组时用那一项的图标）。
     pub(in crate::app) fn submenu_icon(&self, items: &[MenuEntry]) -> Option<MenuIcon> {
@@ -171,24 +165,5 @@ impl App {
             return Some(MenuIcon::Writing(crate::icons::WritingGlyph::Callout));
         }
         super::present::submenu_lead(items).and_then(|c| self.menu_icon_kind(c))
-    }
-
-    /// 把菜单项 `command` 的图标画成图片，交给系统菜单；没有图标或没有渲染器时为 `None`。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn menu_icon(&mut self, command: MenuCommand) -> Option<Snapshot> {
-        self.menu_icon_image(self.menu_icon_kind(command)?)
-    }
-
-    /// 把图标 `icon` 画成图片，交给系统菜单，没有渲染器时为 `None`。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn menu_icon_image(&mut self, icon: MenuIcon) -> Option<Snapshot> {
-        let (w, h) = icon.size();
-        let clip = Rect::new(0.0, 0.0, w, h);
-        let mut renderer = self.frame.renderer.take()?;
-        let image = renderer.draw_transparent(w, h, |frame| {
-            self.draw_menu_icon(frame, icon, (0.0, 0.0), clip);
-        });
-        self.frame.renderer = Some(renderer);
-        Some(image)
     }
 }

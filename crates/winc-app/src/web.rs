@@ -7,14 +7,7 @@ use std::process::{Command, Output, Stdio};
 
 use winc_i18n::t;
 
-/// 构造运行 `program` 的命令。
-#[cfg(unix)]
-pub(crate) fn command(program: &str) -> Command {
-    Command::new(program)
-}
-
 /// 构造运行 `program` 的命令，不为它创建控制台窗口。
-#[cfg(windows)]
 pub(crate) fn command(program: &str) -> Command {
     use std::os::windows::process::CommandExt;
     /// `CREATE_NO_WINDOW`：不为控制台程序创建窗口。
@@ -32,7 +25,6 @@ pub(crate) fn command(program: &str) -> Command {
 pub(crate) fn curl() -> Command {
     let mut curl = command("curl");
     curl.args(["--proxy-anyauth", "--globoff"]);
-    #[cfg(windows)]
     if revoke_best_effort() {
         curl.arg("--ssl-revoke-best-effort");
     }
@@ -58,7 +50,6 @@ fn curl_supports(option: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-#[cfg(windows)]
 fn revoke_best_effort() -> bool {
     static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *KNOWN.get_or_init(|| curl_supports("--ssl-revoke-best-effort"))

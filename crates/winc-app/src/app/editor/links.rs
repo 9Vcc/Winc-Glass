@@ -64,13 +64,9 @@ pub(crate) struct TextLink {
 }
 
 impl App {
-    /// 打开链接的修饰键是否按下：macOS 上是 `⌘`，其他平台是 `Ctrl`。
+    /// 打开链接的修饰键是否按下：Windows 上是 `Ctrl`。
     pub(in crate::app) fn link_modifier(&self) -> bool {
-        if cfg!(target_os = "macos") {
-            self.pointer.modifiers.super_key()
-        } else {
-            self.pointer.modifiers.control_key()
-        }
+        self.pointer.modifiers.control_key()
     }
 
     /// 返回当前文档中位置 `pos` 处的链接；Markdown 链接和维基链接只在 Markdown 文件中查找。

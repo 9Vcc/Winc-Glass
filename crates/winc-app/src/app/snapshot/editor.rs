@@ -7,13 +7,10 @@ mod compare;
 pub(super) mod cursors;
 pub(super) mod editing;
 mod hex;
-mod snippet;
-mod text_drag;
-// 格式化的测试用 sh 脚本冒充格式化工具。
-#[cfg(unix)]
-pub(super) mod format;
 pub(super) mod navigation;
 pub(super) mod paste;
+mod snippet;
+mod text_drag;
 mod vim;
 
 /// 当前编辑文档的全文。

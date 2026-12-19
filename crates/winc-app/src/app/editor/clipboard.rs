@@ -10,16 +10,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use winc_preview::image::Pixels;
 
 // 位图转 RGBA 只有 Windows 的剪贴板用，其他平台上只在测试中编译。
-#[cfg(any(windows, test))]
 mod dib;
 
 /// 剪贴板中的图片。大图编码为 PNG 需要时间，可以留到后台线程上再编码（[`Self::into_png`]）。
 pub(crate) enum ClipImage {
     /// 已经是 PNG。
-    #[cfg_attr(not(any(test, target_os = "macos", windows)), allow(dead_code))]
     Png(Vec<u8>),
     /// RGBA 像素，每像素 4 字节，逐行排列。
-    #[cfg_attr(any(test, target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(test, allow(dead_code))]
     Rgba {
         width: usize,
         height: usize,
@@ -59,9 +57,6 @@ pub(crate) struct Clipboard {
     /// 测试中代替系统剪贴板的图片（PNG）。
     #[cfg(test)]
     pub copied_image: Option<Vec<u8>>,
-    /// 测试中代替 PRIMARY 选区的文本。
-    #[cfg(all(test, target_os = "linux"))]
-    pub primary: Option<String>,
     /// 测试中让写入失败，原有内容不变，如同无法访问系统剪贴板。
     #[cfg(test)]
     pub unavailable: bool,
@@ -85,10 +80,10 @@ pub(crate) struct ImageTicket {
 /// [`ImageTicket::write`] 的结果。
 pub(crate) enum ImageWrite {
     /// 已写入系统剪贴板。
-    #[cfg_attr(any(test, target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(test, allow(dead_code))]
     Written,
     /// 已编码为 PNG，由界面线程以 [`Clipboard::set_png`] 写入（macOS 与测试中）。
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     Png(Vec<u8>),
     /// 剪贴板在准备期间又被写入，未写入图片。
     Stale,
@@ -111,12 +106,12 @@ impl ImageTicket {
             return ImageWrite::Stale;
         }
         let (width, height) = (pixels.width as usize, pixels.height as usize);
-        #[cfg(any(test, target_os = "macos"))]
+        #[cfg(test)]
         {
             winc_editor::paste::encode_png(width, height, &pixels.rgba)
                 .map_or(ImageWrite::Failed, ImageWrite::Png)
         }
-        #[cfg(not(any(test, target_os = "macos")))]
+        #[cfg(not(test))]
         {
             // 序号只在交给 arboard 之前核对：arboard 编码 PNG 期间（耗时与像素数成正比）复制的
             // 内容仍可能被图片覆盖。
@@ -165,7 +160,7 @@ impl Clipboard {
 
     /// 按序号为 `at` 的凭据把 PNG 图片 `png` 写入剪贴板，替换其中的文本和文件；凭据发出之后
     /// 又有写入时不写入。返回是否写入了。
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::app) fn set_png(&mut self, png: Vec<u8>, at: u64) -> bool {
         if !self.is_current(at) {
             return false;
@@ -183,11 +178,7 @@ impl Clipboard {
             self.copied_image = Some(png);
             true
         }
-        #[cfg(all(not(test), target_os = "macos"))]
-        {
-            crate::macos::set_pasteboard_png(&png)
-        }
-        #[cfg(all(not(test), not(target_os = "macos")))]
+        #[cfg(not(test))]
         {
             let _ = png;
             false
@@ -299,29 +290,6 @@ impl Clipboard {
         }
     }
 
-    /// 把 `text` 写入 PRIMARY 选区（X11 与 Wayland 上选中即可中键粘贴的那份），不改变剪贴板；
-    /// 返回是否写入。合成器不支持该选区时不写入。
-    #[cfg(target_os = "linux")]
-    pub(in crate::app) fn set_primary(&mut self, text: String) -> bool {
-        #[cfg(test)]
-        {
-            self.primary = Some(text);
-            true
-        }
-        #[cfg(not(test))]
-        {
-            use arboard::{LinuxClipboardKind, SetExtLinux};
-            let primary = |system: &mut arboard::Clipboard| {
-                system
-                    .set()
-                    .clipboard(LinuxClipboardKind::Primary)
-                    .text(text)
-                    .is_ok()
-            };
-            self.system().is_some_and(primary)
-        }
-    }
-
     /// 返回剪贴板中的图片，编码为 PNG；没有时返回 `None`。
     pub(in crate::app) fn png(&mut self) -> Option<Vec<u8>> {
         self.image()?.into_png()
@@ -336,11 +304,7 @@ impl Clipboard {
         {
             self.copied_image.clone().map(ClipImage::Png)
         }
-        #[cfg(all(not(test), target_os = "macos"))]
-        {
-            crate::macos::pasteboard_png().map(ClipImage::Png)
-        }
-        #[cfg(all(not(test), windows))]
+        #[cfg(not(test))]
         {
             match crate::windows::clipboard_image()? {
                 crate::windows::ClipboardImage::Png(png) => Some(ClipImage::Png(png)),
@@ -354,15 +318,6 @@ impl Clipboard {
                 }
             }
         }
-        #[cfg(all(not(test), not(target_os = "macos"), not(windows)))]
-        {
-            let image = self.system()?.get_image().ok()?;
-            Some(ClipImage::Rgba {
-                width: image.width,
-                height: image.height,
-                bytes: image.bytes.into_owned(),
-            })
-        }
     }
 
     /// 剪贴板中是否有图片。
@@ -373,18 +328,9 @@ impl Clipboard {
         {
             self.copied_image.is_some()
         }
-        #[cfg(all(not(test), target_os = "macos"))]
-        {
-            crate::macos::pasteboard_has_image()
-        }
-        #[cfg(all(not(test), windows))]
+        #[cfg(not(test))]
         {
             crate::windows::clipboard_has_image()
-        }
-        #[cfg(all(not(test), not(target_os = "macos"), not(windows)))]
-        {
-            self.system()
-                .is_some_and(|system| system.get_image().is_ok())
         }
     }
 

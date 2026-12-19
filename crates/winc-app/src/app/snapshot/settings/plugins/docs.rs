@@ -62,14 +62,6 @@ fn plugin_readme_opens_once_and_stays_inside_the_folder() {
         vec![b'#'; MAX_DOC_BYTES as usize + 1],
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        std::fs::create_dir_all(dir.join("secret")).unwrap();
-        std::fs::write(dir.join("secret/secret.svg"), SQUARE).unwrap();
-        std::os::unix::fs::symlink(dir.join("secret"), folder.join("linked")).unwrap();
-        std::os::unix::fs::symlink(folder.join("readme"), root.join("acme.bare/README.md"))
-            .unwrap();
-    }
     let mut app = plugin_app(&dir);
 
     // 排序按 id：0 = acme.bare（只有指向别处的符号链接），1 = acme.docs。
@@ -119,11 +111,6 @@ fn plugin_readme_opens_once_and_stays_inside_the_folder() {
     assert!(matches!(
         images.get(&folder.join("img").join("in.svg")),
         Some(crate::app::preview::markdown::ImageSlot::Ready { .. })
-    ));
-    #[cfg(unix)]
-    assert!(matches!(
-        images.get(&folder.join("linked").join("secret.svg")),
-        Some(crate::app::preview::markdown::ImageSlot::Failed)
     ));
     let tabs = app.editor.documents.len();
     app.open_link("../acme.bare/plugin.json");

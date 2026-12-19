@@ -67,8 +67,6 @@ fn plugin_snippets_reload_disable_escape_path_and_module_off() {
         }"#,
     )
     .unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, dev.join("snippets/link.json")).unwrap();
 
     let file = dir.join("lib.rs");
     fs::write(&file, b"").unwrap();
@@ -95,8 +93,6 @@ fn plugin_snippets_reload_disable_escape_path_and_module_off() {
     assert!(app.snippet_completions("rust", "bad").next().is_none());
     assert!(plugin_has_problem(&app, 0, "snippets/missing.json"));
     assert!(plugin_has_problem(&app, 0, "Broken"));
-    #[cfg(unix)]
-    assert!(plugin_has_problem(&app, 0, "snippets/link.json"));
 
     // 修改开发插件片段文件并重新加载，索引替换为新内容。
     fs::write(

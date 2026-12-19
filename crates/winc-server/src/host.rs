@@ -123,7 +123,6 @@ fn which_with_extensions(args: Vec<OsString>, out: &mut dyn Write, exact: bool) 
         return Ok(1);
     };
     let dirs = std::env::var_os("PATH").unwrap_or_default();
-    #[cfg(windows)]
     let extensions: Vec<String> = {
         let known = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
         std::iter::once(String::new())
@@ -135,8 +134,6 @@ fn which_with_extensions(args: Vec<OsString>, out: &mut dyn Write, exact: bool) 
             )
             .collect()
     };
-    #[cfg(unix)]
-    let extensions = [String::new()];
     for dir in std::env::split_paths(&dirs) {
         if exact && !dir.is_absolute() {
             continue;
@@ -228,21 +225,13 @@ fn listening(args: Vec<OsString>, out: &mut dyn Write) -> io::Result<u8> {
 /// 为 `~/.cache/winc/paste`）。顺便删掉 7 天前传上来的文件，目录不会越积越大。
 fn paste_dir(_: Vec<OsString>, out: &mut dyn Write) -> io::Result<u8> {
     const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-    #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    #[cfg(unix)]
-    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
     let base = match base {
         Some(base) => base,
         None => home()?.join(".cache"),
     };
     let dir = base.join("winc").join("paste");
     std::fs::create_dir_all(&dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-    }
     let now = SystemTime::now();
     for entry in std::fs::read_dir(&dir)?.flatten() {
         let old = entry.metadata().ok().and_then(|meta| meta.modified().ok());
@@ -256,10 +245,7 @@ fn paste_dir(_: Vec<OsString>, out: &mut dyn Write) -> io::Result<u8> {
 
 /// 返回用户的主目录。
 fn home() -> io::Result<PathBuf> {
-    #[cfg(windows)]
     let home = std::env::var_os("USERPROFILE");
-    #[cfg(unix)]
-    let home = std::env::var_os("HOME");
     home.filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))

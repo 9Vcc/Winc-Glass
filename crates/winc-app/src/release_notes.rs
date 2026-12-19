@@ -43,7 +43,6 @@ pub(crate) fn url(locale: Locale) -> String {
 }
 
 /// 返回语言 `locale` 的下载页地址：不由应用自己更新的安装从这里取得新版本。
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn downloads(locale: Locale) -> &'static str {
     match locale {
         Locale::ZhCn | Locale::ZhHant => "https://winc.si/zh-cn/downloads",

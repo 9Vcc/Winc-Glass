@@ -31,16 +31,9 @@ pub fn helper() -> Option<i32> {
     let (Some(copy), Some(target)) = (args.next(), args.next()) else {
         return Some(2);
     };
-    #[cfg(unix)]
-    let Some(identity) = args.next().as_deref().and_then(Identity::parse) else {
-        return Some(2);
-    };
     if args.next().is_some() {
         return Some(2);
     }
-    #[cfg(unix)]
-    let written = write_in_place(Path::new(&copy), Path::new(&target), identity);
-    #[cfg(not(unix))]
     let written = write_in_place(Path::new(&copy), Path::new(&target));
     Some(match written {
         Ok(()) => 0,
@@ -51,147 +44,8 @@ pub fn helper() -> Option<i32> {
     })
 }
 
-/// 未提权的进程看到的目标的身份：设备号和 inode 号。
-///
-/// 写入进程打开目标后与之核对，不相符时不写：路径在两次解析之间可以被换成别的文件。
-#[cfg(unix)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Identity {
-    /// 已有的普通文件。
-    File(u64, u64),
-    /// 目标尚不存在：它所在的目录，文件在其中新建。
-    Dir(u64, u64),
-}
-
-#[cfg(unix)]
-impl Identity {
-    /// 返回 `target` 现在的身份；`target` 不存在时是它所在目录的身份。
-    ///
-    /// # Errors
-    ///
-    /// `target` 是符号链接、设备等不是普通文件的对象，或读不到信息时返回错误。
-    fn of(target: &Path) -> io::Result<Self> {
-        use std::os::unix::fs::MetadataExt;
-        match std::fs::symlink_metadata(target) {
-            Ok(file) if file.is_file() => Ok(Self::File(file.dev(), file.ino())),
-            Ok(_) => Err(io::Error::from(io::ErrorKind::InvalidInput)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let dir = std::fs::metadata(target.parent().unwrap_or(Path::new("/")))?;
-                Ok(Self::Dir(dir.dev(), dir.ino()))
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    /// 写成命令行参数：`file:<设备号>:<inode 号>` 或 `dir:…`。
-    fn argument(self) -> OsString {
-        let (kind, dev, ino) = match self {
-            Self::File(dev, ino) => ("file", dev, ino),
-            Self::Dir(dev, ino) => ("dir", dev, ino),
-        };
-        format!("{kind}:{dev}:{ino}").into()
-    }
-
-    /// 读回 [`Identity::argument`] 写出的参数；格式不对时返回 `None`。
-    fn parse(argument: &std::ffi::OsStr) -> Option<Self> {
-        let mut parts = argument.to_str()?.split(':');
-        let (kind, dev, ino) = (parts.next()?, parts.next()?, parts.next()?);
-        let (dev, ino) = (dev.parse().ok()?, ino.parse().ok()?);
-        match (kind, parts.next()) {
-            ("file", None) => Some(Self::File(dev, ino)),
-            ("dir", None) => Some(Self::Dir(dev, ino)),
-            _ => None,
-        }
-    }
-
-    /// 是否打开的文件或目录 `opened` 就是这个身份。
-    fn matches(self, opened: &std::fs::Metadata) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        let same = |dev, ino| opened.dev() == dev && opened.ino() == ino;
-        match self {
-            Self::File(dev, ino) => opened.is_file() && same(dev, ino),
-            Self::Dir(dev, ino) => opened.is_dir() && same(dev, ino),
-        }
-    }
-}
-
-/// 把 `copy` 的内容原地写进身份为 `identity` 的 `target`，写完刷到磁盘；写到一半失败时写回
-/// 原来的内容。
-///
-/// 目标不跟随符号链接地打开，打开后核对身份，之后的读写都经这个已打开的文件，不再按路径访问。
-///
-/// # Errors
-///
-/// 读不到内容文件、目标已不是 `identity` 所指的文件或目录、写入失败时返回错误。
-#[cfg(unix)]
-fn write_in_place(copy: &Path, target: &Path, identity: Identity) -> io::Result<()> {
-    use std::io::{Read, Seek};
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let content = std::fs::read(copy)?;
-    let changed = || io::Error::new(io::ErrorKind::InvalidInput, "the file was replaced");
-    let mut file = match identity {
-        Identity::File(..) => {
-            // 不阻塞地打开：目标被换成命名管道时不等待另一端。
-            let file = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(target)?;
-            if !identity.matches(&file.metadata()?) {
-                return Err(changed());
-            }
-            file
-        }
-        Identity::Dir(..) => {
-            let parent = target.parent().unwrap_or(Path::new("/"));
-            let dir = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                .open(parent)?;
-            let name = target.file_name().ok_or_else(changed)?;
-            if !identity.matches(&dir.metadata()?) {
-                return Err(changed());
-            }
-            create_in(&dir, name)?
-        }
-    };
-    let mut original = Vec::new();
-    file.read_to_end(&mut original)?;
-    let mut rewrite = |bytes: &[u8]| {
-        file.rewind()?;
-        file.set_len(0)?;
-        file.write_all(bytes)?;
-        file.sync_all()
-    };
-    rewrite(&content).inspect_err(|_| {
-        let _ = rewrite(&original);
-    })
-}
-
-/// 在已打开的目录 `dir` 中新建文件 `name` 并以读写打开；已有同名的项（包括符号链接）时失败。
-#[cfg(unix)]
-// 本函数只有对 `libc::openat` 的调用和接收其返回的描述符需要 `unsafe`，因此只在此处放开。
-#[allow(unsafe_code)]
-fn create_in(dir: &std::fs::File, name: &std::ffi::OsStr) -> io::Result<std::fs::File> {
-    use std::os::fd::{AsRawFd, FromRawFd};
-    use std::os::unix::ffi::OsStrExt;
-
-    let name = std::ffi::CString::new(name.as_bytes())?;
-    let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `dir` 在调用期间保持打开，`name` 是以 NUL 结尾、调用期间有效的字符串；带
-    // `O_CREAT` 时第四个参数是权限。失败时返回 -1，不产生描述符。
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o644 as libc::c_uint) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `fd` 是 `openat` 刚返回的有效描述符，没有其他持有者，所有权交给 `File`。
-    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
-}
-
 /// 把 `copy` 的内容原地写进 `target`（不存在时新建），写完刷到磁盘；写到一半失败时写回原来的
 /// 内容。
-#[cfg(not(unix))]
 fn write_in_place(copy: &Path, target: &Path) -> io::Result<()> {
     let content = std::fs::read(copy)?;
     let original = std::fs::read(target).ok();
@@ -227,22 +81,18 @@ pub fn private_dir() -> io::Result<PathBuf> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("winc-admin-save-{}-{n}", std::process::id()));
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
     // Windows 上的临时目录本来只有当前用户能访问。
-    #[cfg(not(unix))]
     std::fs::create_dir(&dir)?;
     Ok(dir)
 }
 
 /// 授权对话框所属的窗口（Windows 的窗口句柄），在界面线程上取得，交给后台线程。
 #[derive(Clone, Copy)]
-pub struct Owner(#[cfg_attr(not(windows), allow(dead_code))] isize);
+pub struct Owner(isize);
 
 impl Owner {
     /// 返回窗口 `window` 作为授权对话框的所属窗口；取不到时对话框不属于任何窗口。
     pub fn of(window: Option<&winit::window::Window>) -> Self {
-        #[cfg(windows)]
         {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let handle = window.and_then(|w| w.window_handle().ok());
@@ -262,19 +112,11 @@ impl Owner {
 ///
 /// 用户取消时返回 `Interrupted`；拿不到授权或写入失败时返回说明原因的错误。
 pub fn write(copy: &Path, target: &Path, owner: Owner) -> io::Result<()> {
-    #[cfg(unix)]
-    let identity = Identity::of(target)?;
     // 测试中没有授权对话框：直接写入，验证之后的流程。
     if cfg!(test) {
-        #[cfg(unix)]
-        return write_in_place(copy, target, identity);
-        #[cfg(not(unix))]
         return write_in_place(copy, target);
     }
     let exe = helper_program()?;
-    #[cfg(unix)]
-    let args = [ARG.into(), copy.into(), target.into(), identity.argument()];
-    #[cfg(not(unix))]
     let args = [OsString::from(ARG), copy.into(), target.into()];
     // 授权对话框写明完整的路径：同名的文件可以在别的目录里。
     let name = target.to_string_lossy();
@@ -296,10 +138,6 @@ pub fn write(copy: &Path, target: &Path, owner: Owner) -> io::Result<()> {
 /// 以 AppImage 运行时是 AppImage 文件：程序本身在只有当前用户能访问的挂载目录里，管理员身份
 /// 的进程打不开它。
 fn helper_program() -> io::Result<PathBuf> {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(appimage) = crate::shell_command::current_appimage() {
-        return Ok(appimage);
-    }
     std::env::current_exe()
 }
 
@@ -312,7 +150,6 @@ enum Refusal {
 }
 
 /// 以管理员身份运行 `exe` 并等它结束（UAC 对话框）。
-#[cfg(windows)]
 #[allow(unsafe_code)] // ShellExecuteExW、WaitForSingleObject
 fn run_as_admin(exe: &Path, args: &[OsString], owner: Owner, _: &str) -> Result<(), Refusal> {
     use std::os::windows::ffi::OsStrExt;
@@ -372,12 +209,8 @@ fn run_as_admin(exe: &Path, args: &[OsString], owner: Owner, _: &str) -> Result<
 
 /// 把 `arg` 按 Windows 拆分命令行的规则加上引号，追加到 `out`：引号前和结尾的反斜杠加倍，引号
 /// 写成 `\"`。
-#[cfg(any(windows, test))]
 fn quote_argument(arg: &std::ffi::OsStr, out: &mut Vec<u16>) {
-    #[cfg(windows)]
     let units: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(arg).collect();
-    #[cfg(not(windows))]
-    let units: Vec<u16> = arg.to_string_lossy().encode_utf16().collect();
     let (quote, backslash) = (u16::from(b'"'), u16::from(b'\\'));
     out.push(quote);
     let mut backslashes = 0;
@@ -399,69 +232,6 @@ fn quote_argument(arg: &std::ffi::OsStr, out: &mut Vec<u16>) {
     out.push(quote);
 }
 
-/// 以管理员身份运行 `exe` 并等它结束（系统的授权对话框）。
-#[cfg(target_os = "macos")]
-fn run_as_admin(exe: &Path, args: &[OsString], _: Owner, name: &str) -> Result<(), Refusal> {
-    /// `osascript` 报告的「用户已取消」错误码（`AppleScript` 的 `userCanceledErr`）。
-    const USER_CANCELED: &str = "(-128)";
-    let quote = |text: &std::ffi::OsStr| crate::app::terminal::shell_quote(Path::new(text));
-    let mut command = quote(exe.as_os_str());
-    for arg in args {
-        command.push(' ');
-        command.push_str(&quote(arg));
-    }
-    // 授权对话框里说明是谁、要做什么，而不是只说 osascript 要做出更改。
-    let prompt = t!("workspace-save-admin-prompt", name = name);
-    let script = crate::shell_command::authorized_script(&command, Some(&prompt));
-    let output = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .output()
-        .map_err(|e| Refusal::Failed(e.to_string()))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    Err(match message.contains(USER_CANCELED) {
-        true => Refusal::Cancelled,
-        false => Refusal::Failed(message),
-    })
-}
-
-/// 以管理员身份运行 `exe` 并等它结束（经 `pkexec` 由桌面环境的 polkit 授权代理询问）。
-#[cfg(all(unix, not(target_os = "macos")))]
-fn run_as_admin(exe: &Path, args: &[OsString], _: Owner, _: &str) -> Result<(), Refusal> {
-    /// `pkexec` 的退出码：用户关掉了授权对话框。
-    const DISMISSED: i32 = 126;
-    /// `pkexec` 的退出码：没有授权，或拿不到授权（例如没有授权代理）。
-    const NOT_AUTHORIZED: i32 = 127;
-    let output = std::process::Command::new("pkexec")
-        .arg(exe)
-        .args(args)
-        .output()
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => {
-                Refusal::Failed(t!("workspace-save-admin-unavailable").to_owned())
-            }
-            _ => Refusal::Failed(e.to_string()),
-        })?;
-    let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    match output.status.code() {
-        Some(0) => Ok(()),
-        Some(DISMISSED) => Err(Refusal::Cancelled),
-        // 没有授权、拿不到授权（没有授权代理）或运行不了程序：`pkexec` 写下的原因能分清这几种。
-        Some(NOT_AUTHORIZED) if reason.is_empty() => Err(Refusal::Failed(
-            t!("workspace-save-admin-unavailable").to_owned(),
-        )),
-        _ => Err(Refusal::Failed(reason)),
-    }
-}
-
-/// 其他系统上没有以管理员身份运行的办法。
-#[cfg(not(any(unix, windows)))]
-fn run_as_admin(_: &Path, _: &[OsString], _: Owner, _: &str) -> Result<(), Refusal> {
-    Err(Refusal::Failed(String::new()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,25 +242,11 @@ mod tests {
         let (copy, target) = (dir.join("content"), dir.join("hosts"));
         std::fs::write(&copy, "127.0.0.1 example.test\n").unwrap();
         std::fs::write(&target, "old and much longer content\n").unwrap();
-        #[cfg(unix)]
-        let inode = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&target).unwrap());
         write(&copy, &target, Owner(0)).unwrap();
         assert_eq!(
             std::fs::read_to_string(&target).unwrap(),
             "127.0.0.1 example.test\n"
         );
-        // 原地覆盖：还是原来那个文件，不是新建再改名的。
-        #[cfg(unix)]
-        assert_eq!(
-            std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&target).unwrap()),
-            inode
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o700);
-        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -505,50 +261,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// 授权期间目标被换成别的文件或符号链接：写入进程按路径打开到的不是原来的文件，不写。
-    #[cfg(unix)]
-    #[test]
-    fn a_target_replaced_after_it_was_identified_is_not_written() {
-        let dir = private_dir().unwrap();
-        let (copy, target, other) = (dir.join("content"), dir.join("hosts"), dir.join("other"));
-        std::fs::write(&copy, "new\n").unwrap();
-        std::fs::write(&target, "original\n").unwrap();
-        std::fs::write(&other, "elsewhere\n").unwrap();
-        let identity = Identity::of(&target).unwrap();
-        assert_eq!(Identity::parse(&identity.argument()), Some(identity));
-
-        // 换成指向别处的符号链接。原来的文件改名留着：删掉后它的 inode 号可以立刻分给新建的
-        // 文件，下面换上的普通文件就无从区分。
-        std::fs::rename(&target, dir.join("moved")).unwrap();
-        std::os::unix::fs::symlink(&other, &target).unwrap();
-        assert!(write_in_place(&copy, &target, identity).is_err());
-        assert_eq!(std::fs::read_to_string(&other).unwrap(), "elsewhere\n");
-        // 换成另一个普通文件。
-        std::fs::remove_file(&target).unwrap();
-        std::fs::write(&target, "another\n").unwrap();
-        assert!(write_in_place(&copy, &target, identity).is_err());
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), "another\n");
-        // 符号链接本身不能作为目标。
-        std::fs::remove_file(&target).unwrap();
-        std::os::unix::fs::symlink(&other, &target).unwrap();
-        assert!(Identity::of(&target).is_err());
-
-        // 目标不存在时在核对过的目录里新建；已有同名的项时不覆盖。
-        let fresh = dir.join("fresh");
-        let identity = Identity::of(&fresh).unwrap();
-        assert!(matches!(identity, Identity::Dir(..)));
-        write_in_place(&copy, &fresh, identity).unwrap();
-        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "new\n");
-        assert!(write_in_place(&copy, &fresh, identity).is_err());
-        assert!(Identity::parse("file:1".as_ref()).is_none());
-        assert!(Identity::parse("link:1:2".as_ref()).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
     #[test]
     fn only_local_files_the_system_refused_can_retry() {
         let denied = io::Error::from(io::ErrorKind::PermissionDenied);
-        let os_denied = io::Error::from_raw_os_error(if cfg!(windows) { 5 } else { 13 });
+        let os_denied = io::Error::from_raw_os_error(5);
         let local = Path::new("/etc/hosts");
         assert!(can_retry(local, &os_denied));
         // winc 自己的拒绝（文档只读）不是系统的拒绝。

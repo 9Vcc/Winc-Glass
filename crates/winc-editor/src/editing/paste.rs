@@ -406,14 +406,7 @@ pub(crate) fn copy_entry(from: &Path, to: &Path) -> io::Result<()> {
     copy_item(from, to, copy_symlink, &Copying::default())
 }
 
-/// 把符号链接 `from` 复制为指向同一目标的符号链接 `to`。
-#[cfg(unix)]
-fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
-    winc_backend::fs::copy_symlink(from, to)
-}
-
 /// 其他平台上创建符号链接需要额外权限，复制链接指向的内容。
-#[cfg(not(unix))]
 fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
     winc_backend::fs::copy(from, to).map(drop)
 }

@@ -11,28 +11,6 @@ fn scratch(name: &str) -> PathBuf {
     crate::files::canonicalize(dir).unwrap()
 }
 
-/// 回归：保存配置曾把符号链接替换成普通文件，权限也恢复成默认值。
-#[cfg(unix)]
-#[test]
-fn writes_follow_symlinks_and_keep_permissions() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = scratch("link");
-    let real = dir.join("dotfiles-config.json");
-    std::fs::write(&real, "{}").unwrap();
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let link = dir.join("config.json");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-
-    write_atomic(&link, "{\"a\": 1}").unwrap();
-    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
-    assert_eq!(std::fs::read_to_string(&real).unwrap(), "{\"a\": 1}");
-    let mode = std::fs::metadata(&real).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o640);
-    // 目录里只有目标文件和链接，没有遗留的临时文件。
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// 回归：临时文件名固定时，同时写同一个文件的多个进程会互相覆盖或删掉对方的临时文件。
 #[test]
 fn concurrent_writes_use_their_own_temporary_files() {
@@ -42,7 +20,7 @@ fn concurrent_writes_use_their_own_temporary_files() {
     let path = dir.join("state.json");
     // Windows 上改名换掉一个别人正在换的文件会被拒绝，靠重试等对方换完；十几个写入方一刻不停地
     // 抢同一个文件时会超出重试的时限。这与临时文件名无关，Windows 上少用几个写入方。
-    let (writers, rounds) = if cfg!(windows) { (4, 5) } else { (16, 20) };
+    let (writers, rounds) = if true { (4, 5) } else { (16, 20) };
     let writers: Vec<_> = (0..writers)
         .map(|n| {
             let path = path.clone();
@@ -54,7 +32,7 @@ fn concurrent_writes_use_their_own_temporary_files() {
                         Ok(()) => {}
                         // Windows 上竞争激烈时可能超出重试的时限而放弃这次写入。放弃不损坏文件，
                         // 结尾的检查仍然成立。
-                        Err(e) if cfg!(windows) && e.kind() == ErrorKind::PermissionDenied => {}
+                        Err(e) if true && e.kind() == ErrorKind::PermissionDenied => {}
                         Err(e) => panic!("{e}"),
                     }
                 }

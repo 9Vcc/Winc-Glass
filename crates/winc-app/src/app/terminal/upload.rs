@@ -287,37 +287,4 @@ mod tests {
             r#""C:\Users\a b\x.png" C:\Temp\y.png"#
         );
     }
-
-    /// 准备目录的脚本：目录建在 `$XDG_CACHE_HOME` 下，只有本人可以访问，旧文件被删掉。
-    #[cfg(unix)]
-    #[test]
-    #[allow(clippy::disallowed_methods, reason = "测试只访问本机的临时目录")]
-    fn the_paste_folder_is_private_and_old_files_are_removed() {
-        use std::os::unix::fs::PermissionsExt;
-        {
-            let cache = std::env::temp_dir().join(format!("winc-paste-dir-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&cache);
-            let dir = cache.join("winc/paste");
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("old.png"), "x").unwrap();
-            std::fs::write(dir.join("new.png"), "x").unwrap();
-            let touched = std::process::Command::new("touch")
-                .args(["-t", "202001010000"])
-                .arg(dir.join("old.png"))
-                .status()
-                .unwrap();
-            assert!(touched.success());
-            let output = std::process::Command::new("sh")
-                .args(["-c", PREPARE])
-                .env("XDG_CACHE_HOME", &cache)
-                .output()
-                .unwrap();
-            assert!(output.status.success());
-            assert_eq!(Path::new(std::str::from_utf8(&output.stdout).unwrap()), dir);
-            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o700);
-            assert!(!dir.join("old.png").exists() && dir.join("new.png").exists());
-            std::fs::remove_dir_all(&cache).unwrap();
-        }
-    }
 }

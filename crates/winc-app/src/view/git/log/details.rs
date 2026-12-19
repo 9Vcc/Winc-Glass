@@ -13,11 +13,7 @@ use super::*;
 use crate::app::git::log::{AUTHOR_BLOCK, DETAILS_FOOTER, Wrapped};
 
 /// 提示中「单击多选」所按修饰键的写法（见 `App::command_held`）。
-const COMMAND: &str = if cfg!(target_os = "macos") {
-    "⌘"
-} else {
-    "Ctrl"
-};
+const COMMAND: &str = "Ctrl";
 
 /// 说明 `message` 按宽度 `width`（逻辑像素）折好的行；与上次的结果相同时直接复用缓存。
 fn wrapped(app: &App, frame: &mut Frame<'_>, message: &str, width: f32) -> Rc<Wrapped> {

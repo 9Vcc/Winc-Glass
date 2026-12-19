@@ -90,9 +90,6 @@ pub(super) fn merge_folders(root: &Path, chosen: &[PathBuf], changed: &[PathBuf]
 pub(super) fn nul_separated(specs: &[OsString]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for spec in specs {
-        #[cfg(unix)]
-        bytes.extend_from_slice(std::os::unix::ffi::OsStrExt::as_bytes(spec.as_os_str()));
-        #[cfg(not(unix))]
         bytes.extend_from_slice(spec.to_string_lossy().as_bytes());
         bytes.push(0);
     }

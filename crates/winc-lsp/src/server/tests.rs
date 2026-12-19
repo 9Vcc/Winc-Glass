@@ -118,47 +118,6 @@ fn root_never_climbs_to_the_home_directory_or_above() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 主目录经符号链接访问时，文档路径用链接写法或真实路径都能识别为主目录。
-#[cfg(unix)]
-#[test]
-fn the_home_directory_is_recognised_through_a_symlink() {
-    let dir = sample_tree("home-link", &["real-home/.git/", "real-home/notes/"]);
-    let real = dir.join("real-home");
-    let link = dir.join("home");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-    let homes = [link.clone(), real.clone()];
-    // 只认链接写法时，真实路径下的文件仍会因 `.git` 把主目录选为根。
-    assert_eq!(
-        root_for(
-            &real.join("notes/a.py"),
-            "python",
-            None,
-            &homes[..1],
-            RootFs::LOCAL
-        ),
-        Some(real.clone())
-    );
-    assert_eq!(
-        root_for(
-            &real.join("notes/a.py"),
-            "python",
-            None,
-            &homes,
-            RootFs::LOCAL
-        ),
-        Some(real.join("notes"))
-    );
-    assert_eq!(
-        root_for(&real.join("a.py"), "python", None, &homes, RootFs::LOCAL),
-        None
-    );
-    assert_eq!(
-        root_for(&link.join("a.py"), "python", None, &homes, RootFs::LOCAL),
-        None
-    );
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// 验证 Unicode 文件名和 URI 分隔符可往返转换，并拒绝无效地址。
 #[test]
 fn file_uris_round_trip_unicode_and_uri_delimiters() {

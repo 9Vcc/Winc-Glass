@@ -166,23 +166,18 @@ pub(super) fn draw_welcome(app: &mut App, frame: &mut Frame<'_>) {
         Settings,
     }
 
-    // 只有 macOS 的选择器能同时选文件和目录，其他平台上打开文件和打开目录是两项。
-    let mut items = if cfg!(target_os = "macos") {
-        vec![(Icon::Open, t!("editor-welcome-open"), Action::OpenFile)]
-    } else {
-        vec![
-            (
-                Icon::OpenFile,
-                t!("editor-welcome-open-file"),
-                Action::OpenFile,
-            ),
-            (
-                Icon::Open,
-                t!("editor-welcome-open-folder"),
-                Action::OpenFolder,
-            ),
-        ]
-    };
+    let mut items = vec![
+        (
+            Icon::OpenFile,
+            t!("editor-welcome-open-file"),
+            Action::OpenFile,
+        ),
+        (
+            Icon::Open,
+            t!("editor-welcome-open-folder"),
+            Action::OpenFolder,
+        ),
+    ];
     items.extend([
         (Icon::New, t!("editor-welcome-new-file"), Action::NewFile),
         (

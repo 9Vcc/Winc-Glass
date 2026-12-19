@@ -111,7 +111,7 @@ const APP_KEYS: &str = "sznp";
 /// 带 `Command` 的组合属于应用。`Ctrl` 与字符的组合先查 `overrides`（按键名与是否交给 Vim 层），
 /// 其次按默认规则：macOS 上全部交给 Vim 层；其他系统上 [`APP_KEYS`] 属于应用，其余交给 Vim
 /// 层。交给 Vim 层的按键在当前模式下没有定义时仍然回到应用。
-pub(crate) fn claims(key: winc_vim::Key, mac: bool, overrides: &[(String, bool)]) -> bool {
+pub(crate) fn claims(key: winc_vim::Key, overrides: &[(String, bool)]) -> bool {
     use winc_vim::{Code, Mods};
     let mods = key.mods();
     if mods.contains(Mods::CMD) {
@@ -127,15 +127,12 @@ pub(crate) fn claims(key: winc_vim::Key, mac: bool, overrides: &[(String, bool)]
     if let Some((_, vim)) = overrides.iter().find(|(key, _)| *key == name) {
         return *vim;
     }
-    if mac {
-        return true;
-    }
     !APP_KEYS.contains(c)
 }
 
-/// 按键 `key` 是否为「复制选区到系统剪贴板」：macOS 之外的系统上，可视模式下的 `Ctrl+C`。
-pub(crate) fn copies(key: winc_vim::Key, mode: Mode, mac: bool) -> bool {
-    !mac && mode == Mode::Visual && key == winc_vim::Key::ctrl('c')
+/// 按键 `key` 是否为「复制选区到系统剪贴板」：可视模式下的 `Ctrl+C`。
+pub(crate) fn copies(key: winc_vim::Key, mode: Mode) -> bool {
+    mode == Mode::Visual && key == winc_vim::Key::ctrl('c')
 }
 
 /// 返回美式布局上按住 `Shift` 时字符 `c` 所在的键产生的字符。
@@ -312,7 +309,6 @@ impl App {
     /// 表中有以该键开头的命令；返回其中的字符（小写）。Vim 模式关闭时返回 `None`。
     pub(crate) fn vim_taken_key(&self, labels: &[String]) -> Option<char> {
         self.vim.as_ref()?;
-        let mac = cfg!(target_os = "macos");
         labels.iter().find_map(|label| {
             let rest = label
                 .strip_prefix('⌃')
@@ -330,7 +326,7 @@ impl App {
                 (modes.contains(Mode::Normal) || modes.contains(Mode::Visual))
                     && entry.keys.starts_with(&notation)
             };
-            let taken = claims(key, mac, &self.config.vim_handle_keys)
+            let taken = claims(key, &self.config.vim_handle_keys)
                 && winc_vim::command::ENTRIES.iter().any(defined);
             taken.then_some(c)
         })
@@ -717,12 +713,11 @@ impl App {
         let Some(key) = key else {
             return false;
         };
-        let mac = cfg!(target_os = "macos");
-        if !claims(key, mac, &self.config.vim_handle_keys) {
+        if !claims(key, &self.config.vim_handle_keys) {
             return false;
         }
         // 可视模式下的 `Ctrl+C` 复制选区到系统剪贴板并回到普通模式。
-        if copies(key, mode, mac) {
+        if copies(key, mode) {
             self.vim_copy_selection();
             return true;
         }
@@ -851,9 +846,8 @@ impl App {
             self.pointer.modifiers,
             true,
         );
-        let mac = cfg!(target_os = "macos");
         event.logical_key != Key::Named(NamedKey::Escape)
-            && key.is_some_and(|key| claims(key, mac, &self.config.vim_handle_keys))
+            && key.is_some_and(|key| claims(key, &self.config.vim_handle_keys))
     }
 
     /// 替换模式下键入文字的命令 `command` 由 Vim 层执行时返回真：文字覆盖光标处的字符。

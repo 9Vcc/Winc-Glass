@@ -132,7 +132,7 @@ impl App {
         if path.parent() != Some(winc_config::files::canonicalize(dir)?.as_path()) {
             return Err(invalid());
         }
-        if crate::system::has_no_trash(path, cfg!(windows)) {
+        if crate::system::has_no_trash(path) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 t!("settings-theme-no-trash"),

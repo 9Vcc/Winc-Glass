@@ -478,11 +478,7 @@ mod tests {
     }
 
     fn probe() -> Probe {
-        let root = if cfg!(windows) {
-            r"C:\dependency"
-        } else {
-            "/dependency"
-        };
+        let root = r"C:\dependency";
         Probe {
             id: DocumentId(1),
             path: Path::new(root).join("lib.rs"),

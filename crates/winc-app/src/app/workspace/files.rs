@@ -1006,15 +1006,6 @@ impl App {
         if self.config.auto_save.unwrap_or_default() == AutoSave::Off {
             return;
         }
-        #[cfg(target_os = "macos")]
-        if self
-            .window
-            .handle
-            .as_deref()
-            .is_some_and(crate::macos::has_sheet)
-        {
-            return;
-        }
         // 窗口内绘制的提示框，以及尚未答复的关闭询问，与系统的提示框同样处理。
         if self.overlays.alert.is_some() || self.closing_pending() || self.closing.quit_requested {
             return;

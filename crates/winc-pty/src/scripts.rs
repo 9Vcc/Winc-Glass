@@ -127,35 +127,4 @@ mod tests {
         assert!(names.contains(&"winc-open.sh"));
         assert_eq!(names.len(), 8);
     }
-
-    /// 集成脚本写到服务程序安装目录下的 `shell`：目录留空时是 `~/.winc-server`，`~/` 开头的
-    /// 和其他相对目录从主目录算起，绝对路径原样使用。
-    #[cfg(unix)]
-    #[test]
-    fn scripts_are_installed_under_the_server_directory() {
-        let home = std::env::temp_dir().join(format!("winc-scripts-{}", std::process::id()));
-        let absolute = home.join("opt/it's here");
-        std::fs::create_dir_all(&home).unwrap();
-        let cases = [
-            ("", home.join(REMOTE_DIR)),
-            ("relative", home.join("relative/shell")),
-            (
-                "~/.local/share/winc-server",
-                home.join(".local/share/winc-server/shell"),
-            ),
-            (absolute.to_str().unwrap(), absolute.join("shell")),
-        ];
-        for (root, folder) in cases {
-            let output = std::process::Command::new("sh")
-                .args(["-c", REMOTE_INSTALL, "winc", root, "zsh/.zshenv", "content"])
-                .env("HOME", &home)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{root}");
-            assert_eq!(output.stdout, folder.as_os_str().as_encoded_bytes());
-            let written = std::fs::read_to_string(folder.join("zsh/.zshenv"));
-            assert_eq!(written.as_deref().ok(), Some("content"), "{root}");
-        }
-        let _ = std::fs::remove_dir_all(&home);
-    }
 }

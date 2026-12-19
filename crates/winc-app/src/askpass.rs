@@ -495,55 +495,6 @@ impl Drop for Listener {
     }
 }
 
-#[cfg(unix)]
-mod imp {
-    use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::{UnixListener, UnixStream};
-
-    use super::*;
-
-    pub(super) fn connect(endpoint: &OsStr) -> io::Result<UnixStream> {
-        UnixStream::connect(endpoint)
-    }
-
-    pub(super) fn listen(
-        stop: Arc<AtomicBool>,
-        ask: impl Fn(Question) + Send + 'static,
-        kept: Option<Arc<Kept>>,
-    ) -> Option<OsString> {
-        let name = format!(
-            "askpass-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = crate::instance::private_file(&name, "sock")?;
-        let listener = UnixListener::bind(&path).ok()?;
-        // 权限设为 0600，只允许当前用户连接。
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        std::thread::Builder::new()
-            .name("winc-askpass".into())
-            .spawn(move || {
-                for stream in listener.incoming() {
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    if let Ok(mut stream) = stream {
-                        let _ = serve(&mut stream, &ask, kept.as_deref());
-                    }
-                }
-            })
-            .ok()?;
-        Some(path.into_os_string())
-    }
-
-    /// 连接一次以唤醒阻塞在 `accept` 上的监听线程，使其读取停止标志，之后移除套接字文件。
-    pub(super) fn close(endpoint: &OsStr) {
-        let _ = UnixStream::connect(endpoint);
-        let _ = std::fs::remove_file(endpoint);
-    }
-}
-
-#[cfg(windows)]
 mod imp {
     use std::fs::File;
     use std::os::windows::ffi::OsStrExt;
@@ -593,25 +544,6 @@ mod imp {
     pub(super) fn close(endpoint: &OsStr) {
         let _ = File::options().read(true).write(true).open(endpoint);
     }
-}
-
-#[cfg(not(any(unix, windows)))]
-mod imp {
-    use super::*;
-
-    pub(super) fn connect(_endpoint: &OsStr) -> io::Result<io::Empty> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    pub(super) fn listen(
-        _stop: Arc<AtomicBool>,
-        _ask: impl Fn(Question) + Send + 'static,
-        _kept: Option<Arc<Kept>>,
-    ) -> Option<OsString> {
-        None
-    }
-
-    pub(super) fn close(_endpoint: &OsStr) {}
 }
 
 #[cfg(test)]

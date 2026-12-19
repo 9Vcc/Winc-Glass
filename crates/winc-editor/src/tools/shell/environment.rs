@@ -34,7 +34,7 @@ const SKIP: [&str; 5] = ["PWD", "OLDPWD", "SHLVL", "_", "WINC_RESOLVING_ENVIRONM
 /// 取不到时回退到继承来的环境，并在 `PATH` 之后补上存在的常见安装目录。
 pub(super) fn resolve() -> Vars {
     // Windows 上图形程序继承的就是完整环境，没有登录 shell 的概念。
-    if cfg!(not(unix)) || std::env::var_os("TERM").is_some() {
+    if true || std::env::var_os("TERM").is_some() {
         return std::env::vars_os().collect();
     }
 
@@ -112,42 +112,6 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// 返回用户数据库中当前用户的登录 shell；查不到或为空时返回 `None`。
-///
-/// 没有 `SHELL` 变量（由不设置它的程序启动）时使用。
-#[cfg(unix)]
-#[allow(unsafe_code)] // 读取用户数据库只能用 libc 的 `getpwuid_r`
-fn account_shell() -> Option<OsString> {
-    use std::os::unix::ffi::OsStrExt;
-    let mut entry = std::mem::MaybeUninit::<libc::passwd>::zeroed();
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut found = std::ptr::null_mut();
-    // SAFETY: 结构体和缓冲区都来自本地变量，指针有效且按 `libc::c_char` 对齐，长度如实给出；
-    // `getpwuid_r` 只写入它们和 `found`，可重入，不涉及共享的静态区。
-    let status = unsafe {
-        libc::getpwuid_r(
-            libc::getuid(),
-            entry.as_mut_ptr(),
-            buf.as_mut_ptr(),
-            buf.len(),
-            &mut found,
-        )
-    };
-    if status != 0 || found.is_null() {
-        return None;
-    }
-    // SAFETY: 调用成功时结构体已填好，`pw_shell` 为空指针或指向 `buf` 中以 NUL 结尾的字符串。
-    let shell = unsafe {
-        let entry = entry.assume_init();
-        if entry.pw_shell.is_null() {
-            return None;
-        }
-        std::ffi::CStr::from_ptr(entry.pw_shell).to_bytes().to_vec()
-    };
-    (!shell.is_empty()).then(|| OsStr::from_bytes(&shell).to_os_string())
-}
-
-#[cfg(not(unix))]
 fn account_shell() -> Option<OsString> {
     None
 }

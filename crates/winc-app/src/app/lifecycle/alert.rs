@@ -51,17 +51,15 @@ impl AlertButton {
         }
     }
 
-    /// Windows 上给按钮加 Alt 助记键 `key`，按系统对话框的习惯写在名称后；其他系统不变。
+    /// Windows 上给按钮加 Alt 助记键 `key`，按系统对话框的习惯写在名称后。
     pub(crate) fn mnemonic(mut self, key: char) -> AlertButton {
-        if cfg!(windows) {
-            let letter = key.to_ascii_uppercase().to_string();
-            self.title = t!(
-                "common-button-mnemonic",
-                title = self.title.as_str(),
-                key = letter.as_str()
-            );
-            self.mnemonic = Some(key);
-        }
+        let letter = key.to_ascii_uppercase().to_string();
+        self.title = t!(
+            "common-button-mnemonic",
+            title = self.title.as_str(),
+            key = letter.as_str()
+        );
+        self.mnemonic = Some(key);
         self
     }
 
@@ -258,47 +256,6 @@ impl App {
         suppression: Option<(&str, bool)>,
         done: impl Fn(usize, bool) -> Option<UserEvent> + 'static,
     ) -> bool {
-        #[cfg(target_os = "macos")]
-        if let (Some(window), Some(proxy)) = (self.window.handle.clone(), self.link.proxy.clone()) {
-            use crate::macos::{MOD_COMMAND, alert};
-            let keys: Vec<Option<String>> = buttons
-                .iter()
-                .map(|b| match b.key {
-                    Some(AlertKey::Escape) => Some("\u{1b}".to_owned()),
-                    Some(AlertKey::Command(c)) => Some(c.to_string()),
-                    None => None,
-                })
-                .collect();
-            let native: Vec<crate::macos::AlertButton<'_>> = buttons
-                .iter()
-                .zip(&keys)
-                .map(|(b, key)| crate::macos::AlertButton {
-                    title: &b.title,
-                    key: key.as_deref().map(|k| {
-                        let modifiers = if b.key == Some(AlertKey::Escape) {
-                            0
-                        } else {
-                            MOD_COMMAND
-                        };
-                        (k, modifiers)
-                    }),
-                    destructive: b.destructive,
-                })
-                .collect();
-            return alert(
-                &window,
-                message,
-                detail,
-                &native,
-                suppression,
-                move |i, c| {
-                    if let Some(event) = done(i, c) {
-                        let _ = proxy.send_event(event);
-                    }
-                },
-            );
-        }
-
         self.present_in_app_alert(message, detail, buttons, suppression, false, done)
     }
 
@@ -458,7 +415,7 @@ impl App {
             return false;
         };
         let mods = self.pointer.modifiers;
-        let mnemonic = cfg!(windows) && !mods.control_key() && !mods.super_key();
+        let mnemonic = !mods.control_key() && !mods.super_key();
         let step = match key {
             Key::Named(NamedKey::Tab) if mods.shift_key() => Some(-1),
             Key::Named(NamedKey::Tab | NamedKey::ArrowRight) => Some(1),

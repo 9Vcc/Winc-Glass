@@ -8,12 +8,8 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
-# 保存时判断属主（`geteuid`）、复制扩展属性（`fcopyfile`）和落盘（`F_BARRIERFSYNC`）。
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
-
 # 服务进程在 Windows 主机上结束命令及其子进程（作业对象）、列出各个盘；保存时查询桌面目录。
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",

@@ -102,7 +102,7 @@ fn locate(shell: &Shell, text: &str) -> Option<PathBuf> {
     if !text.contains(['/', '\\']) {
         return shell.find(text);
     }
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let home = std::env::var_os(if true { "USERPROFILE" } else { "HOME" });
     let path = match (text.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(text),
@@ -293,7 +293,7 @@ fn pdf_mode(rc: &str) -> Option<Engine> {
 }
 
 /// 系统级 `latexmkrc` 所在的目录，顺序与 `latexmk` 查找的相同。
-const SYSTEM_RC_DIRS: &[&str] = if cfg!(windows) {
+const SYSTEM_RC_DIRS: &[&str] = if true {
     &["C:/latexmk"]
 } else {
     &[

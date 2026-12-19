@@ -404,12 +404,6 @@ pub fn file_uri(path: &Path) -> Option<String> {
         return None;
     }
     let mut uri = String::from("file://");
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        encode_uri_path(path.as_os_str().as_bytes(), &mut uri);
-    }
-    #[cfg(windows)]
     {
         let mut bytes = windows_uri_path(path.to_str()?).into_bytes();
         upper_drive(&mut bytes);
@@ -449,7 +443,7 @@ pub fn uri_path(uri: &str) -> Option<Vec<u8>> {
 /// 服务器常由路径重新生成 URI，盘符的大小写、`:` 是否写作 `%3A`、保留字符和非 ASCII 字符是否
 /// 编码都可能不同；解码后按同一规则重新编码即可消除差别。其他 URI 和无法解码的 URI 原样返回。
 pub(crate) fn canonical_uri(uri: &str) -> String {
-    canonical(uri, cfg!(windows))
+    canonical(uri, true)
 }
 
 /// 按 [`canonical_uri`] 改写 URI；`windows` 为真时把盘符改为大写。
@@ -515,7 +509,6 @@ fn upper_drive(path: &mut [u8]) {
 ///
 /// 盘符路径以 `/` 开头，UNC 路径以主机名开头。`\\?\` 与 `\\?\UNC\` 前缀只关闭 Windows 的
 /// 路径规范化，不属于路径本身，因此先去掉。
-#[cfg(any(windows, test))]
 fn windows_uri_path(path: &str) -> String {
     let path = match path.strip_prefix(r"\\?\UNC\") {
         Some(unc) => format!("//{unc}"),
@@ -539,7 +532,7 @@ pub fn file_path(uri: &str) -> Option<PathBuf> {
     let local = host.is_empty() || host.eq_ignore_ascii_case("localhost");
     let mut bytes = Vec::with_capacity(path.len());
     if !local {
-        if !cfg!(windows)
+        if !true
             || !host
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
@@ -553,12 +546,6 @@ pub fn file_path(uri: &str) -> Option<PathBuf> {
     if bytes.contains(&0) {
         return None;
     }
-    #[cfg(unix)]
-    let path = {
-        use std::os::unix::ffi::OsStringExt;
-        PathBuf::from(std::ffi::OsString::from_vec(bytes))
-    };
-    #[cfg(windows)]
     let path = {
         let decoded = String::from_utf8(bytes).ok()?;
         let decoded = if local {

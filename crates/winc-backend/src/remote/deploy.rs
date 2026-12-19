@@ -515,9 +515,6 @@ impl Connection {
         report: &dyn Fn(Stage),
         windows: Option<Shell>,
     ) -> Result<Self, ConnectError> {
-        // 自成一个进程组：中止时连同它启动的进程一起结束（见 `abandon`）。
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -754,22 +751,8 @@ fn read_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
 /// 子进程自成一个进程组（见 [`Connection::deploy`]）：只结束它本身时，它启动的进程（例如代理
 /// 命令）可能继续持有输出的管道，读取的一方就等不到结束。
 fn abandon(child: &mut Child) {
-    #[cfg(unix)]
-    kill_group(child);
     let _ = child.kill();
     let _ = child.wait();
-}
-
-/// 强制结束以 `child` 为组长的进程组。
-// 本函数只有对 `libc::kill` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[cfg(unix)]
-#[allow(unsafe_code)]
-pub(super) fn kill_group(child: &Child) {
-    if let Ok(group) = i32::try_from(child.id()) {
-        // SAFETY: `child` 尚未被回收，其进程号不会被其他进程占用；它是自己进程组的组长，负的
-        // 进程号表示该进程组。`kill` 只发送信号，不访问内存，失败时返回 -1。
-        unsafe { libc::kill(-group, libc::SIGKILL) };
-    }
 }
 
 /// 上传阶段的看守：[`Watch::arm`] 之后，[`UPLOAD_STALL`] 之内既没有 [`Watch::beat`] 也没有

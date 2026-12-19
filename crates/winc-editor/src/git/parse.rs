@@ -669,13 +669,6 @@ fn entry(path: PathBuf, from: Option<PathBuf>, xy: &[u8]) -> Option<Entry> {
     })
 }
 
-#[cfg(unix)]
-fn bytes_to_path(bytes: &[u8]) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt;
-    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
-}
-
-#[cfg(not(unix))]
 fn bytes_to_path(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).replace('/', "\\"))
 }

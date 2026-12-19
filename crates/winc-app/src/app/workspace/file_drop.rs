@@ -65,11 +65,6 @@ impl App {
     /// 文件或目录拖入了窗口（`HoveredFile`；同时拖动多项时每项触发一次）：开始跟踪落点。
     pub(in crate::app) fn hover_file(&mut self) {
         self.panes.dropped_into = None;
-        // 从 Winc 拖出的文件不放回 Winc 的窗口，不标出落点。
-        #[cfg(target_os = "macos")]
-        if crate::macos::dragging_out() {
-            return;
-        }
         self.update_file_hover();
     }
 
@@ -154,13 +149,7 @@ impl App {
     /// 系统在拖动期间不发送鼠标移动事件，需要向系统查询；查不到时（测试中没有窗口）使用最后一次
     /// 鼠标移动的位置。Wayland 上 winit 不传递拖入的文件，不会走到这里。
     fn drop_point(&self) -> (f32, f32) {
-        #[cfg(target_os = "macos")]
-        let query = crate::macos::mouse_location;
-        #[cfg(windows)]
         let query = crate::windows::mouse_location;
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let query = crate::x11::mouse_location;
-        #[cfg(any(unix, windows))]
         if let Some((x, y)) = self.window.handle.as_ref().and_then(|w| query(w)) {
             return (x / self.zoom(), y / self.zoom());
         }

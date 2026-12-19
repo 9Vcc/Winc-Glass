@@ -60,7 +60,7 @@ impl PluginWatch {
                 let catalog = PluginCatalog::load(dir.clone(), &dev_dirs, active);
                 let next = catalog.reads();
                 let changed = (watcher.as_mut())
-                    .is_ok_and(|watcher| update_watches(watcher, &targets, &next, &mut watched));
+                    .is_ok_and(|watcher| update_watches(watcher, &targets, &mut watched));
                 *reads.lock().unwrap_or_else(PoisonError::into_inner) = next;
                 (catalog, changed)
             };
@@ -136,26 +136,21 @@ fn relevant(targets: &[PathBuf], reads: &ReadDirs, event: &notify::Event) -> boo
     })
 }
 
-/// 按读过的目录 `reads` 调整监视，返回监视的目录是否有增减。
+/// 调整监视，返回监视的目录是否有增减。
 ///
-/// 各目标目录最近的现有上级目录只登记直接变化。读过的各目录同样只登记直接变化。Windows 上
-/// 目录被监视时它的上级目录不能移动和改名，更新和卸载插件都要移动插件的目录，因此改为登记
-/// 各目标目录连同其下各级：那里这只占一个句柄，与目录的多少无关。
+/// 各目标目录最近的现有上级目录只登记直接变化。Windows 上目录被监视时它的上级目录不能移动和
+/// 改名，更新和卸载插件都要移动插件的目录，因此改为登记各目标目录连同其下各级：那里这只占
+/// 一个句柄，与目录的多少无关。
 fn update_watches(
     watcher: &mut RecommendedWatcher,
     targets: &[PathBuf],
-    reads: &ReadDirs,
     watched: &mut BTreeMap<PathBuf, RecursiveMode>,
 ) -> bool {
     let direct = |dir: &Path| (dir.to_path_buf(), RecursiveMode::NonRecursive);
     let roots = (targets.iter()).filter_map(|dir| theme_watch::watch_root(dir).ok());
     let mut next: BTreeMap<_, _> = roots.map(direct).collect();
-    if cfg!(windows) {
-        let present = targets.iter().filter(|dir| winc_backend::fs::is_dir(dir));
-        next.extend(present.map(|dir| (dir.clone(), RecursiveMode::Recursive)));
-    } else {
-        next.extend(reads.dirs().map(direct));
-    }
+    let present = targets.iter().filter(|dir| winc_backend::fs::is_dir(dir));
+    next.extend(present.map(|dir| (dir.clone(), RecursiveMode::Recursive)));
     if next == *watched {
         return false;
     }

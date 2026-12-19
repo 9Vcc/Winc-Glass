@@ -9,8 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-winc-config.workspace = true
-winc-version.workspace = true
 # 打包时把应用图标的 SVG 渲染成各个尺寸的 PNG，与应用内预览 SVG 用的是同一个渲染器。
 winc-preview.workspace = true
 png.workspace = true

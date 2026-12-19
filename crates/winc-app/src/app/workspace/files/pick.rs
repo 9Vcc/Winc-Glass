@@ -25,7 +25,7 @@ pub enum Pick {
     /// 只能选择目录，从参数指定的目录开始。
     FolderOf(PathBuf),
     /// 选择目录，初始位置是参数指定的 WSL 发行版的根目录。
-    WslFolder(#[cfg_attr(not(windows), allow(dead_code))] String),
+    WslFolder(String),
     /// 把文档另存为，参数为要保存的文档。
     SaveAs(DocumentId),
     /// 新建工作树对话框「位置」右端的目录按钮：选工作树放在哪个目录下面。
@@ -85,24 +85,7 @@ pub enum Pick {
     },
 }
 
-impl Pick {
-    /// 是否选目录；其余的选文件或保存的位置。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(in crate::app) fn chooses_folder(&self) -> bool {
-        matches!(
-            self,
-            Pick::OpenFolder
-                | Pick::PluginFolder
-                | Pick::DevelopmentPluginFolder
-                | Pick::FolderOf(_)
-                | Pick::WslFolder(_)
-                | Pick::WorktreeFolder
-                | Pick::AddFolder
-                | Pick::Download(_)
-                | Pick::PluginInputFolder { .. }
-        )
-    }
-}
+impl Pick {}
 
 impl App {
     /// 弹出系统的打开或另存为面板，选择完成后经事件循环回到 `on_picked`。
@@ -147,245 +130,6 @@ impl App {
             | Pick::Download(_) => (String::new(), None),
         };
 
-        #[cfg(target_os = "macos")]
-        {
-            use crate::macos::{Panel, show_panel};
-
-            let Some(window) = self.window.handle.clone() else {
-                return;
-            };
-            let ext_owned: Vec<String> = match &kind {
-                Pick::PluginInputFile { extensions, .. }
-                | Pick::PluginInputSaveFile { extensions, .. } => extensions.to_vec(),
-                _ => Vec::new(),
-            };
-            let ext_refs: Vec<&str> = ext_owned.iter().map(String::as_str).collect();
-            let panel = match &kind {
-                Pick::Open | Pick::BackgroundImage | Pick::KeyFile => Panel::Open {
-                    files: true,
-                    dir: dir.as_deref(),
-                    types: &[],
-                },
-                Pick::PluginInputFile { .. } => Panel::Open {
-                    files: true,
-                    dir: dir.as_deref(),
-                    types: &ext_refs,
-                },
-                Pick::PluginArchive => Panel::Open {
-                    files: true,
-                    dir: None,
-                    types: &["zip"],
-                },
-                Pick::OpenProject => Panel::Open {
-                    files: true,
-                    dir: None,
-                    types: winc_config::PROJECT_EXTENSIONS,
-                },
-                Pick::ImportTheme | Pick::ImportSettings => Panel::Open {
-                    files: true,
-                    dir: None,
-                    types: SETTINGS_EXTENSIONS,
-                },
-                Pick::ImportKeymapFile => Panel::Open {
-                    files: true,
-                    dir: None,
-                    types: KEYMAP_EXTENSIONS,
-                },
-                Pick::OpenFolder
-                | Pick::PluginFolder
-                | Pick::DevelopmentPluginFolder
-                | Pick::FolderOf(_)
-                | Pick::WslFolder(_)
-                | Pick::WorktreeFolder
-                | Pick::AddFolder
-                | Pick::Download(_)
-                | Pick::PluginInputFolder { .. } => Panel::Open {
-                    files: false,
-                    dir: dir.as_deref(),
-                    types: &[],
-                },
-                Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => Panel::Save {
-                    name: &name,
-                    dir: dir.as_deref(),
-                    types: &[],
-                },
-                Pick::PluginInputSaveFile { .. } => Panel::Save {
-                    name: &name,
-                    dir: dir.as_deref(),
-                    types: &ext_refs,
-                },
-            };
-
-            let unshown = kind.clone();
-            let shown = show_panel(&window, panel, move |path| {
-                let _ = proxy.send_event(UserEvent::Picked(kind.clone(), path));
-            });
-            // 没有弹出时按取消处理：关闭流程里等这次另存为的部分随之放弃，不一直等下去。
-            if !self.dialog_shown(shown) {
-                self.on_picked(unshown, None);
-            }
-        }
-
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            use crate::portal::Choose;
-            let ext_owned: Vec<String> = match &kind {
-                Pick::PluginInputFile { extensions, .. }
-                | Pick::PluginInputSaveFile { extensions, .. } => extensions.to_vec(),
-                _ => Vec::new(),
-            };
-            let ext_refs: Vec<&str> = ext_owned.iter().map(String::as_str).collect();
-            let ext_filter = (!ext_refs.is_empty())
-                .then_some((t!("settings-plugin-input-filter"), ext_refs.as_slice()));
-            // 门户的面板只能选文件或者只能选目录：「打开…」选文件，目录从「打开目录…」选。
-            let (choose, title) = match &kind {
-                Pick::Open | Pick::BackgroundImage => {
-                    let choose = Choose::Open {
-                        directory: false,
-                        dir: None,
-                        types: None,
-                    };
-                    (choose, t!("cmd-open-file"))
-                }
-                Pick::PluginInputFile { .. } => (
-                    Choose::Open {
-                        directory: false,
-                        dir: dir.as_deref(),
-                        types: ext_filter,
-                    },
-                    t!("settings-plugin-input-choose-file"),
-                ),
-                Pick::PluginInputFolder { .. } => (
-                    Choose::Open {
-                        directory: true,
-                        dir: dir.as_deref(),
-                        types: None,
-                    },
-                    t!("settings-plugin-input-choose-folder"),
-                ),
-                Pick::PluginInputSaveFile { .. } => (
-                    Choose::Save {
-                        name: &name,
-                        dir: dir.as_deref(),
-                        types: ext_filter,
-                    },
-                    t!("settings-plugin-input-save-file"),
-                ),
-                Pick::PluginFolder | Pick::DevelopmentPluginFolder | Pick::PluginArchive => {
-                    let directory = !matches!(kind, Pick::PluginArchive);
-                    let title = match kind {
-                        Pick::DevelopmentPluginFolder => t!("settings-plugin-install-development"),
-                        Pick::PluginFolder => t!("settings-plugin-pick-folder"),
-                        _ => t!("settings-plugin-pick-archive"),
-                    };
-                    let types =
-                        (!directory).then_some((t!("settings-plugin-archive"), &["zip"][..]));
-                    (
-                        Choose::Open {
-                            directory,
-                            dir: None,
-                            types,
-                        },
-                        title,
-                    )
-                }
-                Pick::OpenProject => {
-                    let choose = Choose::Open {
-                        directory: false,
-                        dir: None,
-                        types: Some((
-                            t!("workspace-project-files"),
-                            winc_config::PROJECT_EXTENSIONS,
-                        )),
-                    };
-                    (choose, t!("cmd-open-project"))
-                }
-                Pick::ImportTheme | Pick::ImportSettings => {
-                    let (title, filter) = if matches!(kind, Pick::ImportTheme) {
-                        (t!("theme-import-file"), t!("theme-import-files"))
-                    } else {
-                        (t!("cmd-import-settings"), t!("settings-files"))
-                    };
-                    let choose = Choose::Open {
-                        directory: false,
-                        dir: None,
-                        types: Some((filter, SETTINGS_EXTENSIONS)),
-                    };
-                    (choose, title)
-                }
-                Pick::ImportKeymapFile => {
-                    let choose = Choose::Open {
-                        directory: false,
-                        dir: None,
-                        types: Some((t!("settings-keys-keymap-files"), KEYMAP_EXTENSIONS)),
-                    };
-                    (choose, t!("settings-keys-import-file"))
-                }
-                Pick::KeyFile => {
-                    let choose = Choose::Open {
-                        directory: false,
-                        dir: dir.as_deref(),
-                        types: None,
-                    };
-                    (choose, t!("workspace-remote-dialog-key-choose"))
-                }
-                Pick::OpenFolder
-                | Pick::FolderOf(_)
-                | Pick::WslFolder(_)
-                | Pick::WorktreeFolder
-                | Pick::AddFolder => {
-                    let choose = Choose::Open {
-                        directory: true,
-                        dir: dir.as_deref(),
-                        types: None,
-                    };
-                    (choose, t!("cmd-open-folder"))
-                }
-                Pick::Download(_) => {
-                    let choose = Choose::Open {
-                        directory: true,
-                        dir: None,
-                        types: None,
-                    };
-                    (choose, t!("menu-download"))
-                }
-                Pick::SaveAs(_) => (
-                    Choose::Save {
-                        name: &name,
-                        dir: dir.as_deref(),
-                        types: None,
-                    },
-                    t!("cmd-save-as"),
-                ),
-                Pick::SaveProject => (
-                    Choose::Save {
-                        name: &name,
-                        dir: dir.as_deref(),
-                        types: None,
-                    },
-                    t!("cmd-save-project-as"),
-                ),
-                Pick::ExportSettings => (
-                    Choose::Save {
-                        name: &name,
-                        dir: dir.as_deref(),
-                        types: None,
-                    },
-                    t!("cmd-export-settings"),
-                ),
-            };
-            // 面板的标题不带省略号。
-            let title = title.trim_end_matches('…');
-            crate::portal::choose(choose, title, move |result| {
-                let event = match result {
-                    Ok(path) => UserEvent::Picked(kind, path),
-                    Err(error) => UserEvent::PickFailed(kind, error),
-                };
-                let _ = proxy.send_event(event);
-            });
-        }
-
-        #[cfg(windows)]
         {
             // 系统的对话框只能选文件或者只能选目录：「打开…」选文件，目录从「打开目录…」选。
             let title = match &kind {
@@ -494,37 +238,11 @@ impl App {
                 crate::windows::restore_after_file_dialog(window);
             }
         }
-
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (kind, name, dir, proxy);
-            self.flash(t!("workspace-drop-to-open"));
-        }
-    }
-
-    /// 系统面板无法打开时，使用应用内的目录面板。其他选择按取消处理，并说明原因。
-    /// 没有桌面门户时给出替代方法。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(in crate::app) fn pick_failed(&mut self, kind: Pick, error: Option<&str>) {
-        // 选目录时系统的面板不可用：在应用内的面板中选（见 `App::browse_local_folders`）。
-        if error.is_none() && kind.chooses_folder() {
-            self.browse_local_folders(kind);
-            return;
-        }
-        self.on_picked(kind, None);
-        self.notify(
-            NoticeKind::Error,
-            match error {
-                Some(error) => t!("workspace-picker-failed", error = error),
-                None => t!("workspace-picker-unavailable").to_owned(),
-            },
-        );
     }
 
     /// 处理系统面板的选择结果：`path` 为选中的路径，用户取消时为 `None`。
     pub(in crate::app) fn on_picked(&mut self, kind: Pick, path: Option<PathBuf>) {
         // Windows 上在界面线程兜底恢复窗口可用态和前台焦点（含取消关闭弹窗的情形）。
-        #[cfg(windows)]
         if let Some(window) = self.window.handle.as_deref() {
             crate::windows::restore_after_file_dialog(window);
         }

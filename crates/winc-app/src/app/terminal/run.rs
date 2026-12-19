@@ -28,8 +28,6 @@ use crate::app::{App, UserEvent};
 
 mod plugin;
 
-#[cfg(all(test, unix))]
-pub(in crate::app) use plugin::run_background;
 pub(in crate::app) use plugin::{PluginCommandContext, background_process};
 
 /// 传给辅助进程的环境变量，每项是（键，值）。
@@ -772,7 +770,7 @@ impl App {
             config,
             &entry.folder,
             shell,
-            cfg!(windows),
+            true,
             env,
             true,
             secrets.as_deref(),
@@ -794,7 +792,7 @@ impl App {
             Some(_) => None,
             None => remote::host_kind(&entry.folder),
         };
-        let banner = banner(shown, kind.unwrap_or(launch_kind(&launch, cfg!(windows))));
+        let banner = banner(shown, kind.unwrap_or(launch_kind(&launch, true)));
         let label = self.run.label(&entry);
         self.terminal.run_queue.push(RunStart {
             entry,

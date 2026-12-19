@@ -28,13 +28,6 @@ fn each_image_is_saved_to_a_new_file_and_old_ones_are_removed() {
         assert_eq!(std::fs::read(file).unwrap(), png);
     }
     assert!(!old.exists() && other.exists());
-    // 截图里可能有不想给同一台机器上其他用户看的内容，目录只给本人。
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
-    }
 
     // 像素数据与尺寸不符时无法编码，不留下文件。
     let broken = ClipImage::Rgba {

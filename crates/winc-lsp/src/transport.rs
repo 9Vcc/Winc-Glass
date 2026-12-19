@@ -235,7 +235,6 @@ pub(crate) struct Process(
     /// 是否已经终止过。整组终止后不会再有进程加入，再次发信号只会作用于复用了组号的进程。
     bool,
     /// 服务器所在的作业对象。无法建立时为空，此时只能终止服务器本身。
-    #[cfg(windows)]
     Option<std::os::windows::io::OwnedHandle>,
 );
 
@@ -249,10 +248,7 @@ impl Process {
     ///
     /// 进程无法启动或无法创建管道时返回错误。
     pub fn spawn(command: &mut Command) -> io::Result<Self> {
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(command, 0);
         // 服务器在后台运行，不需要控制台窗口，也不接收发给应用控制台的 Ctrl+C。
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(
             command,
             windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP
@@ -263,14 +259,8 @@ impl Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        #[cfg(windows)]
         let job = job_for(&child);
-        Ok(Self(
-            child,
-            false,
-            #[cfg(windows)]
-            job,
-        ))
+        Ok(Self(child, false, job))
     }
 
     /// 终止服务器及其派生的进程。服务器已退出时，只结束仍在运行的派生进程。
@@ -282,14 +272,6 @@ impl Process {
             return;
         }
         let reaped = matches!(self.0.try_wait(), Ok(Some(_)));
-        #[cfg(unix)]
-        if let Ok(group) = libc::pid_t::try_from(self.0.id())
-            && may_signal_group(group, reaped)
-        {
-            // SAFETY: 负的进程号指定该进程组。`kill` 只发送信号，不访问内存，失败时返回 -1。
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-        }
-        #[cfg(windows)]
         if let Some(job) = &self.2 {
             use std::os::windows::io::AsRawHandle;
             // SAFETY: 作业句柄由 `self` 持有，调用期间有效；终止作业只影响其中的进程。
@@ -329,22 +311,7 @@ impl Drop for Process {
     }
 }
 
-/// 是否可以向组号为 `group` 的进程组发信号，`reaped` 为组长是否已被回收。
-///
-/// 进程组存在期间，组号不会分配给新进程。组长已回收后，只有查询确认该号码没有对应的进程，
-/// 组号才仍属于原进程组或已无人使用；号码对应的进程存在或因权限等原因无法查询时，
-/// 组号可能已被复用，不发信号。
-#[cfg(unix)]
-#[allow(unsafe_code, reason = "查询组长的进程号是否已被复用")]
-fn may_signal_group(group: libc::pid_t, reaped: bool) -> bool {
-    // SAFETY: `getpgid` 只查询，不访问内存；失败时返回 -1 并设置 `errno`。
-    !reaped
-        || (unsafe { libc::getpgid(group) } == -1
-            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH))
-}
-
 /// 新建关闭时结束其中进程的作业对象，并把 `child` 放入其中。失败时返回 `None`。
-#[cfg(windows)]
 #[allow(unsafe_code, reason = "调用 Windows API 建立作业对象并放入服务器进程")]
 fn job_for(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

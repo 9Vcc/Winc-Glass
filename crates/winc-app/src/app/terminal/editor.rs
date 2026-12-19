@@ -28,7 +28,7 @@ fn dropped_path_text(path: &Path) -> String {
 /// 加单引号（[`shell_quote`]）。
 pub(super) fn path_text(path: &Path) -> String {
     let native = winc_backend::native_lossy(path);
-    if cfg!(windows) && !winc_backend::is_remote(path) {
+    if !winc_backend::is_remote(path) {
         windows_quote(&native)
     } else {
         shell_quote(Path::new(&*native))

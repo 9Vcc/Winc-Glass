@@ -96,9 +96,7 @@ impl App {
                 {
                     return false;
                 }
-                if binding.double_tap()
-                    || cfg!(target_os = "macos") && binding.first.mods.has(Mods::META)
-                {
+                if binding.double_tap() {
                     return true;
                 }
                 // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。

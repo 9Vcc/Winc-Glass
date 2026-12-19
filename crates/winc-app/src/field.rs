@@ -37,8 +37,6 @@ pub enum Unit {
     Word,
     /// 到行首或行尾；单行输入框中即到文字开头或末尾，多行输入框中到光标所在的显示行的两端。
     Line,
-    /// 到段首或段尾：按换行符划分的一段的两端；单行输入框中即到文字开头或末尾。
-    Paragraph,
 }
 
 /// 输入框的状态：文字、光标、选区、撤销栈和输入历史。
@@ -696,14 +694,14 @@ impl TextField {
         let graphemes = self.text.grapheme_indices(true);
 
         match (unit, forward) {
-            (Unit::Line | Unit::Paragraph, true) if self.multiline => self.text[pos..]
+            (Unit::Line, true) if self.multiline => self.text[pos..]
                 .find('\n')
                 .map_or(self.text.len(), |i| pos + i),
-            (Unit::Line | Unit::Paragraph, false) if self.multiline => {
+            (Unit::Line, false) if self.multiline => {
                 self.text[..pos].rfind('\n').map_or(0, |i| i + 1)
             }
-            (Unit::Line | Unit::Paragraph, true) => self.text.len(),
-            (Unit::Line | Unit::Paragraph, false) => 0,
+            (Unit::Line, true) => self.text.len(),
+            (Unit::Line, false) => 0,
             (Unit::Char, true) => graphemes
                 .map(|(start, g)| start + g.len())
                 .find(|&end| end > pos)

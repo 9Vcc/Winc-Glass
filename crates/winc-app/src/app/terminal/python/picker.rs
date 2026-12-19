@@ -131,7 +131,7 @@ impl App {
                 folders: &folders,
                 home: home.as_deref(),
                 path: path.as_deref(),
-                windows: cfg!(windows),
+                windows: true,
             };
             list.found = found::interpreters(&places);
             list.folders = folders;
@@ -143,7 +143,7 @@ impl App {
         {
             let interpreter = match remote {
                 true => on_host(chosen.clone()),
-                false => found::describe(chosen, cfg!(windows)),
+                false => found::describe(chosen, true),
             };
             list.found.insert(0, interpreter);
         }
@@ -195,8 +195,9 @@ impl App {
                 let absolute = path.starts_with('/') || path.starts_with("~/");
                 absolute.then(|| on_host(PathBuf::from(path)))
             }
-            false => typed_path(&query, home_dir().as_deref())
-                .map(|path| found::describe(&path, cfg!(windows))),
+            false => {
+                typed_path(&query, home_dir().as_deref()).map(|path| found::describe(&path, true))
+            }
         };
         let count = list.found.len() + 1;
         let hits = if list.typed.is_some() {

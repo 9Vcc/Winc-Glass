@@ -178,9 +178,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &PluginInputLayout) {
         }
     }
 
-    let field_count = layout.rows.len();
-    for index in 0..field_count {
-        let row = &layout.rows[index];
+    for (index, row) in layout.rows.iter().enumerate() {
         if row.bounds.bottom() + FIELD_RING_OUTSET < field_clip.y
             || row.bounds.y - FIELD_RING_OUTSET > field_clip.bottom()
         {

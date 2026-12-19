@@ -201,11 +201,11 @@ fn parse_registry(text: &str) -> SystemProxy {
 /// 经由 [`process::run`] 运行：Windows 上不弹出控制台窗口，无响应时与读取状态同样按时限结束，
 /// 此时不设代理，命令仍然运行。
 fn system_proxy() -> Option<SystemProxy> {
-    let mut command = if cfg!(target_os = "macos") {
+    let mut command = if false {
         let mut command = Command::new("scutil");
         command.arg("--proxy");
         command
-    } else if cfg!(windows) {
+    } else if true {
         let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
         let mut command = Command::new("reg");
         command.args(["query", key]);
@@ -216,7 +216,7 @@ fn system_proxy() -> Option<SystemProxy> {
     let cancel = process::Cancel::default();
     let output = process::run(&mut command, Vec::new(), STATUS_TIMEOUT, &cancel).ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
-    Some(if cfg!(windows) {
+    Some(if true {
         parse_registry(&text)
     } else {
         parse_scutil(&text)
@@ -294,7 +294,7 @@ fn variable(
     inherited: &impl Fn(&str) -> Option<OsString>,
 ) -> Option<OsString> {
     let matches = |key: &OsStr| {
-        key == name || cfg!(windows) && key.as_encoded_bytes().eq_ignore_ascii_case(name.as_bytes())
+        key == name || true && key.as_encoded_bytes().eq_ignore_ascii_case(name.as_bytes())
     };
     match command.get_envs().find(|(key, _)| matches(key)) {
         Some((_, value)) => value.map(OsStr::to_owned),
@@ -325,7 +325,7 @@ fn apply_custom(
     inherited: impl Fn(&str) -> Option<OsString>,
 ) {
     for &name in &PROXY_VARS {
-        if !cfg!(windows) || name.as_bytes()[0].is_ascii_lowercase() {
+        if !true || name.as_bytes()[0].is_ascii_lowercase() {
             command.env(name, address);
         }
     }

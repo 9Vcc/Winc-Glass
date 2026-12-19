@@ -82,7 +82,7 @@ fn file_url_target(
 ) -> Option<Target> {
     let remote = root.is_some_and(|root| winc_backend::locate(root).is_some());
     let path = match path.to_str() {
-        Some(text) if cfg!(windows) && !remote && drive_path(text) => PathBuf::from(&text[1..]),
+        Some(text) if !remote && drive_path(text) => PathBuf::from(&text[1..]),
         _ => reported_path(root, path)?,
     };
     let (line, col) = line_col(pos);
@@ -324,11 +324,7 @@ impl App {
     /// 鼠标动了或者修饰键变了：鼠标在网格上时认鼠标下的链接；按住 ⌘（别的系统上是 Ctrl）时
     /// 它成为可以点开的链接。
     pub(in crate::app) fn update_terminal_link(&mut self) {
-        let held = if cfg!(target_os = "macos") {
-            self.pointer.modifiers.super_key()
-        } else {
-            self.pointer.modifiers.control_key()
-        };
+        let held = self.pointer.modifiers.control_key();
         let (x, y) = self.pointer.mouse;
         let view = self.terminal_view();
         // 吸顶的命令行、折起的那一行底下的字看不见，不认链接。

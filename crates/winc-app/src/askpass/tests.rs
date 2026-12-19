@@ -20,18 +20,6 @@ fn unknown_prompts_stay_verbatim_with_a_hidden_input_by_default() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn the_socket_is_private_and_removed_with_the_listener() {
-    use std::os::unix::fs::PermissionsExt;
-    let listener = Listener::bind(false, |_| {}).unwrap();
-    let path = std::path::PathBuf::from(&listener.endpoint);
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o077, 0);
-    drop(listener);
-    assert!(!path.exists());
-}
-
 #[test]
 fn an_oversized_message_is_rejected() {
     let length = (MESSAGE_LIMIT + 1).to_le_bytes();
@@ -167,10 +155,7 @@ fn git_stores_and_reuses_a_credential_through_the_helper() {
     let git = |action: &str, input: &str| {
         let mut child = Command::new("git")
             .args(["credential", action])
-            .env(
-                "GIT_CONFIG_GLOBAL",
-                if cfg!(windows) { "NUL" } else { "/dev/null" },
-            )
+            .env("GIT_CONFIG_GLOBAL", "NUL")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", "credential.helper")

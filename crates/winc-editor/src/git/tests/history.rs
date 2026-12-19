@@ -74,52 +74,6 @@ fn blame_tracks_paths_when_the_same_commit_appears_under_two_names() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn partial_commits_keep_other_staged_files_and_the_execute_bit() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let Some(git) = real_git() else {
-        return;
-    };
-    let dir = crate::test_util::scratch("git-partial-index");
-    let root = winc_config::files::canonicalize(&dir).unwrap();
-    let sh = |args: &[&str]| {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}");
-        String::from_utf8_lossy(&out.stdout).trim().to_owned()
-    };
-    init_repo(&root);
-    set_identity(&root, "t", "t@t");
-    let script = root.join("run.sh");
-    std::fs::write(&script, "1\n2\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    sh(&["add", "run.sh"]);
-    sh(&["commit", "-q", "-m", "first"]);
-
-    // `staged.txt` 已暂存；再把 `run.sh` 的一部分登记到暂存区，其他文件的暂存状态不变。
-    std::fs::write(root.join("staged.txt"), "s\n").unwrap();
-    sh(&["add", "staged.txt"]);
-    std::fs::write(&script, "1\n2\n3\n4\n").unwrap();
-    git.stage_content(&root, &script, b"1\n2\n3\n".to_vec())
-        .unwrap();
-    assert_eq!(
-        sh(&["diff", "--cached", "--name-only"]),
-        "run.sh\nstaged.txt"
-    );
-    git.commit(&root, "part", false).unwrap();
-
-    assert_eq!(sh(&["diff", "--cached", "--name-only"]), "");
-    assert!(sh(&["ls-tree", "HEAD", "run.sh"]).starts_with("100755 "));
-    assert_eq!(sh(&["show", "HEAD:run.sh"]), "1\n2\n3");
-    let _ = remove_repo(&dir);
-}
-
 #[test]
 fn partial_commits_failed_commits_and_missing_contents() {
     let Some(git) = real_git() else {

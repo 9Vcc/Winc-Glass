@@ -57,7 +57,7 @@ fn parse_key(key: &str) -> Option<(Target, &str)> {
 /// 根目录，而不是该盘上的当前目录。
 fn join_local(local: &str, rest: &[u8]) -> Option<PathBuf> {
     let mut base = expand_home(local);
-    if cfg!(windows) {
+    {
         let mut text = base.to_string_lossy().replace('/', "\\");
         if text.len() == 2 && text.ends_with(':') {
             text.push('\\');
@@ -66,7 +66,7 @@ fn join_local(local: &str, rest: &[u8]) -> Option<PathBuf> {
     }
     for segment in rest.split(|&b| b == b'/').filter(|s| !s.is_empty()) {
         let name = std::str::from_utf8(segment).ok()?;
-        if cfg!(windows) && !windows_name(name) {
+        if !windows_name(name) {
             return None;
         }
         base.push(name);
@@ -94,7 +94,7 @@ fn windows_name(name: &str) -> bool {
 
 /// 展开开头的 `~/`（本机用户的主目录）；没有主目录时原样返回。
 fn expand_home(local: &str) -> PathBuf {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let home = std::env::var_os("USERPROFILE");
     match (local.strip_prefix("~/").or(local.strip_prefix("~\\")), home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(local),
@@ -137,10 +137,10 @@ mod tests {
 
     #[test]
     fn files_under_a_mounted_folder_map_to_the_local_mount() {
-        let local = if cfg!(windows) { "Z:" } else { "/mnt/devbox" };
+        let local = "Z:";
         let map = folders(&[("devbox:/home/me", local)]);
         let expected = |rest: &[&str]| {
-            let mut path = PathBuf::from(if cfg!(windows) { "Z:\\" } else { local });
+            let mut path = PathBuf::from("Z:\\");
             path.extend(rest);
             path
         };
@@ -178,11 +178,7 @@ mod tests {
 
     #[test]
     fn the_deepest_mount_wins_and_the_root_can_be_mounted() {
-        let (outer, inner) = if cfg!(windows) {
-            (r"Y:\devbox", r"Z:\proj")
-        } else {
-            ("/mnt/all", "/mnt/proj")
-        };
+        let (outer, inner) = (r"Y:\devbox", r"Z:\proj");
         let map = folders(&[("devbox:2222:/", outer), ("devbox:2222:/srv/proj", inner)]);
         let file = remote("devbox:2222", "/srv/proj/src/main.rs");
         assert_eq!(

@@ -401,26 +401,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn accepted_positions_pass_hostile_values_to_sh_unchanged() {
-        let value = "a b;$(echo x)`echo y`'\"\\|&>z";
-        let get = |_: Reference<'_>| Some(value.to_owned());
-        for line in [
-            "printf %s ${file:path}",
-            "printf %s \"${file:path}\"",
-            "printf %s '${file:path}'",
-        ] {
-            let command =
-                shell_command(line, ShellKind::Posix, (get, text), std::iter::empty()).unwrap();
-            let output = std::process::Command::new("/bin/sh")
-                .args(["-c", &command])
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&output.stdout), value, "{line}");
-        }
-    }
-
     #[test]
     fn powershell_runs_a_quoted_first_word_as_a_program() {
         let get = |_: Reference<'_>| Some("/opt/my tool".to_owned());

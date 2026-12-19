@@ -66,12 +66,7 @@ impl App {
 
     /// 松开时是否复制选中的文字，而不是移动：macOS 上按住 `⌥` 或 `⌘`，其他系统上按住 `Ctrl`。
     pub(in crate::app) fn drop_copies(&self) -> bool {
-        let m = self.pointer.modifiers;
-        if cfg!(target_os = "macos") {
-            m.alt_key() || m.super_key()
-        } else {
-            m.control_key()
-        }
+        self.pointer.modifiers.control_key()
     }
 
     /// 松开鼠标，结束拖动选中的文字：拖动过时（`dropped` 是放下的位置）把文字移到或复制到

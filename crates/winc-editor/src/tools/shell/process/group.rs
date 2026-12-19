@@ -1,7 +1,5 @@
 //! 命令启动、取消和回收。等待期间保留组长的进程号，直到所有可能发送信号的操作结束。
 
-#[cfg(unix)]
-use std::io;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -12,9 +10,6 @@ use super::{RunError, pipe};
 
 /// 程序退出后，等待其遗留的子进程释放输出管道的时长（200 毫秒，取自调参）；超时后终止进程组。
 const GRACE: Duration = Duration::from_millis(200);
-/// 启动程序最多尝试的次数（次，取自调参）。
-#[cfg(unix)]
-const SPAWN_TRIES: u32 = 5;
 
 /// 用于取消同一任务下所有运行中程序的句柄。
 ///
@@ -33,21 +28,12 @@ struct CancelState {
 pub(super) struct Group {
     pub(super) pipes: pipe::PipeStop,
     pub(super) too_large: AtomicBool,
-    #[cfg(unix)]
-    pid: Mutex<Option<u32>>,
-    #[cfg(windows)]
     job: winc_backend::local::ProcessJob,
 }
 
 impl Group {
     #[allow(unsafe_code)]
     pub(super) fn kill(&self) {
-        #[cfg(unix)]
-        if let Some(pid) = *self.pid.lock().unwrap_or_else(PoisonError::into_inner) {
-            // SAFETY: 命令自成一组，持锁期间组长尚未回收，不会误用已复用的进程号。
-            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
-        }
-        #[cfg(windows)]
         self.job.terminate();
     }
 }
@@ -68,11 +54,6 @@ impl Cancel {
         self.lock().cancelled
     }
 
-    #[cfg(all(test, unix))]
-    pub(super) fn is_idle(&self) -> bool {
-        self.lock().groups.is_empty()
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, CancelState> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -91,13 +72,6 @@ impl Drop for Registration {
             .lock()
             .groups
             .retain(|group| !Arc::ptr_eq(group, &self.group));
-        // 管道线程可能晚于命令返回，回收组长前先禁止它们再向进程组发信号。
-        #[cfg(unix)]
-        self.group
-            .pid
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
     }
 }
 
@@ -112,28 +86,9 @@ pub(super) fn spawn(
     }
     let pipes = pipe::PipeStop::new().map_err(RunError::Spawn)?;
     crate::wsl::drop_unset(command);
-    #[cfg(unix)]
-    let mut child = {
-        const TEXT_BUSY: i32 = 26;
-        std::os::unix::process::CommandExt::process_group(command, 0);
-        let mut tries = 1;
-        loop {
-            match command.spawn() {
-                Err(e) if e.raw_os_error() == Some(TEXT_BUSY) && tries < SPAWN_TRIES => {
-                    thread::sleep(Duration::from_millis(10 * u64::from(tries)));
-                    tries += 1;
-                }
-                result => break result.map_err(RunError::Spawn)?,
-            }
-        }
-    };
-    #[cfg(windows)]
     let (mut child, job) =
         winc_backend::local::ProcessJob::spawn(command).map_err(RunError::Spawn)?;
     let group = Arc::new(Group {
-        #[cfg(unix)]
-        pid: Mutex::new(Some(child.id())),
-        #[cfg(windows)]
         job,
         pipes,
         too_large: AtomicBool::new(false),
@@ -155,31 +110,6 @@ pub(super) fn spawn(
     ))
 }
 
-/// 等待退出但不回收，避免在超时或取消期间复用进程组号。
-#[cfg(unix)]
-#[allow(unsafe_code)]
-pub(super) fn wait_for_exit(pid: u32) -> io::Result<()> {
-    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
-    loop {
-        // SAFETY: 只等待本命令。info 指向可写的 siginfo_t，调用后不读取其中的字段。
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid,
-                info.as_mut_ptr(),
-                libc::WEXITED | libc::WNOWAIT,
-            )
-        };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
-}
-
 impl Registration {
     /// 先等组长退出并收完两路输出，再注销并回收。超时时由等待线程负责回收。
     pub(super) fn finish<T>(
@@ -191,11 +121,7 @@ impl Registration {
     ) -> (Result<ExitStatus, RunError>, Option<T>, Vec<u8>) {
         let (sender, exited) = mpsc::sync_channel(0);
         thread::spawn(move || {
-            #[cfg(unix)]
-            let result = wait_for_exit(child.id());
-            #[cfg(windows)]
             let mut child = child;
-            #[cfg(windows)]
             let result = child.wait().map(|_| ());
             if let Err(error) = sender.send((child, result)) {
                 let (mut child, _) = error.0;

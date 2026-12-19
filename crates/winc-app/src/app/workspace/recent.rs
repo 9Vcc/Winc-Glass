@@ -300,13 +300,6 @@ impl App {
             let real = winc_config::files::canonicalize(&temp).ok();
             let mut roots = vec![temp];
             roots.extend(real);
-            #[cfg(unix)]
-            roots.extend([PathBuf::from("/tmp"), PathBuf::from("/var/tmp")]);
-            #[cfg(target_os = "macos")]
-            roots.extend([
-                PathBuf::from("/private/tmp"),
-                PathBuf::from("/private/var/tmp"),
-            ]);
             roots
         };
         let mut roots = TEMP.get_or_init(temp).clone();

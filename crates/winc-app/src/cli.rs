@@ -245,7 +245,6 @@ pub const LAUNCHER_FLAG: &str = "--launcher";
 /// 返回去掉启动脚本标记后的参数（`--` 之后的同名参数是文件名，保留）。
 ///
 /// 窗口进程转到后台时使用：新进程收到这些参数，不会再次转移。
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn without_launcher_flag(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     let mut options = true;
     args.into_iter()
@@ -300,7 +299,7 @@ pub fn usage() -> String {
 /// 路径 `path` 是否以分隔符结尾（`新目录/`）：这样写的是目录，不存在时不新建同名的文件。
 pub(crate) fn names_folder(path: &std::path::Path) -> bool {
     let text = path.as_os_str().to_string_lossy();
-    text.ends_with('/') || (cfg!(windows) && text.ends_with('\\'))
+    text.ends_with(['/', '\\'])
 }
 
 /// 打开文件或目录的链接的前缀，链接为 `winc://file/<绝对路径>[:行[:列]]`。
@@ -444,7 +443,7 @@ fn check_remote(parsed: &Args) -> Result<(), String> {
 
 /// 返回把 `target` 交给另一个 winc 进程时的参数：本机的是绝对路径，远端的是 `ssh://` 写法，
 /// 有位置时在后面写上位置（见 [`TargetPos::suffix`]）。
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn argument(target: &Target) -> OsString {
     let mut arg = match winc_backend::locate(&target.path) {
         Some(at) => {
@@ -513,7 +512,7 @@ fn following_position(
     reason = "只访问本机：命令行参数是本机路径"
 )]
 fn target(arg: OsString) -> Target {
-    let arg = match arg.to_str().and_then(unquoted).filter(|_| cfg!(windows)) {
+    let arg = match arg.to_str().and_then(unquoted).filter(|_| true) {
         Some(path) => OsString::from(path),
         None => arg,
     };

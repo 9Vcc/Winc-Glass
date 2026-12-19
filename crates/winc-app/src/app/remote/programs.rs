@@ -106,15 +106,7 @@ fn server_dirs() -> Vec<PathBuf> {
     let Some(beside) = program.as_deref().and_then(Path::parent) else {
         return Vec::new();
     };
-    let mut dirs = vec![beside.to_path_buf()];
-    if let Some(prefix) = beside.parent() {
-        if cfg!(target_os = "macos") {
-            dirs.push(prefix.join("Resources"));
-        } else if cfg!(unix) {
-            dirs.push(prefix.join("lib/winc"));
-        }
-    }
-    dirs
+    vec![beside.to_path_buf()]
 }
 
 /// 本机缓存服务进程的目录：缓存目录下的 `servers`，每个版本一个以摘要为名的子目录。

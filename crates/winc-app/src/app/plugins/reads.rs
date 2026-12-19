@@ -97,11 +97,6 @@ impl ReadDirs {
         }
     }
 
-    /// 返回读过的各目录。
-    pub(crate) fn dirs(&self) -> impl Iterator<Item = &Path> {
-        self.0.keys().map(PathBuf::as_path)
-    }
-
     /// `path` 的变化是否影响读取的结果：它是读过的目录中读取的一项。`structural` 为这次
     /// 变化是否为出现、消失或改名。
     pub(crate) fn concerns(&self, path: &Path, structural: bool) -> bool {

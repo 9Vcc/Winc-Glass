@@ -45,7 +45,7 @@ pub fn bench(runs: usize) -> Result<bool, String> {
 
     let exe = root()
         .join("target/release")
-        .join(if cfg!(windows) { "winc.exe" } else { "winc" });
+        .join(if true { "winc.exe" } else { "winc" });
     let dir = samples_dir();
     let large = dir.join("large.rs");
     let mut ok = true;
@@ -333,7 +333,7 @@ fn progress_once(exe: &Path, file: &Path, mode: &str) -> Result<(f64, f64), Stri
 ///
 /// 进程启动失败，或 `footprint`、`ps` 的输出无法解析时返回错误描述。
 fn memory_once(exe: &Path, path: &Path, mode: &str) -> Result<Option<(f64, f64)>, String> {
-    if !cfg!(target_os = "macos") {
+    if !false {
         return Ok(None);
     }
 

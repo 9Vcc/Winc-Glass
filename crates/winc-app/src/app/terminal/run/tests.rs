@@ -59,7 +59,7 @@ fn wsl_plugin_lines_reach_the_login_shell_only_through_the_environment() {
 /// 名字写成绝对路径、上级目录的配置，许可的键仍在配置文件的路径下面，不会是别的目录的键。
 #[test]
 fn approval_keys_stay_below_the_run_configs_file() {
-    let root = Path::new(if cfg!(windows) { "C:\\work" } else { "/work" });
+    let root = Path::new("C:\\work");
     let file = run_configs_path(root);
     assert_eq!(trust_key(root, &config()), file.join("api"));
     for name in ["/work", "/", "C:\\work", "../../.."] {

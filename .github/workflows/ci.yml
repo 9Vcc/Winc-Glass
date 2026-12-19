@@ -1,12 +1,12 @@
 # Build checks: rustfmt, and clippy (warnings fail), the tests, and the documentation build
-# (warnings fail) on macOS, Linux, and Windows, for pull requests into `dev` and for every push to
-# `dev`. Pull requests that change only documentation or repository templates skip the builds.
+# (warnings fail) on Windows, for pull requests into `dev` and for every push to `dev`. Pull
+# requests that change only documentation or repository templates skip the builds.
 #
 # Pull requests into `main` come only from `dev`, so they are not built again: a required check is
 # matched on the pull request's head commit, and the push to `dev` already checked that commit.
 #
-# Clippy with the documentation build, and the tests, run as separate jobs on each platform, so
-# that neither waits for the other.
+# Clippy with the documentation build, and the tests, run as separate jobs, so that neither waits
+# for the other.
 #
 # Caches: a pull request can read caches saved by its own branch or by `dev`, but not by other pull
 # requests. Pushes to `dev` save the dependency cache and pull requests only restore it, so they
@@ -15,24 +15,13 @@
 #
 # "CI" collects the results. It is the check to require in the branch rules, because skipped jobs
 # do not report the names that a rule expects.
-#
-# macOS jobs run on GitHub's runner. A maintainer can move the macOS lint and tests of a pull
-# request to an Avrea runner by adding the label "ci: macOS runner", for when GitHub's macOS runners
-# are backed up; adding or removing a label starts the checks again, so the change takes effect at
-# once. The runner is named here rather than in a repository variable: pull requests from forks
-# receive no variables.
-#
-# Other labels also start a run, since a trigger cannot filter by label name. Such a run takes its
-# own concurrency group, so it does not cancel the checks in progress, and all its jobs are skipped.
-# A skipped job reports success under its name, so "CI" takes another name in that run and the
-# result of the last real run stays in place.
 
 name: CI
 
 on:
   pull_request:
     branches: [dev]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   push:
     branches: [dev]
   workflow_dispatch:
@@ -40,12 +29,9 @@ on:
 permissions:
   contents: read
 
-# A new commit on the same pull request or branch cancels the checks still running. A run for
-# another label is alone in its group; see the top of this file.
+# A new commit on the same pull request or branch cancels the checks still running.
 concurrency:
-  group: >-
-    ci-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled')
-    && github.event.label.name != 'ci: macOS runner' && format('-{0}', github.run_id) || '' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -57,18 +43,10 @@ env:
 jobs:
   changes:
     name: Changes
-    # Skips the run for other labels; the jobs that need this one are skipped with it.
-    if: >-
-      (github.event.action != 'labeled' && github.event.action != 'unlabeled')
-      || github.event.label.name == 'ci: macOS runner'
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.diff.outputs.code }}
       remote: ${{ steps.diff.outputs.remote }}
-      # The runner for the macOS lint and tests; see the top of this file.
-      macos: >-
-        ${{ contains(github.event.pull_request.labels.*.name, 'ci: macOS runner')
-        && 'avrea-macos-26-8-vcpu' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,7 +76,7 @@ jobs:
             ':!.github/scripts/')"
           echo "code=$([[ -n "${code}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-  # Formatting is the same on every platform, so it is checked once, on Linux.
+  # Formatting is checked once, on Linux.
   format:
     name: Format
     needs: changes
@@ -124,10 +102,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: ${{ needs.changes.outputs.macos }}
-          - name: Linux
-            os: ubuntu-24.04
           - name: Windows
             os: windows-2022
     steps:
@@ -164,10 +138,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: ${{ needs.changes.outputs.macos }}
-          - name: Linux
-            os: ubuntu-24.04
           - name: Windows
             os: windows-2022
     steps:
@@ -186,56 +156,12 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
 
-      # The terminal tests start the installed shells (zsh and fish are skipped when missing); the
-      # font tests need a monospace font and a CJK font.
-      #
-      # The package files are cached for each runner image: the CJK font is 61 MB, and the Ubuntu
-      # mirror at times serves it at about 100 kB/s, which held this step for ten minutes. With the
-      # files restored, nothing is downloaded.
-      - name: Runner image version
-        if: runner.os == 'Linux'
-        id: image
-        run: echo "version=${ImageVersion}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Linux packages
-        if: runner.os == 'Linux'
-        id: packages
-        uses: actions/cache@v6
-        with:
-          path: ~/linux-packages
-          key: linux-packages-${{ steps.image.outputs.version }}-zsh-fish-dejavu-noto-cjk-poppler
-
-      # The restored files go back to the archive directory of apt, which then installs them
-      # without the network: apt reads package files as an unprivileged user that has no access
-      # to the home directory, so files named there are downloaded again instead. Restored files
-      # that no longer install (they are missing a dependency, say) are replaced by a fresh
-      # download.
-      - name: Install Linux packages
-        if: runner.os == 'Linux'
-        env:
-          RESTORED: ${{ steps.packages.outputs.cache-hit }}
-          PACKAGES: zsh fish fonts-dejavu-core fonts-noto-cjk poppler-utils
-        run: |
-          if [[ "${RESTORED}" == true ]] \
-            && sudo cp ~/linux-packages/*.deb /var/cache/apt/archives/ \
-            && sudo apt-get install -y --no-install-recommends --no-download ${PACKAGES}; then
-            exit 0
-          fi
-          sudo apt-get clean
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends --download-only ${PACKAGES}
-          rm -rf ~/linux-packages
-          mkdir -p ~/linux-packages
-          cp /var/cache/apt/archives/*.deb ~/linux-packages/
-          sudo apt-get install -y --no-install-recommends ${PACKAGES}
-
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
 
       # The step above runs on the system's ConPTY; this one repeats the end-to-end tests on the
       # version the installers ship. The files are removed so the build cache never holds them.
       - name: Test the bundled console host
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -250,7 +176,7 @@ jobs:
       # Installing the server takes about 40 seconds, so this runs only for pull requests that
       # change the remote code. The test was built by the step above with the same features.
       - name: Test a Windows host over SSH
-        if: runner.os == 'Windows' && needs.changes.outputs.remote == 'true'
+        if: needs.changes.outputs.remote == 'true'
         # Three runs of a few seconds each, or about a minute when an upload stalls.
         timeout-minutes: 10
         shell: pwsh
@@ -297,13 +223,8 @@ jobs:
           if ($failed) { Write-Host "::error::Failed with login shells: $($failed -join ', ')"; exit 1 }
 
   result:
-    name: >-
-      ${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled')
-      && github.event.label.name != 'ci: macOS runner' && 'CI (label change)' || 'CI' }}
-    if: >-
-      always()
-      && ((github.event.action != 'labeled' && github.event.action != 'unlabeled')
-          || github.event.label.name == 'ci: macOS runner')
+    name: CI
+    if: always()
     needs: [changes, format, lint, test]
     runs-on: ubuntu-24.04
     steps:

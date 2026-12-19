@@ -144,7 +144,6 @@ fn shown_name(name: &str) -> String {
         .collect()
 }
 
-#[cfg(windows)]
 #[allow(clippy::disallowed_methods, reason = "只清理本机插件临时目录")]
 fn clear_readonly(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -171,7 +170,6 @@ fn clear_readonly(root: &Path) {
 }
 
 pub(super) fn remove_temp_dir(path: &Path) {
-    #[cfg(windows)]
     clear_readonly(path);
     if let Err(error) = fs::remove_all(path)
         && !fs::is_absent(&error)
@@ -590,15 +588,6 @@ fn unpack(source: &Path, into: &Path, prefix: &str) -> Result<(), String> {
 /// 给可以读取文件 `path` 的各类用户加上执行权限。Windows 上没有可执行位。
 #[allow(clippy::disallowed_methods, reason = "只修改本机插件目录")]
 pub(super) fn make_executable(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(path)?.permissions();
-        let mode = permissions.mode();
-        permissions.set_mode(mode | ((mode & 0o444) >> 2));
-        std::fs::set_permissions(path, permissions)?;
-    }
-    #[cfg(not(unix))]
     let _ = path;
     Ok(())
 }

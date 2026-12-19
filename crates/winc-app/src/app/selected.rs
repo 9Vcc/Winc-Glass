@@ -8,8 +8,6 @@
 use ropey::Rope;
 use winc_editor::{COPY_LIMIT, DocumentId};
 
-#[cfg(target_os = "linux")]
-use crate::app::Drag;
 use crate::app::terminal::Point;
 use crate::app::{App, Focus};
 
@@ -23,7 +21,7 @@ const LARGE_SELECTION: u64 = 64 << 10;
 pub(in crate::app) struct Selected {
     /// 选中范围的起点和长度（UTF-16 码元）；预览与终端中的起点为 0。辅助功能接口使用，PRIMARY
     /// 选区只需要文字。
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::app) range: (usize, usize),
     /// 文字的来源。
     source: Source,
@@ -155,62 +153,6 @@ impl App {
                 let text = self.terminal.tab()?.selected_text_lossy()?;
                 Some(Selected::copied(text))
             }
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl App {
-    /// 选区变化后把选中的内容公开给辅助功能接口；选区未变化、窗口没有焦点时不做任何事。每帧
-    /// 绘制之后调用。
-    pub(in crate::app) fn publish_selection(&mut self) {
-        if !self.window.focused {
-            return;
-        }
-        let picked = self.picked_selection();
-        if self.window.published == Some(picked) {
-            return;
-        }
-        self.window.published = Some(picked);
-        let selected = self.selected_for(picked).map(|selected| {
-            let range = selected.range;
-            let text: crate::macos::SelectedText = Box::new(move || selected.text());
-            (range, text)
-        });
-        if let Some(window) = &self.window.handle {
-            crate::macos::publish_selection(window, selected);
-        }
-    }
-
-    /// 窗口失去焦点：撤下公开的选中内容，不再保留文档的快照；重新获得焦点后的下一帧再公开。
-    pub(in crate::app) fn withdraw_selection(&mut self) {
-        if self.window.published.take().is_some()
-            && let Some(window) = &self.window.handle
-        {
-            crate::macos::publish_selection(window, None);
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl App {
-    /// 选区变化并确定之后，把选中的文字写入 PRIMARY 选区，供划词工具读取和中键粘贴；不改变
-    /// 剪贴板。每帧绘制之后调用。
-    ///
-    /// 拖动选择期间不写入，松开后写入一次。取消选区、窗口失去焦点时 PRIMARY 选区保持不变，与
-    /// X11 的约定一致。
-    pub(in crate::app) fn share_primary_selection(&mut self) {
-        if !matches!(self.pointer.drag, Drag::None) {
-            return;
-        }
-        let picked = self.picked_selection();
-        if picked == Picked::Nothing || self.window.primary == Some(picked) {
-            return;
-        }
-        self.window.primary = Some(picked);
-        let text = self.selected_for(picked).map(|selected| selected.text());
-        if let Some(text) = text.filter(|text| !text.is_empty()) {
-            self.clipboard.set_primary(text);
         }
     }
 }

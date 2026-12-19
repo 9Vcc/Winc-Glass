@@ -366,14 +366,7 @@ fn is_safe_temp_file(path: &Path) -> bool {
         return false;
     }
     let temp_dir = std::env::temp_dir();
-    if path.starts_with(&temp_dir) {
-        return true;
-    }
-    #[cfg(unix)]
-    if path.starts_with("/tmp/") || path.starts_with("/dev/shm/") {
-        return true;
-    }
-    false
+    path.starts_with(&temp_dir)
 }
 
 impl Emulator {

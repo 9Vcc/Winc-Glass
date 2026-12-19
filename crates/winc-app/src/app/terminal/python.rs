@@ -74,7 +74,7 @@ impl App {
         let root = self.editor.root()?.to_path_buf();
         let host = |path: &Path| winc_backend::locate(path).map(|at| at.target);
         let remote = host(dir).is_some();
-        let local_shell = default_shell_applies(&os_bytes(dir.as_os_str()), cfg!(windows));
+        let local_shell = default_shell_applies(&os_bytes(dir.as_os_str()), true);
         if host(&root) != host(dir) || !(remote || local_shell) {
             return None;
         }
@@ -84,9 +84,7 @@ impl App {
         }
         let env = match remote {
             true => host_env_root(&python),
-            false => found::env_of(&python, cfg!(windows))
-                .root()
-                .map(Path::to_path_buf),
+            false => found::env_of(&python, true).root().map(Path::to_path_buf),
         };
         Some(env.map_or(TermPython::Off, TermPython::Chosen))
     }

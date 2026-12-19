@@ -301,16 +301,6 @@ pub(crate) fn remote_windows_shells(
 }
 
 /// 检测本机的 shell。
-#[cfg(not(windows))]
-fn detect() -> Vec<ShellChoice> {
-    let list = std::fs::read_to_string("/etc/shells").unwrap_or_default();
-    let login = std::env::var("SHELL").ok();
-    let exists = |path: &str| std::path::Path::new(path).is_file();
-    unix_shells(&list, login.as_deref(), exists)
-}
-
-/// 检测本机的 shell。
-#[cfg(windows)]
 fn detect() -> Vec<ShellChoice> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs: Vec<_> = std::env::split_paths(&path).collect();
@@ -336,11 +326,9 @@ pub(super) fn program_path(command: &str) -> Option<String> {
     command_words(command).into_iter().next()
 }
 
-/// 记录的 shell 是否仍然可用：绝对路径的程序已卸载时，恢复现场改用默认 shell，避免启动失败。
-pub(super) fn still_usable(command: &str) -> bool {
-    let words = command_words(command);
-    let program = words.first().map_or("", String::as_str);
-    !program.starts_with('/') || cfg!(windows) || std::path::Path::new(program).is_file()
+/// 记录的 shell 是否仍然可用：Windows 上不检查程序文件是否存在，恢复现场时直接使用。
+pub(super) fn still_usable(_command: &str) -> bool {
+    true
 }
 
 impl App {

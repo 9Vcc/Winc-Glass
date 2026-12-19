@@ -36,19 +36,14 @@ pub enum Os {
     Mac,
     /// Windows。
     Windows,
-    /// Linux 及其他类 Unix 系统。
+    /// Linux 及其他类 Unix 系统（导入其他系统的键位表时使用）。
+    #[allow(dead_code)]
     Linux,
 }
 
 impl Os {
     /// 当前编译目标对应的系统。
-    pub const CURRENT: Os = if cfg!(target_os = "macos") {
-        Os::Mac
-    } else if cfg!(windows) {
-        Os::Windows
-    } else {
-        Os::Linux
-    };
+    pub const CURRENT: Os = Os::Windows;
 }
 
 /// 修饰键的位集合。
@@ -160,7 +155,7 @@ pub fn base_of(plain: &Key, physical: PhysicalKey, m: ModifiersState) -> String 
         return String::new();
     };
     let text = text.to_lowercase();
-    let altgr = cfg!(windows) && m.control_key() && m.alt_key();
+    let altgr = m.control_key() && m.alt_key();
     let shortcut = (m.control_key() || m.alt_key() || m.super_key()) && !altgr;
     let mut chars = text.chars();
     match (chars.next(), chars.next()) {
@@ -715,7 +710,7 @@ pub fn lookup(
 /// 焦点在终端里时，带修饰键 `mods` 的全局快捷键是否不交给终端里的程序：macOS 上带 ⌘，其他系统
 /// 上带 Ctrl+Shift。其余组合（包括单按 Ctrl 的组合）由终端里的程序处理。
 fn kept_from_terminal(mods: Mods) -> bool {
-    mods.has(Mods::META) || !cfg!(target_os = "macos") && mods.has(Mods::CTRL | Mods::SHIFT)
+    mods.has(Mods::META) || mods.has(Mods::CTRL | Mods::SHIFT)
 }
 
 /// 按上下文和当前输入状态查找按键；被 `allowed` 排除的绑定不占用组合键第一段。

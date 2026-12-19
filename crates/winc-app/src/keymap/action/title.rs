@@ -97,7 +97,7 @@ impl Action {
             CopyKeyPath => t!("cmd-copy-key-path"),
             OpenInTerminal => t!("cmd-open-in-terminal"),
             RevealActiveFile => {
-                if cfg!(target_os = "macos") {
+                if false {
                     t!("cmd-reveal-active-file-in-finder")
                 } else {
                     t!("cmd-reveal-active-file-in-folder")

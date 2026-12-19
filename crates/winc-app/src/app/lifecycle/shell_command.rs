@@ -27,17 +27,6 @@ impl App {
 
     /// 处理第一次尝试的结果：没有权限时改为请求授权，其余直接提示。
     fn shell_command_outcome(&mut self, placement: Placement, outcome: Outcome, installing: bool) {
-        #[cfg(target_os = "macos")]
-        if outcome == Outcome::Denied
-            && let Some(proxy) = self.link.proxy.clone()
-        {
-            std::thread::spawn(move || {
-                let outcome = shell_command::run_authorized(&placement, installing);
-                let done = Done { placement, outcome };
-                let _ = proxy.send_event(crate::app::UserEvent::ShellCommandDone(done));
-            });
-            return;
-        }
         let _ = installing;
         self.shell_command_done(Done {
             placement,

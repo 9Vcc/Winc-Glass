@@ -245,11 +245,7 @@ pub(in crate::view) fn dock_name(app: &App) -> &'static str {
 /// 「在辅助栏中显示」按钮的提示：名称和快捷键 `⌘↩`（Windows、Linux 上为 `Ctrl+↩`）。
 fn dock_tip(app: &App) -> String {
     use crate::keymap::{KeyCode, Mods, Os, Stroke};
-    let mods = if cfg!(target_os = "macos") {
-        Mods::META
-    } else {
-        Mods::CTRL
-    };
+    let mods = Mods::CTRL;
     let key = Stroke {
         key: KeyCode::Enter,
         mods,
@@ -520,11 +516,7 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, area: Rect, dialog: bool) {
     }
 
     // 第二行：按键和它的作用，键帽与开始页上的相同。
-    let primary = if cfg!(target_os = "macos") {
-        Mods::META
-    } else {
-        Mods::CTRL
-    };
+    let primary = Mods::CTRL;
     let key = |key, mods| Stroke { key, mods }.label(Os::CURRENT);
     let up_down = format!(
         "{}{}",

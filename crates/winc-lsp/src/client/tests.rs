@@ -2,13 +2,9 @@
 
 use std::io::{BufReader, PipeWriter, pipe};
 use std::path::Path;
-#[cfg(unix)]
-use std::process::Command;
 use std::sync::mpsc::Receiver;
 
 use crate::json::Value;
-#[cfg(unix)]
-use crate::transport::{Launch, Setup};
 use crate::{PositionEncoding, Range, transport};
 
 use super::*;
@@ -513,52 +509,6 @@ fn incremental_notifications_keep_change_order_and_allow_a_full_reload() {
         item.field("text").unwrap().text().as_deref(),
         Some("reload")
     );
-}
-
-/// 验证标准输入写满后仍能按时终止服务器，并保留有界的标准错误末尾。
-#[cfg(unix)]
-#[test]
-fn a_stalled_process_is_killed_even_when_stdin_is_blocked() {
-    let root = std::env::current_dir().unwrap();
-    let (wake, wakes) = mpsc::channel();
-    let client = Client::start(
-        Setup::local(root, None).unwrap(),
-        || {
-            let mut command = Command::new("/bin/sh");
-            command.args([
-                "-c",
-                r#"
-            IFS=' ' read -r header length
-            IFS= read -r blank
-            /bin/dd bs=1 count="${length%?}" of=/dev/null 2>/dev/null
-            result='{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"textDocumentSync":2}}}'
-            printf 'Content-Length: %s\r\n\r\n%s' "${#result}" "$result"
-            /usr/bin/head -c 70000 /dev/zero >&2
-            printf 'tail' >&2
-            /bin/sleep 30
-        "#,
-            ]);
-            Ok(Launch::Command(command))
-        },
-        move || {
-            let _ = wake.send(());
-        },
-    )
-    .unwrap();
-    assert!(matches!(&events(&client, &wakes)[..], [Event::Ready(_)]));
-    client.did_open(
-        URI.into(),
-        "rust".into(),
-        1,
-        Rope::from_str(&"x".repeat(2 << 20)),
-    );
-    client.shutdown();
-    assert!(
-        matches!(&events(&client, &wakes)[..], [Event::Stopped { error: Some(error) }] if error.contains("timed out"))
-    );
-    let stderr = client.stderr();
-    assert_eq!(stderr.len(), LOG_BYTES);
-    assert!(stderr.ends_with("tail"));
 }
 
 /// 类型层次结构两步查询：先准备项并保留 `data`，再查询父级类型并解码为跳转位置。

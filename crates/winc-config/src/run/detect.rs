@@ -151,7 +151,7 @@ impl<'a> Project<'a> {
         let entries = winc_backend::fs::read_dir(root).ok();
         let entries = entries.map(|dir| dir.flatten().map(|e| (e.name, e.kind)).collect());
         let host = winc_backend::locate(root).and_then(|at| winc_backend::remote::host(&at.target));
-        let windows = host.map_or(cfg!(windows), winc_backend::remote::Host::is_windows);
+        let windows = host.is_none_or(|host| host.is_windows());
         Self {
             root,
             entries,

@@ -40,22 +40,12 @@ const SETUP_RISE: f32 = 8.0;
 const MAX_SHOWN: usize = 8;
 
 /// 「开始」一段的操作：操作、用于显示快捷键的键位表动作；行上的文字见 [`action_label`]。
-///
-/// 只有 macOS 的选择器能同时选文件和目录，其他平台上打开文件和打开目录是两项。
-const ACTIONS: &[(StartAction, Action)] = if cfg!(target_os = "macos") {
-    &[
-        (StartAction::Settings, Action::Settings),
-        (StartAction::NewFile, Action::NewFile),
-        (StartAction::Open, Action::OpenFile),
-    ]
-} else {
-    &[
-        (StartAction::Settings, Action::Settings),
-        (StartAction::NewFile, Action::NewFile),
-        (StartAction::Open, Action::OpenFile),
-        (StartAction::OpenFolder, Action::OpenFolder),
-    ]
-};
+const ACTIONS: &[(StartAction, Action)] = &[
+    (StartAction::Settings, Action::Settings),
+    (StartAction::NewFile, Action::NewFile),
+    (StartAction::Open, Action::OpenFile),
+    (StartAction::OpenFolder, Action::OpenFolder),
+];
 
 /// 返回「开始」一段要显示的操作，包括已开启的可选模块所提供的入口。
 fn actions(app: &App) -> Vec<(StartAction, Action)> {
@@ -77,7 +67,6 @@ fn action_label(action: StartAction) -> &'static str {
         StartAction::OpenFolder => t!("workspace-start-open-folder"),
         StartAction::CloneRepository => t!("workspace-start-clone"),
         StartAction::Remote => t!("workspace-start-remote"),
-        _ if cfg!(target_os = "macos") => t!("workspace-start-open"),
         _ => t!("workspace-start-open-file"),
     }
 }
@@ -804,10 +793,10 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
     match action {
         StartAction::Settings => icons::gear(frame, (cx, cy), color, clip),
         StartAction::NewFile => icons::new_file(frame, (cx - 6.0, cy - 7.5), color, clip),
-        StartAction::Open if !cfg!(target_os = "macos") => {
+        StartAction::Open => {
             icons::files(frame, (cx, cy), 1.0, color, clip);
         }
-        StartAction::Open | StartAction::OpenFolder => {
+        StartAction::OpenFolder => {
             icons::folder(frame, (cx - 7.5, cy - 6.0), true, color, clip);
         }
         StartAction::CloneRepository => icons::git(frame, (cx, cy), 1.0, color, clip),

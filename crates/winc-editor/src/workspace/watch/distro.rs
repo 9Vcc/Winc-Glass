@@ -58,7 +58,6 @@ impl Helper {
     ) -> io::Result<Helper> {
         // Windows 上图形程序启动命令行程序时默认弹出控制台窗口：`CREATE_NO_WINDOW`（0x0800_0000）
         // 可避免这一点。
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = command
             .stdin(Stdio::piped())
@@ -112,14 +111,6 @@ impl Helper {
     /// 让程序不再监视发行版内的目录 `path`。
     pub(super) fn unwatch(&mut self, path: &str) {
         self.send(b'U', path);
-    }
-
-    /// 向代替程序的测试脚本发送一行，推进脚本。
-    #[cfg(all(test, unix))]
-    pub(super) fn send_line(&mut self) {
-        if let Some(stdin) = &mut self.stdin {
-            let _ = stdin.write_all(b"go\n").and_then(|()| stdin.flush());
-        }
     }
 
     /// 发送一条命令；程序已退出时什么也不做，退出由读线程发现。

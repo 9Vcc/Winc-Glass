@@ -38,26 +38,3 @@ fn folders_and_files_are_created_renamed_copied_and_removed() {
     assert!(!moved.exists() && remove_file(&moved).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
-#[cfg(unix)]
-#[test]
-fn links_are_copied_as_links_to_the_same_target() {
-    let dir = scratch("links");
-    std::fs::write(dir.join("target.txt"), "x").unwrap();
-    // 相对的目标原样保留；指向不存在目标的链接同样可以复制。
-    std::os::unix::fs::symlink("target.txt", dir.join("link")).unwrap();
-    std::os::unix::fs::symlink("gone", dir.join("dangling")).unwrap();
-
-    copy_symlink(dir.join("link"), dir.join("copy")).unwrap();
-    copy_symlink(dir.join("dangling"), dir.join("copy2")).unwrap();
-    assert_eq!(
-        std::fs::read_link(dir.join("copy")).unwrap(),
-        PathBuf::from("target.txt")
-    );
-    assert_eq!(
-        std::fs::read_link(dir.join("copy2")).unwrap(),
-        PathBuf::from("gone")
-    );
-    assert!(copy_symlink(dir.join("target.txt"), dir.join("copy3")).is_err());
-    std::fs::remove_dir_all(&dir).unwrap();
-}

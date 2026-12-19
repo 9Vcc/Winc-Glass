@@ -126,7 +126,7 @@ fn collect_prompt(
             if files.len() == MAX_PROMPT_FILES {
                 return Err(PromptCopyError::TooManyFiles);
             }
-            let name = if cfg!(windows) && !winc_backend::is_remote(&path) {
+            let name = if !winc_backend::is_remote(&path) {
                 name.replace('\\', "/")
             } else {
                 name

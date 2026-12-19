@@ -17,11 +17,7 @@ pub(super) fn local_git() -> Option<Git> {
 }
 
 pub(super) fn file_url(path: &Path) -> String {
-    if cfg!(windows) {
-        format!("file:///{}", path.to_string_lossy().replace('\\', "/"))
-    } else {
-        format!("file://{}", path.display())
-    }
+    format!("file:///{}", path.to_string_lossy().replace('\\', "/"))
 }
 
 pub(super) fn git_commit_all(git: &Git, repo: &Path, message: &str) -> String {

@@ -10,18 +10,6 @@ use winit::event::{MouseScrollDelta, TouchPhase};
 
 use crate::app::animation::ease_out;
 
-/// 其他系统上鼠标滚轮滚动一格的距离（逻辑像素）。
-///
-/// 依据 Wayland 的 `axis_value120`：一格记为 120，每单位合 1 逻辑像素。
-#[cfg(not(any(windows, target_os = "macos")))]
-const WHEEL_NOTCH: f32 = 120.0;
-
-/// macOS 上鼠标滚轮一格滚动的行数，横向滚动时为字符数。
-///
-/// macOS 没有每格行数的设置，系统已按滚动速度放大报告的格数；取 Windows 的默认设置 3。
-#[cfg(target_os = "macos")]
-const WHEEL_LINES: u32 = 3;
-
 /// 按住 `Alt`（`⌥`）转动鼠标滚轮时每格滚动距离的倍数。
 ///
 /// 取自调参：每格 3 行时加倍为 15 行，仍少于一屏的行数，连续转动时经过的内容不会整屏跳过。
@@ -297,20 +285,12 @@ impl App {
                 self.fonts.terminal_line_height * 3.0,
             );
         }
-        #[cfg(any(windows, target_os = "macos"))]
         {
-            #[cfg(windows)]
             let (rows, chars) = crate::windows::wheel_scroll_amounts();
-            #[cfg(target_os = "macos")]
-            let (rows, chars) = (Some(WHEEL_LINES), WHEEL_LINES);
             let line = self.fonts.line_height;
             let page = (self.layout.text.h - line).max(line);
             let y = rows.map_or(page, |rows| rows as f32 * line);
             (chars as f32 * self.metrics.cell, y)
-        }
-        #[cfg(not(any(windows, target_os = "macos")))]
-        {
-            (WHEEL_NOTCH, WHEEL_NOTCH)
         }
     }
 
@@ -320,10 +300,7 @@ impl App {
     /// Windows 和 macOS 14 起按显示器的刷新率绘制；其他系统上按计时器绘制，帧与屏幕刷新不同步，
     /// 过渡只增加绘制量而不会更平滑。
     fn next_wheel_glide(&self) -> bool {
-        #[cfg(any(target_os = "macos", windows))]
         let follows_refresh = self.frame.display_link.is_some();
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let follows_refresh = false;
         follows_refresh
             && self.smooth_scrolling()
             && self.window.handle.is_some()
@@ -420,7 +397,6 @@ impl App {
     /// 部分刷新周期绘制两帧，部分周期没有新帧，滚动出现抖动。没有显示链接（macOS 14 以下，或
     /// Windows 上无法启动其线程）或窗口不可见时不推迟。
     pub(in crate::app) fn pace_wheel_frame(&mut self) {
-        #[cfg(any(target_os = "macos", windows))]
         if self.frame.display_link.is_some() && !self.unseen() {
             self.frame.dirty = false;
             self.retry_frame(Instant::now());

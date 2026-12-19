@@ -134,12 +134,7 @@ impl Handle {
     /// 远端的句柄还有连接的错误。
     pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         match &self.0 {
-            Source::Local(file) => {
-                #[cfg(unix)]
-                return std::os::unix::fs::FileExt::read_at(file, buf, offset);
-                #[cfg(windows)]
-                return std::os::windows::fs::FileExt::seek_read(file, buf, offset);
-            }
+            Source::Local(file) => std::os::windows::fs::FileExt::seek_read(file, buf, offset),
             Source::Remote(target, path) => {
                 let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
                 let (data, _) = remote::connection(target)?.read_range(path, offset, len)?;

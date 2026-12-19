@@ -126,35 +126,6 @@ fn switching_settings_context_writes_the_language_server_command_to_the_selected
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(unix)]
-#[test]
-fn saving_user_configuration_from_the_editor_restricts_destination_permissions() {
-    use std::os::unix::fs::PermissionsExt;
-    use winc_editor::Command;
-
-    let dir = sample_folder("settings-editor-permissions");
-    let config = dir.join("config.json");
-    let draft = dir.join("draft.json");
-    std::fs::write(&config, "").unwrap();
-    std::fs::write(&draft, "").unwrap();
-    let mut app = app_with_config(&dir);
-    let text =
-        r#"{"lsp":{"commands":{"rust":{"command":"fixture-ls","env":{"FIXTURE":"test-only"}}}}}"#;
-    for (source, to) in [(&config, None), (&draft, Some(config.clone()))] {
-        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o644)).unwrap();
-        app.open_path(source);
-        let id = app.editor.active().unwrap().id;
-        app.run(Command::Insert(text.into()));
-        assert!(app.save_document(id, to));
-        assert_eq!(
-            std::fs::metadata(&config).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-    assert_eq!(std::fs::read_to_string(config).unwrap(), text);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 #[test]
 fn user_config_saves_only_encodings_that_startup_accepts() {
     use crate::app::input::context_menu::MenuCommand;
@@ -189,31 +160,6 @@ fn user_config_saves_only_encodings_that_startup_accepts() {
     assert!(problems.is_empty());
     assert_eq!(app.config.editor_size, Some(26.0));
     assert_eq!(disk.editor_size, app.config.editor_size);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn user_config_permission_errors_do_not_offer_an_in_place_retry() {
-    use crate::app::NoticeAction;
-    let dir = sample_folder("settings-editor-private-retry");
-    let config = dir.join("config.json");
-    let ordinary = dir.join("ordinary.json");
-    let mut app = app_with_config(&dir);
-    for (path, can_retry) in [(&config, false), (&ordinary, true)] {
-        std::fs::write(path, "{}").unwrap();
-        app.open_path(path);
-        let id = app.editor.active().unwrap().id;
-        app.save_failed(
-            id,
-            "config.json",
-            &std::io::Error::from_raw_os_error(libc::EACCES),
-        );
-        assert_eq!(
-            app.notices.top().unwrap().action == Some(NoticeAction::SaveAsAdmin(id)),
-            can_retry
-        );
-    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -285,46 +231,5 @@ fn a_failed_server_settings_creation_can_be_retried() {
     let caret = doc.selection.head;
     assert_eq!(doc.path.as_ref(), Some(&path));
     assert_eq!(doc.text().substring(caret - 1, caret), "{");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn config_notices_open_and_fix_the_loaded_target_of_a_symbolic_link() {
-    let dir = sample_folder("settings-config-link-target");
-    let path = dir.join("config.json");
-    let target = dir.join("prefs.json");
-    let text = "{\n \"lsp\": {\"servers\": {\"gopls\": {\"usePlaceholders\": true}}}\n}\n";
-    std::fs::write(&target, text).unwrap();
-    std::os::unix::fs::symlink(&target, &path).unwrap();
-    let (_, problems) = Config::load_from(&path);
-    assert!(problems[0].move_server.is_some());
-    for fix in [false, true] {
-        let mut app = app_with_config(&dir);
-        app.config_notice(&problems);
-        let notice = app.notices.top().unwrap().id;
-        if fix {
-            app.fix_config_notice(notice);
-        } else {
-            app.run_notice_action(notice);
-        }
-        let doc = app.editor.active().unwrap();
-        assert_eq!(doc.path.as_ref(), Some(&target));
-        if fix {
-            let text = doc.text().substring(0, doc.text().end_pos());
-            assert!(doc.is_dirty());
-            assert!(
-                Config::parse(&text).0.lsp_servers["gopls"]
-                    .settings
-                    .is_some()
-            );
-        } else {
-            assert_eq!(
-                doc.selection.head,
-                text.find("\"usePlaceholders\"").unwrap()
-            );
-        }
-    }
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
     std::fs::remove_dir_all(dir).unwrap();
 }

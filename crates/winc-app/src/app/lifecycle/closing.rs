@@ -109,7 +109,6 @@ impl App {
     pub(in crate::app) fn restart(&mut self) {
         self.cancel_lsp_rename();
         crate::relaunch::request();
-        #[cfg(not(target_os = "macos"))]
         if matches!(
             *self.link.shared.update_state.borrow(),
             crate::winc::UpdateState::Ready(_)
@@ -178,10 +177,9 @@ impl App {
         }
     }
 
-    /// 关闭最后一个窗口是否退出应用：macOS 以外的平台上总是退出，macOS 上按设置
-    /// `editor.quitOnLastWindowClose`。
+    /// 关闭最后一个窗口是否退出应用：Windows 上总是退出。
     fn last_window_quits(&self) -> bool {
-        !cfg!(target_os = "macos") || self.config.quit_on_last_window_close == Some(true)
+        true
     }
 
     /// 关闭窗口，不再询问是否关闭。
@@ -803,6 +801,5 @@ pub struct Closing {
 /// 启动新版本。
 pub(in crate::app) fn quit_abandoned() {
     crate::relaunch::cancel();
-    #[cfg(not(target_os = "macos"))]
     crate::updates::cancel_restart();
 }

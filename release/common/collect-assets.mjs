@@ -7,16 +7,6 @@ import { msiVersion, version as currentVersion } from "./config.mjs";
 // Each platform's files: [bundle directory, file suffix, role]. "update" payloads are listed in the
 // platform's signed appcast; "feed" is the appcast itself, under its fixed name.
 const specifications = {
-  "macos-arm64": [["dmg", ".dmg", "update"], ["updates", "appcast-macos-arm64.xml", "feed"]],
-  "macos-x64": [["dmg", ".dmg", "update"], ["updates", "appcast-macos-x86_64.xml", "feed"]],
-  "linux-x64": [
-    ["appimage", ".AppImage", "update"], ["deb", ".deb", "download"], ["rpm", ".rpm", "download"],
-    ["updates", "appcast-linux.xml", "feed"],
-  ],
-  "linux-arm64": [
-    ["appimage", ".AppImage", "update"], ["deb", ".deb", "download"], ["rpm", ".rpm", "download"],
-    ["updates", "appcast-linux-arm64.xml", "feed"],
-  ],
   "windows-x64": [
     ["nsis", "-setup.exe", "update"], ["msi", ".msi", "update"], ["portable", "-portable.zip", "download"],
     ["updates", "appcast-windows.xml", "feed"],
@@ -35,13 +25,6 @@ export function releaseAssets(platform, version) {
     directory, extension: suffix, update: role === "update", feed: role === "feed",
     name: role === "feed" ? suffix : `Winc-${version}-${platform}${suffix}`,
   }));
-  const archMachine = { "linux-x64": "x86_64", "linux-arm64": "aarch64" }[platform];
-  if (archMachine && /^\d+\.\d+\.\d+$/.test(version)) {
-    assets.push({
-      directory: "arch", extension: ".pkg.tar.zst", update: false, feed: false,
-      name: `winc-${version}-1-${archMachine}.pkg.tar.zst`,
-    });
-  }
   return assets;
 }
 

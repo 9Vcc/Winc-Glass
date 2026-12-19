@@ -31,12 +31,10 @@ pub(crate) fn render(icon: AppIcon, size: u32) -> Vec<u8> {
 }
 
 /// `.ico` 文件中图像的边长（物理像素）。
-#[cfg(windows)]
 const ICO_SIZES: [u32; 6] = [16, 24, 32, 48, 64, 256];
 
 /// 把各边长和对应的 RGBA 像素（不预乘）编码成 `.ico` 文件的内容：每个图像以 PNG 压缩，边长 256
 /// 在目录项中记为 0。像素长度与边长不符或编码失败时为 `None`。
-#[cfg(windows)]
 fn encode_ico(images: &[(u32, &[u8])]) -> Option<Vec<u8>> {
     let mut pngs = Vec::with_capacity(images.len());
     for &(size, rgba) in images {
@@ -68,7 +66,6 @@ fn encode_ico(images: &[(u32, &[u8])]) -> Option<Vec<u8>> {
 }
 
 /// 返回款式 `icon` 的 `.ico` 文件内容，渲染或编码失败时为 `None`。
-#[cfg(windows)]
 fn ico_file(icon: AppIcon) -> Option<Vec<u8>> {
     let rendered: Vec<_> = ICO_SIZES.map(|size| (size, render(icon, size))).into();
     let images: Vec<_> = rendered
@@ -76,29 +73,6 @@ fn ico_file(icon: AppIcon) -> Option<Vec<u8>> {
         .map(|(size, rgba)| (*size, rgba.as_slice()))
         .collect();
     encode_ico(&images)
-}
-
-/// macOS 的应用图标底板占画布的比例（824 / 1024），小于图标 SVG 中底板的比例（920 / 1024），与
-/// 安装包中的 `.icns` 一致。
-#[cfg(target_os = "macos")]
-const MACOS_TILE: f32 = 824.0 / 920.0;
-
-/// 返回款式 `icon` 在 macOS 程序坞中的图标：边长 `size` 的 RGBA 像素，图案缩小后居中，四周留出
-/// 系统图标的边距；渲染失败时为空。
-#[cfg(target_os = "macos")]
-fn dock_pixels(icon: AppIcon, size: u32) -> Vec<u8> {
-    let inner = (size as f32 * MACOS_TILE).round() as u32;
-    let art = render(icon, inner);
-    if art.len() != inner as usize * inner as usize * 4 {
-        return Vec::new();
-    }
-    let mut canvas = vec![0; size as usize * size as usize * 4];
-    let edge = ((size - inner) / 2) as usize;
-    for (y, row) in art.chunks_exact(inner as usize * 4).enumerate() {
-        let at = ((y + edge) * size as usize + edge) * 4;
-        canvas[at..at + row.len()].copy_from_slice(row);
-    }
-    canvas
 }
 
 impl App {
@@ -142,7 +116,6 @@ impl App {
     ///
     /// 窗口自绘标题栏，窗口上的图标看不到。固定在任务栏上的图标和开始菜单、桌面的图标取自
     /// 快捷方式，需要改写快捷方式。
-    #[cfg(windows)]
     pub(in crate::app) fn sync_shortcut_icons(&self) {
         let Some(dir) = self.store.state_path.as_deref().and_then(Path::parent) else {
             return;
@@ -159,9 +132,6 @@ impl App {
     pub(in crate::app) fn apply_window_icon(&self) {
         let icon = self.app_icon();
         let default = icon == AppIcon::default();
-        #[cfg(target_os = "macos")]
-        crate::macos::set_dock_icon((!default).then(|| (dock_pixels(icon, 512), 512)));
-        #[cfg(windows)]
         if let Some(window) = &self.window.handle {
             use winit::platform::windows::{IconExtWindows, WindowExtWindows};
             use winit::window::Icon;
@@ -175,19 +145,7 @@ impl App {
             window.set_window_icon(small);
             window.set_taskbar_icon(taskbar);
         }
-        #[cfg(windows)]
         self.sync_shortcut_icons();
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if let Some(window) = &self.window.handle {
-            let icon = if default {
-                crate::app::lifecycle::window_icon::window_icon()
-            } else {
-                winit::window::Icon::from_rgba(render(icon, 256), 256, 256).ok()
-            };
-            window.set_window_icon(icon);
-        }
-        #[cfg(not(any(target_os = "macos", windows, unix)))]
-        let _ = default;
     }
 }
 

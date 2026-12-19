@@ -7,7 +7,6 @@ fn a_wire_path_must_be_absolute_and_free_of_nul() {
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn windows_paths_put_the_drive_first() {
     let path = |text: &str| Wire::Path(PathBuf::from(text));

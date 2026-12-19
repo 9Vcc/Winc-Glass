@@ -268,8 +268,6 @@ impl Link {
             .unwrap_or_else(PoisonError::into_inner)
             .as_mut()
         {
-            #[cfg(unix)]
-            deploy::kill_group(child);
             let _ = child.kill();
         }
     }
@@ -563,20 +561,6 @@ const SHUTDOWN: Duration = Duration::from_secs(3);
 /// 连接并删除控制套接字，不等待网络。
 const TERMINATE: Duration = Duration::from_secs(1);
 
-/// 请子进程自行结束（`SIGTERM`），返回是否已发出；没有这种信号的系统上返回假。
-// 本函数只有对 `libc::kill` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[cfg(unix)]
-#[allow(unsafe_code)]
-fn terminate(child: &Child) -> bool {
-    let Ok(id) = i32::try_from(child.id()) else {
-        return false;
-    };
-    // SAFETY: `child` 尚未被回收，其进程号不会被其他进程占用。`kill` 只发送信号，不访问内存，
-    // 失败时返回 -1。
-    unsafe { libc::kill(id, libc::SIGTERM) == 0 }
-}
-
-#[cfg(not(unix))]
 fn terminate(_: &Child) -> bool {
     false
 }
@@ -1176,14 +1160,6 @@ pub fn env(target: &Target) -> Vec<(String, String)> {
     out
 }
 
-/// 套接字地址中路径的最大长度（字节）：取所支持的系统中最小的一个（macOS 的 `sun_path` 为
-/// 104 字节，Linux 为 108）。
-const SOCKET_PATH_MAX: usize = 104;
-
-/// 控制套接字文件名的长度（字节）：前缀 `winc-`、`%C` 展开成的 40 个十六进制字符，以及
-/// `ssh` 创建套接字时临时加上的 17 个字符的后缀。
-const CONTROL_NAME: usize = 5 + 40 + 17;
-
 /// 已经以可复用的方式建立过连接的目标（见 [`Ssh::share`]）。
 static SHARED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 
@@ -1193,14 +1169,7 @@ static SHARED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 /// `~/.ssh` 只有用户本人可以进入，套接字由 `ssh` 以只有本人可以访问的权限创建。不支持连接
 /// 复用的系统、目录不存在或路径放不进套接字地址时返回 `None`，这时不复用。
 fn control_path() -> Option<String> {
-    if !cfg!(unix) {
-        return None;
-    }
-    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".ssh");
-    let text = dir.to_str()?;
-    let fits = text.len() + 1 + CONTROL_NAME < SOCKET_PATH_MAX;
-    // `%` 在 `ControlPath` 中引出替换，目录本身的 `%` 写成 `%%`。
-    (fits && dir.is_dir()).then(|| format!("{}/winc-%C", text.replace('%', "%%")))
+    None
 }
 
 /// 登录 `target` 的另一条 `ssh`（终端）复用已建立的连接所需的选项；该目标没有以可复用的
@@ -1356,10 +1325,7 @@ const CONNECT_TIMEOUT: &str = "ConnectTimeout=15";
 /// Windows 上图形程序启动命令行程序时默认弹出控制台窗口：`CREATE_NO_WINDOW`（`0x0800_0000`）
 /// 使其不创建窗口。其他系统上没有效果。
 fn hide_console(command: &mut Command) {
-    #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
-    #[cfg(not(windows))]
-    let _ = command;
 }
 
 /// 返回经 `ssh` 连接 `target` 并在远端运行程序 `server` 的命令。

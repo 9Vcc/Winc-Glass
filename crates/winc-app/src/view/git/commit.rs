@@ -930,11 +930,7 @@ fn draw_card(
     let area = message_area(app, parts.message_settled);
     let mut field = std::mem::take(&mut app.git.commit.message);
     // 占位文字只写快捷键：分支就在上面一行，长分支名写进来会被截掉。
-    let key = if cfg!(target_os = "macos") {
-        "⌘↩"
-    } else {
-        "Ctrl+Enter"
-    };
+    let key = "Ctrl+Enter";
     let placeholder = if app.git.commit.amend {
         t!("git-commit-message-amend-placeholder").to_owned()
     } else {

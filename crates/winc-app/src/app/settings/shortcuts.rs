@@ -452,12 +452,6 @@ impl App {
 
     /// 暂停（`on` 为真）或恢复 macOS 菜单栏中的快捷键，使按键送到窗口。
     fn suspend_menu_keys(&self, on: bool) {
-        // 没有窗口（测试中）时没有菜单栏，也不在主线程上。
-        #[cfg(target_os = "macos")]
-        if self.window.handle.is_some() {
-            crate::macos::suspend_menu_shortcuts(on);
-        }
-        #[cfg(not(target_os = "macos"))]
         let _ = on;
     }
 }

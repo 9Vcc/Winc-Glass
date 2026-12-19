@@ -82,12 +82,6 @@ fn a_missing_ssh_config_is_created_empty_and_an_existing_one_is_kept() {
     let path = home.join(".ssh").join("config");
     ensure_config(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!((mode(path.parent().unwrap()), mode(&path)), (0o700, 0o600));
-    }
     std::fs::write(&path, "Host devbox\n").unwrap();
     ensure_config(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"Host devbox\n");

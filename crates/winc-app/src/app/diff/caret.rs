@@ -55,13 +55,8 @@ impl App {
         };
         let modifiers = self.pointer.modifiers;
         let (extend, alt) = (modifiers.shift_key(), modifiers.alt_key());
-        let mac = cfg!(target_os = "macos");
-        let (word, jump) = (if mac { alt } else { cmd }, mac && cmd);
+        let word = cmd;
         let command = match key {
-            Key::Named(NamedKey::ArrowLeft) if jump => Command::LineStart { extend },
-            Key::Named(NamedKey::ArrowRight) if jump => Command::LineEnd { extend },
-            Key::Named(NamedKey::ArrowUp) if jump => Command::DocStart { extend },
-            Key::Named(NamedKey::ArrowDown) if jump => Command::DocEnd { extend },
             Key::Named(NamedKey::ArrowLeft) => Command::MoveLeft { word, extend },
             Key::Named(NamedKey::ArrowRight) => Command::MoveRight { word, extend },
             Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) if alt => return false,

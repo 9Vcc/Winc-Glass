@@ -1369,7 +1369,3 @@ fn note_for(task: Task, error: FormatError) -> Option<String> {
         )),
     }
 }
-
-// 仅 Unix 上的测试使用：这些测试用 sh 脚本代替格式化工具，Git 相关的测试也只在 Unix 上运行。
-#[cfg(all(test, unix))]
-mod tests;

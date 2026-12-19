@@ -76,7 +76,7 @@ impl Rule {
         };
         let matcher = GlobBuilder::new(&glob)
             .literal_separator(true)
-            .case_insensitive(cfg!(windows))
+            .case_insensitive(true)
             .build()
             .ok()?
             .compile_matcher();
@@ -102,7 +102,7 @@ impl Rule {
 ///
 /// 相对模式以 `root` 为起点。绝对模式取不含通配符的前几段为起点，至少留最后一段作 glob。
 fn split(pattern: &str, root: &Path) -> (PathBuf, String) {
-    let pattern = match cfg!(windows) {
+    let pattern = match true {
         true => pattern.replace('\\', "/"),
         false => pattern.to_owned(),
     };
@@ -187,20 +187,7 @@ fn plan(rules: &[(String, Vec<Rule>)], root: &Path) -> Vec<(PathBuf, bool)> {
     wanted
 }
 
-/// 返回 `base` 解析符号链接后的真实路径；与 `base` 相同或无法解析时返回 `None`。
-///
-/// 只有 macOS 的系统通知按真实路径报告变化，其他系统沿用监视时写的路径，无需换算。
-#[cfg(target_os = "macos")]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "macOS 的路径没有 Windows 的扩展长度前缀；按分层本 crate 不依赖 winc-config"
-)]
-fn real_path(base: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(base).ok().filter(|real| real != base)
-}
-
 /// 返回 `base` 解析符号链接后的真实路径；只有 macOS 需要换算，见上。
-#[cfg(not(target_os = "macos"))]
 fn real_path(_base: &Path) -> Option<PathBuf> {
     None
 }
@@ -506,7 +493,3 @@ fn notification(rules: &Rules, batch: Batch) -> Option<String> {
         )
     })
 }
-
-// 测试中的路径按 Unix 写法。
-#[cfg(all(test, unix))]
-mod tests;

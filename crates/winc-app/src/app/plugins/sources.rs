@@ -184,23 +184,3 @@ pub(super) fn found(source: String, mut items: Vec<Candidate>) -> Result<PluginF
         items,
     })))
 }
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn repository_discovery_does_not_follow_plugin_directory_links() {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("source");
-        let outside = temp.path().join("outside");
-        fs::create_dir_all(source.join("plugins")).unwrap();
-        fs::create_dir_all(outside.join("plugin")).unwrap();
-        fs::write(outside.join("plugin/plugin.json"), b"{}").unwrap();
-        std::os::unix::fs::symlink(outside.join("plugin"), source.join("plugins/linked")).unwrap();
-        assert!(plugin_folders(&source).unwrap().is_empty());
-        fs::remove_all(source.join("plugins")).unwrap();
-        std::os::unix::fs::symlink(&outside, source.join("plugins")).unwrap();
-        assert!(plugin_folders(&source).unwrap().is_empty());
-    }
-}

@@ -998,7 +998,7 @@ impl Git {
             return self.operate(root, &args);
         }
         let native = !winc_backend::is_remote(root) && crate::wsl::locate_here(root).is_none();
-        if cfg!(windows) && native {
+        if true && native {
             return Err(winc_i18n::t!("git-stash-too-many").to_owned());
         }
         let specs: Vec<OsString> = batches.into_iter().flatten().collect();
@@ -1244,14 +1244,6 @@ impl Git {
                 .map_err(|e| describe(&e))?;
             return mode_from_test(output.status.code()).ok_or_else(|| failure(&output.stderr));
         }
-        #[cfg(unix)]
-        {
-            let executable =
-                |m: winc_backend::fs::Metadata| m.unix.is_some_and(|u| u.mode & 0o111 != 0);
-            if winc_backend::fs::metadata(path).is_ok_and(executable) {
-                return Ok("100755");
-            }
-        }
         Ok("100644")
     }
 
@@ -1357,10 +1349,7 @@ fn slash_path(root: &Path, path: &Path) -> Result<OsString, String> {
         let relative = path
             .relative_to(&root)
             .ok_or_else(|| winc_i18n::t!("git-file-outside-repository"))?;
-        #[cfg(unix)]
-        return Ok(std::os::unix::ffi::OsStringExt::from_vec(relative.to_vec()));
         // Windows 的字符串无法表示不是有效 UTF-8 的文件名，这样的文件在远端的 `git` 中找不到。
-        #[cfg(not(unix))]
         return Ok(String::from_utf8_lossy(relative).into_owned().into());
     }
     let relative = path

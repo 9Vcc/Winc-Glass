@@ -78,11 +78,7 @@ fn wsl_resolves_absolute_paths_inside_the_distribution() {
 #[test]
 fn winc_links_open_files_at_a_line() {
     // 绝对路径：Windows 上带盘符，链接写作 `winc://file/C:/…`。
-    let (url, dir) = if cfg!(windows) {
-        ("winc://file/C:/no/such", "C:/no/such")
-    } else {
-        ("winc://file/no/such", "/no/such")
-    };
+    let (url, dir) = ("winc://file/C:/no/such", "C:/no/such");
     assert_eq!(
         link(&format!("{url}/a%20b.rs:12:3?windowId=1#x")),
         Some(at(&format!("{dir}/a b.rs"), Some(11), Some(2)))
@@ -95,9 +91,7 @@ fn winc_links_open_files_at_a_line() {
         link(&format!("{upper}/dir")),
         Some(at(&format!("{dir}/dir"), None, None))
     );
-    if cfg!(windows) {
-        assert_eq!(link("winc://file/no/drive"), None);
-    }
+    assert_eq!(link("winc://file/no/drive"), None);
     for bad in [
         "winc://file".to_owned(),
         "winc://open/no/such/a.rs".to_owned(),

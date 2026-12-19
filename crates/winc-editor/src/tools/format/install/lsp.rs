@@ -235,31 +235,3 @@ impl Formatter {
         })
     }
 }
-
-#[cfg(all(test, unix))]
-#[test]
-fn typescript_install_requires_a_project_runtime_and_only_installs_the_server() {
-    use winc_backend::{fs, testing};
-
-    let dir = std::env::temp_dir().join(format!(
-        "winc-lsp-typescript-install-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    testing::write_script(&dir.join("npm"), "#!/bin/sh\nexit 0\n");
-    let formatter = Formatter::with_vars(vec![("PATH".into(), dir.clone().into_os_string())]);
-    let plan = || {
-        formatter
-            .lsp_install(&dir, "typescript", None, Platform::Linux)
-            .unwrap()
-    };
-    assert_eq!(plan().status, LspInstallStatus::NeedsTypeScript);
-
-    let lib = dir.join("node_modules/typescript/lib");
-    fs::create_dir_all(&lib).unwrap();
-    fs::write(lib.join("tsserver.js"), b"").unwrap();
-    let install = plan();
-    assert!(install.available());
-    assert_eq!(install.command, "npm install -g typescript-language-server");
-    std::fs::remove_dir_all(&dir).unwrap();
-}

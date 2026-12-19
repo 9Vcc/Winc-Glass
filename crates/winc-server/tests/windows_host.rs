@@ -4,8 +4,6 @@
 //! `--ignored` 运行。CI 在 Windows 上开启本机的 OpenSSH 服务端，以 cmd、PowerShell 和 Git Bash
 //! 为登录 shell 各运行一次。
 
-#![cfg(windows)]
-
 use std::cell::RefCell;
 use std::time::{SystemTime, UNIX_EPOCH};
 

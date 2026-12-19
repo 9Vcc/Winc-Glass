@@ -326,17 +326,9 @@ impl App {
         if self.store.state_path.is_none() {
             return std::env::temp_dir();
         }
-        let var = |key: &str| {
-            let value = std::env::var_os(key).filter(|v| !v.is_empty());
-            value.map(PathBuf::from)
-        };
-        let base = if cfg!(target_os = "macos") {
-            var("HOME").map(|home| home.join("Library/Caches"))
-        } else if cfg!(windows) {
-            var("LOCALAPPDATA")
-        } else {
-            var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
-        };
+        let base = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
         base.map_or_else(std::env::temp_dir, |base| base.join("winc"))
     }
 

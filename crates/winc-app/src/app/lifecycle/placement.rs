@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use winc_config::WindowFrame;
-use winit::dpi::{LogicalPosition, PhysicalPosition, PhysicalSize, Position};
+use winit::dpi::{PhysicalPosition, PhysicalSize, Position};
 use winit::event_loop::ActiveEventLoop;
 
 use crate::app::App;
@@ -220,7 +220,6 @@ fn below_minimum(size: PhysicalSize<u32>, scale: f64) -> bool {
 
 /// 返回缩放比例为 `scale` 时窗口正常显示的内容区大小（物理像素）：`frame` 记录的大小，没有记录
 /// 时为默认大小，均不小于最小尺寸。
-#[cfg(windows)]
 fn normal_size(frame: Option<&WindowFrame>, scale: f64) -> PhysicalSize<u32> {
     let (width, height) = frame.map_or((DEFAULT_WIDTH, DEFAULT_HEIGHT), |f| (f.width, f.height));
     winit::dpi::LogicalSize::new(width.max(MIN_WIDTH), height.max(MIN_HEIGHT)).to_physical(scale)
@@ -231,7 +230,6 @@ fn normal_size(frame: Option<&WindowFrame>, scale: f64) -> PhysicalSize<u32> {
 /// winit 按换算之前的内容区大小 `current`（物理像素）等比换算。窗口最小化，或 `current` 小于
 /// 缩放比例为 100%（Windows 的最小缩放比例）时的最小尺寸时，`current` 不是窗口正常显示的大小，
 /// 改用 [`normal_size`]。
-#[cfg(windows)]
 pub(super) fn rescaled_size(
     current: PhysicalSize<u32>,
     minimized: bool,
@@ -243,7 +241,6 @@ pub(super) fn rescaled_size(
 
 /// 返回窗口从最小化还原后内容区应使用的大小（物理像素）：`current` 小于缩放比例为 `scale` 时的
 /// 最小尺寸时为 [`normal_size`]，否则为 `None`。
-#[cfg(windows)]
 pub(super) fn restored_size(
     current: PhysicalSize<u32>,
     scale: f64,
@@ -266,25 +263,15 @@ pub(super) fn cascaded((x, y): (f64, f64), scale: f64) -> (f64, f64) {
 ///
 /// macOS 的坐标按各显示器自己的缩放比例换算，建窗口时不知道窗口会落在哪一台，用记录时的比例
 /// 换回逻辑坐标；其他系统的物理坐标在所有显示器之间是连续的，直接使用。
-pub(super) fn window_position((x, y): (f64, f64), scale: f64) -> Position {
-    if cfg!(target_os = "macos") {
-        LogicalPosition::new(x / scale, y / scale).into()
-    } else {
-        PhysicalPosition::new(x, y).into()
-    }
+pub(super) fn window_position((x, y): (f64, f64), _scale: f64) -> Position {
+    PhysicalPosition::new(x, y).into()
 }
 
 /// 返回显示器 `monitor` 可用区域的宽度和高度（物理像素）；只在 Windows 上读取。
 fn work_size(monitor: &winit::monitor::MonitorHandle) -> Option<(f64, f64)> {
-    #[cfg(windows)]
     {
         use winit::platform::windows::MonitorHandleExtWindows;
         crate::windows::work_size(monitor.hmonitor())
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = monitor;
-        None
     }
 }
 
@@ -313,9 +300,7 @@ impl App {
     /// Windows 上立即记录：等待期间窗口被最大化或最小化时，正常窗口的大小和位置已无从读取；
     /// 最大化后的大小盖满可用区域（见 [`covers`]），不会被当作正常大小记下。
     pub(in crate::app) fn window_frame_changed(&mut self) {
-        if cfg!(windows) {
-            self.note_window_frame();
-        }
+        self.note_window_frame();
         let maximized_changed = self.window.handle.as_ref().is_some_and(|window| {
             let now = window.is_maximized();
             now || self
@@ -382,7 +367,6 @@ impl App {
     ///
     /// 最小化的窗口在还原时才处理缩放比例的变化，winit 此时按最小化窗口的内容区（无边框窗口为
     /// 160×28）换算新的大小；该大小不是窗口正常显示的大小，改用记录的大小（见 [`rescaled_size`]）。
-    #[cfg(windows)]
     pub(super) fn rescale_window(&self, scale: f64, mut writer: winit::event::InnerSizeWriter) {
         let Some(window) = &self.window.handle else {
             return;
@@ -398,7 +382,6 @@ impl App {
     ///
     /// winit 不将 `WM_WINDOWPOSCHANGING` 交给系统的默认处理，最小尺寸只限制拖动边框，不限制程序
     /// 设定的大小。
-    #[cfg(windows)]
     pub(super) fn ensure_restored_size(&self) {
         let Some(window) = &self.window.handle else {
             return;
@@ -420,10 +403,7 @@ impl App {
         let window = self.window.handle.as_ref()?;
         let maximized = window.is_maximized();
         // 全屏期间关闭窗口时，仍保存临时还原前的最大化状态。
-        #[cfg(windows)]
         let effective_maximized = maximized || self.window.fullscreen_was_maximized;
-        #[cfg(not(windows))]
-        let effective_maximized = maximized;
         let frame = match self.window.frame {
             Some(frame) => frame,
             // 窗口初始即为最大化且尚未记录正常大小时，仍需保存最大化状态。
@@ -438,7 +418,6 @@ impl App {
         };
         // 拖到屏幕顶边最大化时，最后一次移动停在拖动途中，外框的顶边可能已越出屏幕；还原后的
         // 位置以系统记录的为准。
-        #[cfg(windows)]
         let frame = match maximized.then(|| crate::windows::normal_position(window)) {
             Some(Some(at)) => WindowFrame {
                 position: Some(at),

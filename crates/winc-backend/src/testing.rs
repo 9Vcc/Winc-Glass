@@ -11,26 +11,5 @@ use std::path::Path;
 ///
 /// 写入失败时 panic。
 pub fn write_script(path: &Path, text: &str) {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
-            .arg(path)
-            .stdin(Stdio::piped())
-            .spawn()
-            .expect("启动写入脚本的 sh");
-        let mut stdin = child.stdin.take().expect("sh 的标准输入");
-        stdin.write_all(text.as_bytes()).expect("写入脚本内容");
-        drop(stdin);
-        assert!(
-            child.wait().expect("等待 sh").success(),
-            "写入 {}",
-            path.display()
-        );
-    }
-    #[cfg(not(unix))]
     std::fs::write(path, text).expect("写入脚本");
 }

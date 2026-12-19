@@ -219,16 +219,10 @@ pub(super) fn worktree_config(local: &[u8]) -> bool {
     })
 }
 
-#[cfg(unix)]
-fn executable(metadata: &winc_backend::fs::Metadata) -> bool {
-    metadata.unix.is_some_and(|unix| unix.mode & 0o111 != 0)
-}
-
 /// Windows 上的 `git` 不检查可执行位，钩子目录中的文件都会运行。
 ///
 /// WSL 发行版中的仓库由发行版内的 `git` 运行钩子，不可执行的文件不会运行。Windows 无法读取
 /// 这类文件的可执行位，因此同样计入：结果最多多出一次信任确认，不会遗漏实际运行的钩子。
-#[cfg(not(unix))]
 fn executable(_: &winc_backend::fs::Metadata) -> bool {
     true
 }

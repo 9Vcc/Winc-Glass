@@ -173,17 +173,5 @@ mod tests {
         fs::write(root.join(name), b"<svg").unwrap();
         assert!(Icon::load(root, name).is_none());
         assert!(Icon::load(root, Path::new("missing.svg")).is_none());
-
-        #[cfg(unix)]
-        {
-            fs::write(root.join(name), svg.as_bytes()).unwrap();
-            std::os::unix::fs::symlink(root.join(name), root.join("link.svg")).unwrap();
-            assert!(Icon::load(root, Path::new("link.svg")).is_none());
-            let sub = root.join("sub");
-            fs::create_dir_all(&sub).unwrap();
-            fs::write(sub.join(name), svg.as_bytes()).unwrap();
-            std::os::unix::fs::symlink(sub, root.join("link")).unwrap();
-            assert!(Icon::load(root, Path::new("link/valid.svg")).is_none());
-        }
     }
 }

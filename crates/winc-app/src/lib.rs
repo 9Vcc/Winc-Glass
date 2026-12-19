@@ -12,26 +12,15 @@ mod app;
 mod askpass;
 mod bench;
 mod cli;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod color_scheme;
 mod crash;
 mod credentials;
 mod elevated;
 mod field;
 mod frame_log;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod gnome;
 mod icons;
 mod instance;
 mod keymap;
-#[cfg(target_os = "macos")]
-mod large_alloc;
 mod layout;
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod portal;
-#[cfg(any(windows, target_os = "macos", test))]
 mod recents;
 mod relaunch;
 mod release_notes;
@@ -39,24 +28,11 @@ mod shell_command;
 mod shell_integration;
 mod system;
 mod theme;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod trash;
-#[cfg(not(target_os = "macos"))]
 mod updates;
 mod view;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod wayland;
 mod web;
 mod winc;
-#[cfg(windows)]
 mod windows;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod x11;
-
-/// 大块内存释放后立即归还给系统。
-#[cfg(target_os = "macos")]
-#[global_allocator]
-static ALLOC: large_alloc::LargeAlloc = large_alloc::LargeAlloc;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -97,7 +73,6 @@ pub fn run() {
             }
         }
     });
-    #[cfg(windows)]
     windows::attach_console();
     // `--help` 和无法识别的选项不需要窗口，先处理参数。用法与错误信息写到终端，按终端的语言
     // 环境变量选择语言。
@@ -151,10 +126,6 @@ pub fn run() {
         .as_deref()
         .map(Config::load_with_source)
         .unwrap_or_default();
-    // 在初始化 NSApplication 之前把界面语言同步到 AppleLanguages，使系统面板、菜单与 Sparkle 一致；
-    // 须在确定界面语言之前，跟随系统时系统语言不再含上次写入的值。
-    #[cfg(target_os = "macos")]
-    macos::sync_apple_languages(config.language.unwrap_or_default());
     let locale = config.language.unwrap_or_default().resolve();
     set_locale(locale);
     winc_core::movement::set_word_separators(config.word_separators.as_deref());
@@ -321,17 +292,6 @@ pub fn run() {
 
     let mut builder = EventLoop::<Envelope>::with_user_event();
 
-    // 测量时静默运行：`Accessory` 策略下应用不出现在程序坞和 ⌘Tab 中，也不占用菜单栏；
-    // 不调用 `activateIgnoringOtherApps`，键盘焦点保留在当前前台应用上。
-    #[cfg(target_os = "macos")]
-    if silent {
-        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-        builder
-            .with_activation_policy(ActivationPolicy::Accessory)
-            .with_activate_ignoring_other_apps(false)
-            .with_default_menu(false);
-    }
-
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(e) => {
@@ -342,47 +302,6 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-
-    // X11、Wayland 上经门户读取系统的外观，在建窗口之前开始。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let proxy = event_loop.create_proxy();
-        color_scheme::watch(move |theme| {
-            let _ = proxy.send_event(Envelope {
-                to: winc::Recipient::Active,
-                event: app::UserEvent::SystemThemeChanged(theme),
-            });
-        });
-    }
-
-    // Linux 上经门户读取桌面的窗口按钮排布（GNOME 的 `button-layout`），同样在建窗口之前开始。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let proxy = event_loop.create_proxy();
-        gnome::watch(move |controls| {
-            let _ = proxy.send_event(Envelope {
-                to: winc::Recipient::Active,
-                event: app::UserEvent::WindowControlsChanged(controls),
-            });
-        });
-    }
-
-    #[cfg(target_os = "macos")]
-    macos::keep_key_equivalents();
-
-    // 拖到程序坞图标上、由系统转交给 winc 打开的文件和目录。winc 因此被启动时，系统在启动
-    // 完成之前就交来这些路径，因此必须在事件循环开始运行之前注册回调；这些事件在窗口建好以后
-    // 才处理。测量时不注册，样本文件只能由命令行指定。
-    #[cfg(target_os = "macos")]
-    if !silent {
-        let proxy = event_loop.create_proxy();
-        macos::on_open_files(move |targets| {
-            let _ = proxy.send_event(Envelope {
-                to: winc::Recipient::Active,
-                event: app::UserEvent::Opened(targets),
-            });
-        });
-    }
 
     let (themes, theme_problems) = match theme_loader {
         Ok(worker) => worker
@@ -492,10 +411,7 @@ pub fn run() {
         std::process::exit(1);
     }
     // 更新程序启动新版本时不再重复启动。
-    #[cfg(not(target_os = "macos"))]
     let relaunched = updates::after_exit();
-    #[cfg(target_os = "macos")]
-    let relaunched = false;
     if !relaunched {
         relaunch::after_exit();
     }
@@ -644,15 +560,7 @@ fn hand_over(
     }
 }
 
-/// 事件循环是否使用 Wayland。
-#[cfg(all(unix, not(target_os = "macos")))]
-fn is_wayland<T>(event_loop: &EventLoop<T>) -> bool {
-    use winit::platform::wayland::EventLoopExtWayland;
-    event_loop.is_wayland()
-}
-
 /// 事件循环是否使用 Wayland；本平台始终为否。
-#[cfg(not(all(unix, not(target_os = "macos"))))]
 fn is_wayland<T>(_event_loop: &EventLoop<T>) -> bool {
     false
 }
@@ -700,9 +608,6 @@ pub(crate) fn cjk_language() -> Option<&'static str> {
 ///
 /// macOS 上向系统查询首选语言（从图形界面启动的应用没有 `LANG`），其他系统读取环境变量。
 fn set_encoding_region() {
-    #[cfg(target_os = "macos")]
-    let language = crate::macos::preferred_language();
-    #[cfg(not(target_os = "macos"))]
     let language = ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()));

@@ -102,8 +102,7 @@ pub(crate) fn typed_path(query: &str, home: Option<&Path>) -> Option<PathBuf> {
 
 /// 用户的主目录；相应的环境变量未设置时为 `None`。
 pub(crate) fn home_dir() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(name).map(PathBuf::from)
+    std::env::var_os("USERPROFILE").map(PathBuf::from)
 }
 
 impl App {

@@ -8,7 +8,6 @@ mod transfer;
 
 use super::*;
 
-#[cfg(windows)]
 #[test]
 fn standalone_settings_allows_native_resize_below_the_title_bar() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{HTBOTTOM, HTCLIENT, HTRIGHT};

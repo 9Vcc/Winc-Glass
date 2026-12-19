@@ -1,7 +1,6 @@
 //! Windows 的端到端测试：启动真正的 `winc-pty` 在 ConPTY 中运行 `cmd.exe`，按帧还原屏幕。
 
 #![allow(unsafe_code)] // 查询是否运行在 Wine 中
-#![cfg(windows)]
 
 mod common;
 

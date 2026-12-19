@@ -15,8 +15,6 @@ mod key_when;
 mod lifecycle;
 mod overflow;
 mod page;
-#[cfg(unix)] // 用 `sh` 作为一定能在 `PATH` 中找到的程序
-mod requires;
 mod runs;
 mod secrets;
 mod snippets;

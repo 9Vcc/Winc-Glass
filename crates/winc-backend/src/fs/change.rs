@@ -188,10 +188,7 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     if let Some(at) = locate(path) {
         return remote::connection(&at.target)?.set_mode(&at.path, mode);
     }
-    #[cfg(unix)]
-    return std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode));
-    #[cfg(not(unix))]
-    return Ok(());
+    Ok(())
 }
 
 /// 创建指向 `target` 的符号链接 `link`；`target` 原样写入，不解析。
@@ -200,10 +197,7 @@ fn symlink(target: &Path, link: &Path) -> io::Result<()> {
         let target = target.as_os_str().as_encoded_bytes();
         return remote::connection(&at.target)?.symlink(target, &at.path);
     }
-    #[cfg(unix)]
-    return std::os::unix::fs::symlink(target, link);
-    #[cfg(windows)]
-    return std::os::windows::fs::symlink_file(target, link);
+    std::os::windows::fs::symlink_file(target, link)
 }
 
 /// 把符号链接 `from` 复制为指向同一目标的符号链接 `to`，不复制目标的内容。
@@ -226,14 +220,11 @@ pub fn copy_symlink(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<
         return connection.copy_symlink(&from, &to);
     }
     let target = std::fs::read_link(from)?;
-    #[cfg(unix)]
-    return std::os::unix::fs::symlink(target, to);
-    #[cfg(windows)]
-    return if std::fs::metadata(from).is_ok_and(|m| m.is_dir()) {
+    if std::fs::metadata(from).is_ok_and(|m| m.is_dir()) {
         std::os::windows::fs::symlink_dir(target, to)
     } else {
         std::os::windows::fs::symlink_file(target, to)
-    };
+    }
 }
 
 /// 删除文件 `path`（符号链接删除链接本身）。

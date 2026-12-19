@@ -5,7 +5,7 @@ default-members = ["crates/winc"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 publish = false
 license = "GPL-3.0-or-later"
 repository = "https://github.com/DEEIX-AI/Winc"
@@ -42,7 +42,6 @@ unicode-segmentation = "1"
 icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-width = "0.2"
 winit = "0.30"
-memmap2 = "0.9"
 memchr = "2"
 # Windows API，各 crate 共用一个版本（与 `softbuffer` 相同）。
 windows-sys = "0.59"
@@ -56,12 +55,9 @@ regex-automata = { version = "0.4.18", default-features = false, features = ["st
 arboard = { version = "3", default-features = false }
 # 全局搜索遍历目录：遵守 .gitignore、.ignore 和全局忽略规则（`ripgrep` 使用的规则集）。
 ignore = "0.4"
-# 格式化超时时连同子进程一起杀掉整个进程组（`kill(-pgid)`）。
-# 本来就在依赖树里（winit、memmap2 都用它）。
-libc = "0.2"
 # 终端的 VT 序列切分（VT 解析状态机），只有辅助进程 winc-pty 用到。
 vte = { version = "0.15", default-features = false, features = ["std"] }
-notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+notify = "8"
 # 语言服务器登记的文件监视模式（LSP 的 glob）；本来就在依赖树里（`ignore` 使用它）。
 globset = { version = "0.4", default-features = false }
 # 不是 UTF-8 的文件（GBK、Big5、Shift JIS、UTF-16……）的编解码和按内容猜编码。
@@ -177,3 +173,8 @@ opt-level = 2
 
 [profile.release.package.encoding_rs]
 opt-level = 2
+
+# 半透明主题原型：使用本地修改的渲染层（透明帧中的 surface 替换像素，圆角修整同样替换为窗框
+# 底色），等 CPUI 上游提供同样的行为后移除本项和 vendor/cpui-render。
+[patch.crates-io]
+cpui-render = { path = "vendor/cpui-render" }

@@ -56,10 +56,7 @@ impl LspPlace {
     /// 路径，那里没有主目录可以展开。只看写法，不访问磁盘。
     pub(super) fn program_name(&self, name: String) -> Option<String> {
         let (path, absolute) = match self {
-            Self::Local => (
-                names_a_path(&name, cfg!(windows)),
-                Path::new(&name).is_absolute(),
-            ),
+            Self::Local => (names_a_path(&name, true), Path::new(&name).is_absolute()),
             Self::Wsl(at) => {
                 let tool = wsl::locate_here(Path::new(&name));
                 if let Some(tool) = tool.filter(|tool| tool.distro.eq_ignore_ascii_case(&at.distro))
@@ -67,7 +64,7 @@ impl LspPlace {
                     return Some(tool.path);
                 }
                 let absolute = name.starts_with('/') || name.starts_with("~/");
-                (names_a_path(&name, cfg!(windows)), absolute)
+                (names_a_path(&name, true), absolute)
             }
             Self::Remote(at) => {
                 let windows = remote_env::on_windows(&at.target);
@@ -278,7 +275,7 @@ fn local_bin_program(
 ) -> Option<(PathBuf, Vec<String>)> {
     let place = LspPlace::of(root);
     let windows = match &place {
-        LspPlace::Local => cfg!(windows),
+        LspPlace::Local => true,
         LspPlace::Wsl(_) => false,
         LspPlace::Remote(at) => remote_env::on_windows(&at.target),
     };

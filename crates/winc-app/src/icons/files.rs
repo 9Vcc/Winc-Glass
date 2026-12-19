@@ -63,7 +63,7 @@ pub enum FileGlyph {
 impl FileGlyph {
     /// 全部记号（包括 `file_kind` 用到的每一个缩写）：目录菜单按它预先画好每种图标，漏掉的记号
     /// 在菜单里没有图标。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     pub const ALL: [FileGlyph; 38] = [
         FileGlyph::Code,
         FileGlyph::Text,

@@ -166,7 +166,6 @@ impl Winc {
         // 为重新启动、完成更新而发起的退出（`relaunch::request`、`updates::restart`）被取消后，
         // 之后的退出不再重新启动，也不再启动新版本。
         crate::relaunch::cancel();
-        #[cfg(not(target_os = "macos"))]
         crate::updates::cancel_restart();
         for slot in &mut self.windows {
             slot.app.closing.quit_requested = false;

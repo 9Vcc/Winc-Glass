@@ -126,7 +126,7 @@ On macOS the app is launched by the system and does not inherit the environment 
 
 ## Building from Source
 
-winc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
+winc builds with Rust 1.100.0; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
 cargo run --release                 # build and run

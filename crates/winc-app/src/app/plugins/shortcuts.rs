@@ -370,7 +370,7 @@ impl App {
         let context = self.key_context();
         if context == Context::Terminal
             && !first.mods.has(Mods::META)
-            && (cfg!(target_os = "macos")
+            && (false
                 || !first.mods.has(Mods::CTRL | Mods::SHIFT)
                 || self.config.terminal_application_priority == Some(true)
                 || !self.terminal_at_prompt())

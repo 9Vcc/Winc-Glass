@@ -126,23 +126,6 @@ fn plugins_from_one_repo_check_once_update_by_path_and_keep_each_record() {
     app.close_form_dialog();
     assert!(temp_dirs(&root).is_empty());
 
-    // 上游把已记录的插件目录替换成符号链接时，不读取或安装链接目标。
-    #[cfg(unix)]
-    {
-        let outside = dir.join("outside");
-        write_plugin(&outside, "acme.b", "4.0.0");
-        fs::remove_all(repo.join("plugins/moved")).unwrap();
-        std::os::unix::fs::symlink(&outside, repo.join("plugins/moved")).unwrap();
-        git_commit_all(&git, &repo, "replace plugin with symlink");
-        app.update_plugin_from_git(&root.join("acme.b"));
-        let dialog = app.overlays.form_dialog.as_ref().unwrap();
-        let missing = t!("settings-plugin-git-missing", id = "acme.b");
-        assert_eq!(dialog.error.as_deref(), Some(missing.as_str()));
-        assert_eq!(marker(&root, "acme.b"), "3.0.0");
-        app.close_form_dialog();
-        assert!(temp_dirs(&root).is_empty());
-    }
-
     // 移除一个插件只删除它自己的来源记录。
     app.remove_plugin(root.join("acme.a"));
     assert_eq!(app.state.plugin_source("acme.a"), None);

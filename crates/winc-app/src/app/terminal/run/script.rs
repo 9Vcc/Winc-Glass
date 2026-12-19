@@ -212,7 +212,7 @@ impl App {
         if !self.terminal_enabled() || !local {
             return None;
         }
-        let windows = cfg!(windows);
+        let windows = true;
         let dir = os_bytes(path.parent()?.as_os_str());
         let shell = self.config.terminal_shell.as_deref();
         let shell = shell.filter(|_| default_shell_applies(&dir, windows));
@@ -224,7 +224,7 @@ impl App {
     /// [`App::script_shell`]。读取文件开头的两个字节，Python 脚本另见 [`python_for`]。
     fn script_run(&self, path: &Path) -> Option<RunEntry> {
         let (kind, root) = self.script_shell(path)?;
-        let windows = cfg!(windows);
+        let windows = true;
         let direct = !windows && runs_directly(path);
         let ws = self.editor.workspace.as_ref();
         let folder = ws.and_then(|ws| ws.folder_of(path)).unwrap_or(root);
@@ -261,7 +261,7 @@ impl App {
         if !self.terminal_enabled() || remote {
             return false;
         }
-        let windows = cfg!(windows);
+        let windows = true;
         // WSL 发行版中的文件交给发行版内的 shell，不支持运行；先按开头排除，免得每帧分配。
         let unc = path
             .to_str()

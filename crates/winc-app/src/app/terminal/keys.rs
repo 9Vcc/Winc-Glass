@@ -287,24 +287,12 @@ impl App {
 
     /// 返回编码终端按键和鼠标上报时使用的修饰键。
     ///
-    /// Alt 是否视为 Meta 按平台区分：
-    /// - macOS：⌥ 参与输入字符（如 ⌥e 输入重音符），视为 Meta 的一侧由
-    ///   `terminal.optionAsMeta` 指定。
-    /// - 其他平台：Alt 不参与输入字符，一律视为 Meta；winit 在这些平台上不报告左右 Alt 的状态。
-    ///   `AltGr` 不计入 Alt，按其输入的字符发送。
+    /// Alt 是否视为 Meta：Windows 上 Alt 不参与输入字符，一律视为 Meta；`AltGr` 不计入 Alt。
     pub(super) fn terminal_mods(&self) -> Mods {
         let m = self.pointer.modifiers;
-        let meta = m.alt_key()
-            && (!cfg!(target_os = "macos")
-                || match self.config.option_as_meta.unwrap_or(OptionAsMeta::Left) {
-                    OptionAsMeta::Left => self.pointer.option_side.0,
-                    OptionAsMeta::Right => self.pointer.option_side.1,
-                    OptionAsMeta::Both => true,
-                    OptionAsMeta::None => false,
-                });
         Mods {
             shift: m.shift_key(),
-            alt: meta,
+            alt: m.alt_key(),
             ctrl: m.control_key(),
         }
     }
@@ -318,15 +306,6 @@ impl App {
         // 文本框的按键约定只用于主屏上的行编辑：⌘← ⌘→ 到行首行尾，⌘⌫ 删到行首，⌥← ⌥→ 按词
         // 移动。备用屏上的程序和启用了键盘协议的程序自行解释这些键，按修饰键原样编码。
         let editing = !modes.has(Modes::ALT_SCREEN) && keyboard == 0;
-        // 其余带 ⌘ 的组合不是快捷键就不发。
-        if cfg!(target_os = "macos") && m.super_key() {
-            return match &event.logical_key {
-                Key::Named(NamedKey::ArrowLeft) if editing => Some(vec![0x01]),
-                Key::Named(NamedKey::ArrowRight) if editing => Some(vec![0x05]),
-                Key::Named(NamedKey::Backspace) if editing => Some(vec![0x15]),
-                _ => None,
-            };
-        }
         if option && !mods.ctrl && editing {
             match &event.logical_key {
                 Key::Named(NamedKey::ArrowLeft) => return Some(b"\x1bb".to_vec()),

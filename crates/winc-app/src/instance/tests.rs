@@ -10,53 +10,6 @@ fn target(path: &str, line: Option<usize>, col: Option<usize>) -> Target {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn only_private_runtime_dirs_are_used() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("winc-runtime-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
-    mode(0o700);
-    assert!(private_dir(&dir));
-    // 别人能进的目录（例如大家共用的 /tmp）不用。
-    mode(0o755);
-    assert!(!private_dir(&dir));
-    assert!(!private_dir(Path::new("/tmp")));
-    assert!(!private_dir(&dir.join("missing")));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn paths_keep_symlinks_when_handed_over() {
-    let dir = winc_config::files::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("winc-absolute-{}", std::process::id()));
-    let real = dir.join("real");
-    std::fs::create_dir_all(&real).unwrap();
-    std::fs::write(real.join("a.txt"), "").unwrap();
-    let link = dir.join("link");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-
-    // 经过符号链接的已有文件、新文件，以及所在目录也还不存在的新文件，都保留链接；`.` 和
-    // `..` 按字面消去。
-    assert_eq!(absolute(&link.join("a.txt")), link.join("a.txt"));
-    assert_eq!(absolute(&link.join("new.txt")), link.join("new.txt"));
-    assert_eq!(
-        absolute(&link.join("sub/./deeper/../new.txt")),
-        link.join("sub/new.txt")
-    );
-
-    // 相对路径相对于 shell 记下的当前目录，它与进程的当前目录是同一个目录时才用。
-    assert_eq!(pick_cwd(Some(link.clone()), real.clone()), link);
-    assert_eq!(pick_cwd(Some(dir.clone()), real.clone()), real);
-    assert_eq!(pick_cwd(Some("relative".into()), real.clone()), real);
-    assert_eq!(pick_cwd(None, real.clone()), real);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[cfg(any(unix, windows))]
 #[test]
 fn only_one_winc_waits_for_launches_and_gets_them() {
     let lock = AppLock::acquire().expect("拿到整个应用的锁");
@@ -127,44 +80,7 @@ fn only_one_winc_waits_for_launches_and_gets_them() {
     assert!(again.is_some(), "放开以后别的 winc 能拿到");
 }
 
-#[cfg(unix)]
-#[test]
-fn oversized_messages_are_dropped() {
-    use std::io::{Read, Write};
-    let path = std::env::temp_dir().join(format!("winc-big-{}.sock", std::process::id()));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let listener = imp::Listener::bind_at(path.clone(), move |launch: Launch, answer| {
-        if answer.send(true).is_ok() {
-            let _ = tx.send(launch.targets);
-        }
-    })
-    .unwrap();
-
-    // 回归：消息不限长度时全部读进内存。超过上限的消息不交给界面线程，也不答复。
-    let mut stream = std::os::unix::net::UnixStream::connect(&path).unwrap();
-    // 前 `MESSAGE_LIMIT + 1` 字节和整条消息都是格式正确的消息，只能靠长度拒绝。
-    let mut message = HELLO.as_bytes().to_vec();
-    message.resize(imp::MESSAGE_LIMIT as usize + 1 - 3, b'a');
-    message.extend_from_slice(b"\0\0\0/b\0\0\0");
-    let _ = stream.write_all(&message);
-    let _ = stream.shutdown(std::net::Shutdown::Write);
-    let mut reply = Vec::new();
-    let _ = stream.read_to_end(&mut reply);
-    assert!(reply.is_empty());
-    // 超长消息之后的正常消息仍然收下，且是收到的第一条。
-    let targets = vec![target("/p/q", Some(1), None)];
-    let launch = Launch {
-        targets: targets.clone(),
-        ..Launch::default()
-    };
-    assert_eq!(imp::forward_to(&path, &launch), Handoff::Accepted);
-    let got = rx.recv_timeout(std::time::Duration::from_secs(2));
-    assert_eq!(got, Ok(targets));
-    drop(listener);
-}
-
 /// 回归：消息不限长度时会全部读进内存；管道上的长度前缀超过上限时不读消息，也不交给界面线程。
-#[cfg(windows)]
 #[test]
 fn oversized_pipe_messages_are_dropped() {
     let message = encode(&Launch {

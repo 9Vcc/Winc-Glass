@@ -789,7 +789,7 @@ fn search_project(
 /// 是否需要通过 `xcrun` 查找程序 `name`：macOS 上 `clang-format`、`swift-format` 只存在于
 /// 开发者工具链中，`PATH` 和 `/usr/bin` 里都没有。
 pub(super) fn needs_xcrun(name: &str) -> bool {
-    cfg!(target_os = "macos") && matches!(name, "clang-format" | "swift-format")
+    false && matches!(name, "clang-format" | "swift-format")
 }
 
 /// 通过 `xcrun` 查找工具链中的程序；不需要 `xcrun` 或未安装开发者工具时返回 `None`。

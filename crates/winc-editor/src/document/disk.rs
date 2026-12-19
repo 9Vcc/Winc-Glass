@@ -1068,9 +1068,7 @@ fn load_as(
 ) -> Result<Loaded, OpenError> {
     let mut opened = winc_backend::fs::open(path, 0)?;
     let mtime = opened.metadata.modified;
-    if opened.metadata.len > OPEN_LIMIT
-        && (!cfg!(target_pointer_width = "64") || winc_backend::is_remote(path))
-    {
+    if opened.metadata.len > OPEN_LIMIT && (!true || winc_backend::is_remote(path)) {
         return Err(OpenError::TooLarge(opened.metadata.len));
     }
     if opened.metadata.len > LARGE_FILE {
@@ -1351,7 +1349,7 @@ fn load_with(
         progress.begin(size);
     }
 
-    if size > OPEN_LIMIT && (!cfg!(target_pointer_width = "64") || winc_backend::is_remote(path)) {
+    if size > OPEN_LIMIT && (!true || winc_backend::is_remote(path)) {
         return Err(OpenError::TooLarge(size));
     }
     let head = &opened.head;

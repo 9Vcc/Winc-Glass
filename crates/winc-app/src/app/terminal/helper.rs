@@ -121,7 +121,6 @@ impl App {
         if self.terminal.client.is_some() {
             return;
         }
-        #[cfg(windows)]
         if !crate::windows::has_conpty() {
             self.terminal.error = Some(winc_i18n::t!("terminal-needs-conpty").into());
             return;
@@ -600,7 +599,7 @@ impl App {
                 };
                 // 设置中的默认 shell 是本机的命令：目录在远端主机上或 WSL 发行版中时不适用，
                 // 新终端进入那台主机或发行版。
-                let shell = match default_shell_applies(&dir, cfg!(windows)) {
+                let shell = match default_shell_applies(&dir, true) {
                     true => shell.clone(),
                     false => None,
                 };
@@ -624,7 +623,7 @@ impl App {
                     .copied()
                     .flatten()
                     .map_or(size, |(_, size)| size);
-                let launch = launch(shell, dir.clone(), cfg!(windows), integrated);
+                let launch = launch(shell, dir.clone(), true, integrated);
                 let output = outputs_dir.as_deref().map(|outputs_dir| {
                     let saved = outputs.get(i).filter(|name| !name.is_empty());
                     output::start_output(outputs_dir, saved.map(String::as_str))
@@ -1405,19 +1404,6 @@ pub(super) fn environment(
             env.push((b"WINC_PYTHON_ENV".to_vec(), os_bytes(root.as_os_str())));
         }
     }
-    // 从图形界面启动时没有区域设置：按系统的首选语言补上 `LANG`。系统没有对应的区域数据时
-    // 不补，由辅助进程只声明字符编码。
-    #[cfg(target_os = "macos")]
-    if !env
-        .iter()
-        .any(|(k, _)| matches!(&k[..], b"LANG" | b"LC_ALL" | b"LC_CTYPE"))
-        && let Some(name) = winc_i18n::Locale::system_posix()
-        && winc_backend::fs::is_dir(
-            std::path::Path::new("/usr/share/locale").join(format!("{name}.UTF-8")),
-        )
-    {
-        env.push((b"LANG".to_vec(), format!("{name}.UTF-8").into_bytes()));
-    }
     env
 }
 
@@ -1433,42 +1419,22 @@ fn apply_agent(env: &mut Vec<(Vec<u8>, Vec<u8>)>) {
 fn editor_command() -> Option<String> {
     let program = std::env::current_exe().ok()?;
     // `git` 经 shell 运行编辑器：Windows 上改用正斜杠，再按 shell 的写法引用。
-    let program = match cfg!(windows) {
+    let program = match true {
         true => PathBuf::from(program.to_str()?.replace('\\', "/")),
         false => program,
     };
     Some(format!("{} --wait", super::editor::shell_quote(&program)))
 }
 
-/// 路径、环境变量按原样的字节传给辅助进程（它们不一定是 UTF-8）。
-#[cfg(unix)]
-pub(super) fn os_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    s.as_bytes().to_vec()
-}
-
 /// 路径、环境变量按原样的字节传给辅助进程；非 Unix 平台只能先按 UTF-8 有损转换。
-#[cfg(not(unix))]
 pub(super) fn os_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
     s.to_string_lossy().into_owned().into_bytes()
 }
 
-/// [`os_bytes`] 反过来：辅助进程报的目录换成路径。
-#[cfg(unix)]
-pub(super) fn bytes_path(bytes: &[u8]) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt;
-    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
-}
-
 /// [`os_bytes`] 反过来：辅助进程报的目录换成路径；非 Unix 平台按 UTF-8 有损转换。
-#[cfg(not(unix))]
 pub(super) fn bytes_path(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
-
-// 测试用 sh 脚本冒充辅助进程。
-#[cfg(all(test, unix))]
-mod tests;
 
 /// 两个时刻中较早的；有一个为 `None` 时取另一个。
 fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {

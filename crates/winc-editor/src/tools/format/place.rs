@@ -53,7 +53,7 @@ impl ToolPlace {
 
     /// 项目中的程序名和目录是否使用 Windows 规则。
     pub(super) fn windows_programs(&self) -> bool {
-        self.windows() || matches!(self, Self::Local) && cfg!(windows)
+        self.windows() || matches!(self, Self::Local) && true
     }
 
     /// 把命令中写成路径的程序 `name` 解释为要运行的程序：该位置上的绝对路径原样使用，相对路径

@@ -80,7 +80,7 @@ impl WindowProxy {
     }
 
     /// 同一个事件循环、交给当前窗口的代理：菜单栏、⌘Q、程序坞的回调用它。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     pub fn active(&self) -> WindowProxy {
         WindowProxy {
             to: Recipient::Active,
@@ -203,13 +203,10 @@ pub enum UpdateState {
     Failed(Option<crate::web::Failure>),
     /// 正在下载找到的新版本（版本号，已下载的百分比 0 到 100）；macOS 上这一段交给 Sparkle，由它
     /// 显示进度。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Downloading(String, u8),
     /// 新版本（版本号）已经装好（Windows 上为已下载，退出时安装），重新启动后生效。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Ready(String),
     /// 下载或安装失败（原因）；状态栏上仍提示有新版本，点击后重新下载。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     InstallFailed(String),
 }
 
@@ -377,12 +374,7 @@ impl Shared {
         if let Some(key) = self.cursor_window.get() {
             return (Some(key) != except).then_some(key);
         }
-        #[cfg(target_os = "macos")]
-        let topmost = crate::macos::topmost_at_cursor;
-        #[cfg(windows)]
         let topmost = crate::windows::topmost_at_cursor;
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let topmost = |_: &Window| false;
         let windows = self.windows.borrow();
         let found = windows.iter().find(|(key, window)| {
             Some(*key) != except && window.upgrade().is_some_and(|window| topmost(&window))
@@ -672,16 +664,6 @@ impl Winc {
         }
         let exit = self.advance_quit();
         self.refresh_shared();
-        // 菜单栏的命令菜单随当前窗口的键位、语言和模块开关变化，菜单项的快捷键让出当前窗口
-        // 中组合键即将按下的按键。
-        #[cfg(target_os = "macos")]
-        match self.active_key().and_then(|key| self.by_key(key)) {
-            Some(app) => {
-                app.sync_command_menus();
-                app.sync_chord_menu_keys();
-            }
-            None => App::clear_chord_menu_keys(),
-        }
         let mut requests = std::mem::take(&mut *self.shared.requests.borrow_mut());
         // 移动、拖动不用事件循环，在这里就告诉各窗口；发起移动的窗口已经更新过，再做一次没有
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
@@ -988,9 +970,9 @@ impl Winc {
             self.add_folders(event_loop, &launch.folders, launch.token);
             return;
         }
-        // 不带目标再次启动：macOS 上切到当前窗口，与点击程序坞图标相同；其他系统上新建窗口。
+        // 不带目标再次启动：新建窗口。
         let empty = launch.targets.is_empty() && launch.diffs.is_empty();
-        if empty && !cfg!(target_os = "macos") {
+        if empty {
             self.new_window(event_loop, None, launch.token, true);
             if let Some(app) = self.active_key().and_then(|key| self.by_key(key)) {
                 app.raise();
@@ -1381,15 +1363,10 @@ impl ApplicationHandler<Envelope> for Winc {
                     slot.app.request_redraw();
                 }
             }
-            // Windows 的每个窗口都会收到系统广播，门户则只发一次。
-            UserEvent::SystemThemeChanged(theme) if cfg!(windows) => {
+            // Windows 的每个窗口都会收到系统广播，只通知收到广播的窗口。
+            UserEvent::SystemThemeChanged(theme) => {
                 if let Some(app) = self.recipient(envelope.to) {
                     app.system_theme_changed(theme);
-                }
-            }
-            UserEvent::SystemThemeChanged(theme) => {
-                for slot in &mut self.windows {
-                    slot.app.system_theme_changed(theme);
                 }
             }
             UserEvent::WindowControlsChanged(controls) => {
@@ -1421,11 +1398,6 @@ impl ApplicationHandler<Envelope> for Winc {
                     .windows
                     .first()
                     .is_some_and(|slot| slot.app.config.update_auto_check != Some(false));
-                #[cfg(target_os = "macos")]
-                if on {
-                    crate::macos::check_for_updates(false);
-                }
-                #[cfg(not(target_os = "macos"))]
                 if on {
                     crate::updates::check();
                 }

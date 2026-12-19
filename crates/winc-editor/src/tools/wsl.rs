@@ -136,7 +136,7 @@ pub fn locate(path: &Path) -> Option<Location> {
 /// 同 [`locate`]，但仅在 Windows 上生效：其他平台上这种写法不表示发行版中的路径。
 #[must_use]
 pub fn locate_here(path: &Path) -> Option<Location> {
-    if cfg!(windows) { locate(path) } else { None }
+    locate(path)
 }
 
 /// `a` 与 `b` 是否位于同一系统中：同一个发行版，或者都不在发行版中。
@@ -158,8 +158,7 @@ pub fn same_system(a: &Path, b: &Path) -> bool {
 #[must_use]
 pub fn home_dir(root: &Path) -> Option<PathBuf> {
     let Some(place) = locate_here(root) else {
-        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        return std::env::var_os(name).map(PathBuf::from);
+        return std::env::var_os("USERPROFILE").map(PathBuf::from);
     };
     let home = remembered(&HOMES, &place.distro, || {
         let mut command = Command::new("wsl.exe");
@@ -485,9 +484,8 @@ pub(crate) fn copy_entries(
 /// 本机是否已安装 WSL。只检查 `wsl.exe` 是否存在，不启动它。
 #[must_use]
 pub fn available() -> bool {
-    cfg!(windows)
-        && std::env::var_os("SystemRoot")
-            .is_some_and(|root| Path::new(&root).join(r"System32\wsl.exe").is_file())
+    std::env::var_os("SystemRoot")
+        .is_some_and(|root| Path::new(&root).join(r"System32\wsl.exe").is_file())
 }
 
 impl Location {

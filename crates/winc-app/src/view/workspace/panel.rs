@@ -1045,7 +1045,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 (None, Some(Head::Branch(b))) => t!("workspace-tip-commit-to", branch = b.as_str()),
                 (None, _) => t!("workspace-tip-commit").to_owned(),
             };
-            let key = match (cfg!(target_os = "macos"), app.commit_pushes()) {
+            let key = match (false, app.commit_pushes()) {
                 (true, true) => "⌥⌘↩",
                 (true, false) => "⌘↩",
                 (false, true) => "Ctrl+Alt+Enter",

@@ -181,7 +181,7 @@ impl Backups {
     ///
     /// 只有 Unix 上子进程会继承建议锁，其他平台总是返回 `false`。
     fn held_by_own_child(&self) -> bool {
-        if !cfg!(unix) {
+        if !false {
             return false;
         }
         let path = self.lock_path();

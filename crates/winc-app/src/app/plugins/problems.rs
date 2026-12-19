@@ -327,10 +327,10 @@ pub(in crate::app) fn resolve_path(
         }
         return winc_backend::resolve(cwd, file);
     }
-    if cfg!(windows) && winc_backend::names_host(file) {
+    if winc_backend::names_host(file) {
         return None;
     }
-    let native = (cfg!(windows) && platform == Some(Platform::Windows))
+    let native = (platform == Some(Platform::Windows))
         .then(|| msys_drive(file))
         .flatten();
     let path = native.as_deref().map_or(path, Path::new);

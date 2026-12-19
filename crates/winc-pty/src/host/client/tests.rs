@@ -10,11 +10,8 @@ fn a_helper_that_goes_away_reads_as_closed() {
     let woke = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&woke);
     // 一启动就退出的程序。
-    #[cfg(windows)]
     let program = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
         .join(r"System32\hostname.exe");
-    #[cfg(not(windows))]
-    let program = std::path::PathBuf::from("/usr/bin/true");
     let client = Client::start(&program, move || {
         flag.store(true, Ordering::Release);
     })

@@ -5,8 +5,6 @@ use super::*;
 
 mod chosen;
 pub(super) mod folders;
-#[cfg(unix)]
-mod links;
 pub(super) mod loading;
 mod new_files;
 mod panes;

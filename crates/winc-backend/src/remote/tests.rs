@@ -64,24 +64,6 @@ fn the_ssh_command_passes_the_program_as_one_quoted_word() {
     );
 }
 
-/// 读取配置的命令有时限：没有结束的进程被结束，按读不到处理。
-#[cfg(unix)]
-#[test]
-fn a_command_that_outlives_its_limit_is_stopped() {
-    let sh = |script: &str| {
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", script]).stdin(Stdio::null());
-        command
-    };
-    let limit = Duration::from_secs(5);
-    assert_eq!(output_within(&mut sh("echo hi"), limit).unwrap(), b"hi\n");
-    assert_eq!(output_within(&mut sh("echo hi; exit 3"), limit), None);
-    let started = Instant::now();
-    let brief = Duration::from_millis(100);
-    assert_eq!(output_within(&mut sh("exec sleep 30"), brief), None);
-    assert!(started.elapsed() < limit);
-}
-
 /// `ssh` 使用登录 shell 环境中与本进程不同的 `SSH_AUTH_SOCK`，相同或没有时沿用本进程的。
 #[test]
 fn ssh_uses_the_agent_socket_of_the_login_shell() {

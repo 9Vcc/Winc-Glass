@@ -279,12 +279,7 @@ impl App {
     /// 把 `paths` 交给系统的拖放，返回系统是否开始拖放。
     #[cfg(not(test))]
     fn start_drag_out(&mut self, paths: &[PathBuf]) -> bool {
-        #[cfg(target_os = "macos")]
-        let start = crate::macos::drag_files;
-        #[cfg(windows)]
         let start = crate::windows::drag_files;
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let start = |_: &winit::window::Window, _: &[PathBuf]| false;
         self.window.handle.as_ref().is_some_and(|w| start(w, paths))
     }
 

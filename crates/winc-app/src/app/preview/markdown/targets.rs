@@ -205,7 +205,7 @@ pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
         return winc_backend::resolve(doc.parent()?, &path);
     }
     let path = match path.strip_prefix('/') {
-        Some(drive) if cfg!(windows) && drive_path(&path) => Path::new(drive),
+        Some(drive) if drive_path(&path) => Path::new(drive),
         _ => Path::new(&path),
     };
     Some(if path.is_absolute() {

@@ -245,60 +245,6 @@ impl Client {
         });
     }
 
-    /// 像主程序那样启动一个交互式 shell：给定环境，带 shell 集成的目录。
-    #[cfg(unix)]
-    pub fn spawn_shell(
-        &mut self,
-        tab: u16,
-        program: &str,
-        login: bool,
-        env: Vec<(Vec<u8>, Vec<u8>)>,
-        integration: &std::path::Path,
-    ) {
-        self.spawn_shell_in(
-            tab,
-            program,
-            login,
-            env,
-            integration,
-            std::path::Path::new("/"),
-        );
-    }
-
-    /// 在指定目录启动带集成的交互式 shell。
-    #[cfg(unix)]
-    pub fn spawn_shell_in(
-        &mut self,
-        tab: u16,
-        program: &str,
-        login: bool,
-        env: Vec<(Vec<u8>, Vec<u8>)>,
-        integration: &std::path::Path,
-        cwd: &std::path::Path,
-    ) {
-        use std::os::unix::ffi::OsStrExt;
-        self.send(ToHelper::Spawn {
-            tab,
-            program: Some(program.into()),
-            args: vec![],
-            login,
-            cwd: cwd.as_os_str().as_bytes().to_vec(),
-            env,
-            scrollback: 1000,
-            // 高到测试里的命令都不会滚出屏幕：屏幕上的行号就是绝对行号。
-            size: Size {
-                cols: 80,
-                rows: 100,
-                width: 640,
-                height: 1600,
-            },
-            integration: Some(integration.as_os_str().as_bytes().to_vec()),
-            banner: Vec::new(),
-            replay: Vec::new(),
-            record: None,
-        });
-    }
-
     /// 把帧应用到还原的屏幕上，每收到一帧就再给额度。
     pub fn apply(&mut self, tab: u16, frame: &Frame) {
         let rows = usize::from(frame.rows);

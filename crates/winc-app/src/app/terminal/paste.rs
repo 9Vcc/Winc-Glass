@@ -33,7 +33,7 @@ impl Destination {
         if let Some(at) = winc_backend::locate(&path) {
             return Destination::Remote(at.target);
         }
-        let nested = cfg!(windows) && cwd.starts_with(b"/");
+        let nested = cwd.starts_with(b"/");
         if nested || winc_editor::wsl::locate(&path).is_some() {
             return Destination::Unreachable;
         }

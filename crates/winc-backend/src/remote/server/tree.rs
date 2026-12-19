@@ -7,11 +7,7 @@ use std::process::{Child, Command};
 
 /// 命令连同它启动的进程。
 pub(super) struct Tree {
-    /// 进程组（组长即命令的进程号）。
-    #[cfg(unix)]
-    group: i32,
     /// 命令所在的作业对象。
-    #[cfg(windows)]
     job: crate::local::ProcessJob,
 }
 
@@ -20,9 +16,6 @@ impl Tree {
     ///
     /// Windows 上同时不为命令新建控制台窗口：服务进程在后台运行，没有用户看得到的窗口。
     pub(super) fn prepare(command: &mut Command) {
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(command, 0);
-        #[cfg(windows)]
         {
             /// `CREATE_NEW_PROCESS_GROUP`：命令不接收发给服务进程的 Ctrl+C。
             const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -40,10 +33,7 @@ impl Tree {
     /// Windows 上命令启动后才放进作业对象：在此之前启动的子进程不在其中。命令通常要先完成
     /// 初始化才会启动别的进程，这段时间极短。
     pub(super) fn of(child: &Child) -> Option<Self> {
-        #[cfg(unix)]
-        return i32::try_from(child.id()).ok().map(|group| Self { group });
-        #[cfg(windows)]
-        return crate::local::ProcessJob::for_server(child).map(|job| Self { job });
+        crate::local::ProcessJob::for_server(child).map(|job| Self { job })
     }
 
     /// 强制结束这一组进程；`reaped` 是命令本身是否已被回收。组内已没有进程时没有效果。
@@ -53,16 +43,6 @@ impl Tree {
     // Unix 上只有对 `libc` 的两次调用需要 `unsafe`。
     #[allow(unsafe_code)]
     pub(super) fn kill(&self, reaped: bool) {
-        #[cfg(unix)]
-        {
-            // SAFETY: `getsid` 只查询，没有这个进程时返回 -1。
-            if reaped && unsafe { libc::getsid(self.group) } > 0 {
-                return;
-            }
-            // SAFETY: 负的进程号表示进程组。`kill` 只发送信号，不访问内存，失败时返回 -1。
-            unsafe { libc::kill(-self.group, libc::SIGKILL) };
-        }
-        #[cfg(windows)]
         {
             let _ = reaped;
             self.job.terminate();
@@ -71,7 +51,6 @@ impl Tree {
 }
 
 /// 返回 Windows 主机上现有的各个盘符（大写字母），按字母顺序。
-#[cfg(windows)]
 #[allow(unsafe_code)]
 pub(super) fn drive_letters() -> impl Iterator<Item = char> {
     // SAFETY: 只查询，返回各盘是否存在的位图。

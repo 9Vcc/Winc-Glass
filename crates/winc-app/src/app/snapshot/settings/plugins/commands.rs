@@ -195,27 +195,6 @@ fn a_saving_command_in_run_on_save_runs_once() {
     delete_for_test(&dir).unwrap();
 }
 
-#[cfg(unix)]
-#[test]
-fn background_commands_use_posix_quoting_whatever_the_terminal_shell() {
-    let dir = search_folder("plugin-background-shell");
-    let path = dir.join("it's.txt");
-    winc_backend::fs::write(&path, "x").unwrap();
-    let mut app = app_with(&path, false);
-    app.config.terminal_shell = Some("/usr/local/bin/fish".into());
-    enable(
-        &mut app,
-        &dir,
-        r#"[{"id":"show","title":"Show","command":"tool ${file:name}","in":"background"}]"#,
-    );
-    assert!(app.run_plugin_command(0));
-    assert_eq!(
-        app.plugin_command_runs.background[0].entry.config.command,
-        r"tool 'it'\''s.txt'"
-    );
-    delete_for_test(&dir).unwrap();
-}
-
 #[test]
 fn nearest_markers_are_looked_up_above_the_file_before_the_command_runs() {
     let dir = search_folder("plugin-nearest-marker");
@@ -300,8 +279,6 @@ fn a_printed_folder_opens_here_or_in_a_new_window_and_only_inside_the_working_di
     let parent = dir.join("clones");
     winc_backend::fs::create_dir_all(parent.join("repo")).unwrap();
     winc_backend::fs::write(parent.join("notes.txt"), "").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&dir, parent.join("up")).unwrap();
     let mut winc = Winc::new(None, None);
     let key = winc.add_detached(blank_app(false));
     enable_with(
@@ -347,16 +324,13 @@ fn a_printed_folder_opens_here_or_in_a_new_window_and_only_inside_the_working_di
     let outside = |path: &str| t!("settings-plugin-command-output-folder-outside", path = path);
     let missing = |path: &str| t!("settings-plugin-command-output-folder-missing", path = path);
     let empty = t!("settings-plugin-command-output-folder-empty").to_owned();
-    let mut refused = vec![
+    let refused = vec![
         ("..", outside("..")),
         (dir.to_str().unwrap(), outside(dir.to_str().unwrap())),
         ("notes.txt", missing("notes.txt")),
         ("missing", missing("missing")),
         (" \n", empty),
     ];
-    if cfg!(unix) {
-        refused.push(("up", outside("up")));
-    }
     for (printed, message) in refused {
         assert_eq!(
             run(&mut winc, printed),

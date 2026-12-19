@@ -173,18 +173,6 @@ impl Metadata {
 impl From<&std::fs::Metadata> for Metadata {
     fn from(metadata: &std::fs::Metadata) -> Self {
         let kind = Kind::from(metadata.file_type());
-        #[cfg(unix)]
-        let unix = {
-            use std::os::unix::fs::MetadataExt;
-            Some(Unix {
-                mode: metadata.mode(),
-                uid: metadata.uid(),
-                nlink: metadata.nlink(),
-                dev: metadata.dev(),
-                ino: metadata.ino(),
-            })
-        };
-        #[cfg(not(unix))]
         let unix = None;
         Self {
             kind,
@@ -371,10 +359,7 @@ pub fn read_link(path: impl AsRef<Path>) -> io::Result<PathBuf> {
         None => std::fs::read_link(path),
         Some(at) => {
             let target = remote::connection(&at.target)?.read_link(&at.path)?;
-            #[cfg(unix)]
-            let target: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(target);
             // Windows 的字符串无法表示不是有效 UTF-8 的目标，换成替换字符。
-            #[cfg(not(unix))]
             let target = String::from_utf8_lossy(&target).into_owned();
             Ok(PathBuf::from(target))
         }

@@ -13,11 +13,6 @@ fn config_name(c: char) -> String {
     format!("ctrl+{c}")
 }
 
-/// 是否在 macOS 上：那里的快捷键用 `⌘`，`Ctrl` 键默认全部归 Vim 层。
-fn mac() -> bool {
-    cfg!(target_os = "macos")
-}
-
 /// Vim 层是否有以 `Ctrl` 与字符 `c` 开头的命令（任一模式）。
 fn vim_defines(c: char) -> bool {
     let notation = winc_vim::notation::write(&[winc_vim::Key::ctrl(c)]);
@@ -34,7 +29,7 @@ fn editor_binding(c: char) -> Option<Binding> {
 
 /// 没有改写时 `Ctrl` 与字符 `c` 是否归 Vim 层。
 fn vim_by_default(c: char) -> bool {
-    super::claims(winc_vim::Key::ctrl(c), mac(), &[])
+    super::claims(winc_vim::Key::ctrl(c), &[])
 }
 
 impl App {
@@ -56,7 +51,7 @@ impl App {
 
     /// `Ctrl` 与字符 `c` 当前是否归 Vim 层：先看 `vim.handleKeys`，其次按默认规则。
     pub(crate) fn vim_owns_key(&self, c: char) -> bool {
-        super::claims(winc_vim::Key::ctrl(c), mac(), &self.config.vim_handle_keys)
+        super::claims(winc_vim::Key::ctrl(c), &self.config.vim_handle_keys)
     }
 
     /// `Ctrl` 与字符 `c` 的归属是否改过：`vim.handleKeys` 中有它，并且与默认不同。

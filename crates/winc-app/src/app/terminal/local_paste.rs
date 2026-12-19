@@ -94,9 +94,6 @@ pub(super) fn save(dir: &Path, image: ClipImage) -> io::Result<PathBuf> {
         .into_png()
         .ok_or_else(|| io::Error::other(t!("terminal-upload-no-image")))?;
     fs::create_dir_all(dir)?;
-    // 截图里可能有不想给同一台机器上其他用户看的内容，目录只给本人。
-    #[cfg(unix)]
-    fs::set_mode(dir, 0o700)?;
     let now = SystemTime::now();
     remove_old(dir, now.checked_sub(KEEP).unwrap_or(UNIX_EPOCH));
     let stamp = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());

@@ -25,30 +25,6 @@ fn only_plain_entry_into_the_default_shell_is_injected() {
     assert!(!opens_default_wsl_shell(b"cmd.exe", &[]));
 }
 
-#[cfg(unix)]
-mod boot {
-    use super::*;
-
-    #[test]
-    fn environment_for_wsl_keeps_what_the_user_forwards() {
-        let mut env = vec![(b"WSLENV".to_vec(), b"GOPATH/l".to_vec())];
-        forward_to_wsl(&mut env);
-        let mut forwarded = b"GOPATH/l:".to_vec();
-        forwarded.extend_from_slice(WSL_ENV);
-        assert_eq!(env[0].1, forwarded);
-        assert!(WSL_ENV.starts_with(b"WINC_NONCE:WINC_PROMPT:WINC_PYTHON:"));
-        assert!(
-            !forwarded
-                .windows(b"WINC_REMOTE_OPEN".len())
-                .any(|v| v == b"WINC_REMOTE_OPEN")
-        );
-
-        let mut env = Vec::new();
-        forward_to_wsl(&mut env);
-        assert_eq!(env[0].1, WSL_ENV);
-    }
-}
-
 #[test]
 fn a_remote_shell_gets_a_fresh_nonce_in_its_command() {
     let command = |text: &str| vec![b"-t".to_vec(), b"host".to_vec(), text.as_bytes().to_vec()];

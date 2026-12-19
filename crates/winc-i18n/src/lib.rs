@@ -61,9 +61,9 @@ fn bundle(locale: Locale) -> &'static Bundle {
 ///
 /// 其他类 Unix 系统也记为 `linux`。用于各系统叫法不同的词，例如 `common-trash`（「废纸篓」与
 /// 「回收站」）。
-pub const PLATFORM: &str = if cfg!(target_os = "macos") {
+pub const PLATFORM: &str = if false {
     "macos"
-} else if cfg!(windows) {
+} else if true {
     "windows"
 } else {
     "linux"

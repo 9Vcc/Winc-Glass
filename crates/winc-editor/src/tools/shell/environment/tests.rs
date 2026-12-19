@@ -2,10 +2,6 @@
 //! 缺少标记时的失败。
 
 use super::*;
-#[cfg(unix)]
-use crate::test_util::scratch;
-#[cfg(unix)]
-use crate::tools::format::tests::{TOOL_TIMEOUT, fake_tool};
 
 #[test]
 fn only_what_is_between_the_markers_counts() {
@@ -31,32 +27,4 @@ fn only_what_is_between_the_markers_counts() {
         parse(format!("{MARKER}A=1\0{MARKER}").as_bytes()).is_none(),
         "没有 PATH 不算数"
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_fake_login_shell_is_asked_and_waited_for() {
-    // 假的 shell：像 `.zshrc` 那样先打印几行，再用 `sh` 执行传入的脚本，避免运行用户
-    // 真正的 shell。
-    let dir = scratch("environment");
-    let shell = fake_tool(
-        &dir,
-        "shell",
-        "echo 'Last login: today'\nexec /bin/sh -c \"$4\"",
-    );
-    // 这里不测超时（下面的 `stuck` 测），按模拟工具给足时间。
-    let vars = login_shell(shell.as_os_str(), TOOL_TIMEOUT).unwrap();
-    let get = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-    assert_eq!(get("PATH"), std::env::var_os("PATH"));
-    assert_eq!(get("WINC_RESOLVING_ENVIRONMENT"), None);
-
-    // 一直不退出的 shell（例如 `.zshrc` 在等待输入，或用 `exec` 启动了交互式程序）：
-    // 到时间即放弃。
-    let stuck = fake_tool(&dir, "stuck", "sleep 30");
-    let started = std::time::Instant::now();
-    assert!(login_shell(stuck.as_os_str(), Duration::from_millis(300)).is_err());
-    assert!(started.elapsed() < Duration::from_secs(3));
-    // 只打印了其他内容，没有打印环境：应返回错误。
-    let odd = fake_tool(&dir, "odd", "echo hello");
-    assert!(login_shell(odd.as_os_str(), SHELL_TIMEOUT).is_err());
 }

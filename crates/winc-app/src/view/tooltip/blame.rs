@@ -39,7 +39,7 @@ impl Section {
             }
             (title, code)
         });
-        let modifier = match cfg!(target_os = "macos") {
+        let modifier = match false {
             true => "⌘",
             false => "Ctrl",
         };

@@ -15,10 +15,7 @@ import { version as currentVersion } from "./config.mjs";
 import { requireFile } from "./collect-assets.mjs";
 
 // Must match the programs `cargo xtask server` builds (xtask/src/server.rs).
-export const serverSystems = [
-  "Linux-x86_64", "Linux-aarch64", "Darwin-arm64", "Darwin-x86_64",
-  "Windows-x86_64", "Windows-aarch64",
-];
+export const serverSystems = ["Windows-x86_64", "Windows-aarch64"];
 
 export const serverAsset = (version, system) => `winc-server-${version}-${system}`;
 

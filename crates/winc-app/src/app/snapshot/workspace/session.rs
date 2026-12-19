@@ -250,67 +250,11 @@ fn closing_the_window_closes_the_folder_but_keeps_its_tabs_and_changes() {
     app.backup.root = Some(root.clone());
     app.run(Command::Insert("// 还没存\n".into()));
     app.open_path(&dir.join("Cargo.toml"));
-    let folder = app.editor.root().unwrap().to_path_buf();
 
     // 关闭窗口：与退出一样不询问，未保存的内容备份。
     app.request_close_window();
     assert!(app.closing.prompt.is_none());
-    if !cfg!(target_os = "macos") {
-        // 其他平台上关闭窗口就是退出。
-        assert!(app.closing.quit_requested);
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&root);
-        return;
-    }
-
-    // macOS：不退出应用。窗口隐藏，目录和标签关闭，回到开始页；目录的现场和备份都留着，
-    // 之后退出时没有打开的目录，下次启动是开始页。
-    assert!(!app.closing.quit_requested && app.window.hidden);
-    assert!(app.editor.workspace.is_none() && app.editor.documents.is_empty());
-    assert!(app.state.last.is_none());
-    let session = app
-        .state
-        .session_for(&folder)
-        .cloned()
-        .expect("目录的现场记下");
-    assert_eq!(session.tabs.len(), 2);
-    let backups = winc_editor::backup::Backups::new(&root, Some(&folder));
-    assert_eq!(backups.read_all().len(), 1, "未保存的内容留在磁盘上");
-    // 标签已经关闭，但后续的备份不会删除该备份文件。
-    back_up_now(&mut app);
-    assert_eq!(backups.read_all().len(), 1);
-
-    // 在同一个进程里从最近列表重新打开该目录：标签和未保存的内容都回来。
-    app.open_folder_now(&folder);
-    let names: Vec<_> = app
-        .editor
-        .documents
-        .iter()
-        .map(|d| d.name().into_owned())
-        .collect();
-    assert_eq!(names, ["main.rs", "Cargo.toml"]);
-    let main = &app.editor.documents[0];
-    assert!(main.is_dirty());
-    assert!(
-        main.text()
-            .rope()
-            .unwrap()
-            .to_string()
-            .starts_with("// 还没存\n")
-    );
-
-    // 这时用 ⌘Q 退出：下次启动打开该目录。
-    app.request_quit();
     assert!(app.closing.quit_requested);
-    app.save_session();
-    assert_eq!(app.state.last.as_deref(), Some(folder.as_path()));
-
-    // 设置中关掉「启动时打开上次的目录」：⌘Q 退出后也是开始页，现场仍然记下。
-    app.config.restore_folder = Some(false);
-    app.save_session();
-    assert!(app.state.last.is_none());
-    assert!(app.state.session_for(&folder).is_some());
-
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&root);
 }

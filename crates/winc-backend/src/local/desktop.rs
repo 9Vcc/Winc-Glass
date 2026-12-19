@@ -9,7 +9,6 @@ use std::path::Path;
 ///
 /// 每次调用时向系统查询目录的位置，桌面被移动或重定向后无需重启；查询不检查目录是否存在。
 pub(crate) fn is_desktop(dir: &Path) -> bool {
-    #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_PublicDesktop};
         [FOLDERID_Desktop, FOLDERID_PublicDesktop]
@@ -17,15 +16,9 @@ pub(crate) fn is_desktop(dir: &Path) -> bool {
             .filter_map(known_folder)
             .any(|desktop| same_dir(&desktop, dir))
     }
-    #[cfg(not(windows))]
-    {
-        let _ = dir;
-        false
-    }
 }
 
 /// 返回系统已知目录 `id` 的路径；查询失败时返回 `None`。
-#[cfg(windows)]
 // 本函数调用 `SHGetKnownFolderPath` 并读取、释放其返回的字符串，因此只在此处放开 `unsafe_code`。
 #[allow(unsafe_code)]
 fn known_folder(id: &windows_sys::core::GUID) -> Option<std::path::PathBuf> {
@@ -53,7 +46,6 @@ fn known_folder(id: &windows_sys::core::GUID) -> Option<std::path::PathBuf> {
 /// 两个目录路径是否相同：逐段比较，不区分大小写，忽略末尾的分隔符和 `.`。
 ///
 /// 只比较字面、不访问磁盘：经链接或短文件名指向桌面的路径不视为相同。
-#[cfg(windows)]
 fn same_dir(a: &Path, b: &Path) -> bool {
     use std::path::Component;
     let parts = |path: &Path| {

@@ -45,28 +45,6 @@ fn a_paste_is_kept_or_dropped_whole() {
     assert_eq!(pasting, None);
 }
 
-/// 回归测试：不带 close-on-exec 的描述符由 `close_inherited_on_exec` 补上标志。
-///
-/// 触发条件：主程序把不带该标志的描述符（例如系统库打开的）原样传给辅助进程，这些描述符会
-/// 一路传进每个终端里的 shell。
-#[cfg(unix)]
-#[test]
-#[allow(unsafe_code)] // 测试要自己 `dup` 一个不带 close-on-exec 的描述符
-fn inherited_descriptors_are_closed_on_exec() {
-    use std::os::fd::AsRawFd;
-    let file = std::fs::File::open("/dev/null").unwrap();
-    // SAFETY: `dup` 复制一个有效的描述符，新描述符不带 close-on-exec；用完下面关掉。
-    let fd = unsafe { libc::dup(file.as_raw_fd()) };
-    assert!(fd > 2);
-    // SAFETY: 只读描述符的标志位。
-    let flags = |fd| unsafe { libc::fcntl(fd, libc::F_GETFD) };
-    assert_eq!(flags(fd) & libc::FD_CLOEXEC, 0);
-    assert!(pty::close_inherited_on_exec() > 0);
-    assert_ne!(flags(fd) & libc::FD_CLOEXEC, 0);
-    // SAFETY: `fd` 是上面 `dup` 出来的，只关这一次。
-    unsafe { libc::close(fd) };
-}
-
 #[test]
 fn pending_input_keeps_the_unwritten_bytes_in_order() {
     let mut input = PendingInput::default();
@@ -118,33 +96,12 @@ fn the_shell_environment_drops_the_outer_session_and_declares_utf8() {
     assert_eq!(get("WINC_TERMINAL"), Some(&b"/tmp/winc-app.sock"[..]));
     assert_eq!(get("TERM"), Some(&b"xterm-256color"[..]));
     // Windows 上也补。
-    let utf8: &[u8] = if cfg!(target_os = "macos") {
-        b"UTF-8"
-    } else {
-        b"C.UTF-8"
-    };
+    let utf8: &[u8] = if false { b"UTF-8" } else { b"C.UTF-8" };
     assert_eq!(get("LC_CTYPE"), Some(utf8));
 
     // 已有区域设置时不改。
     let env = environment(vec![pair("LANG", "zh_CN.UTF-8")]);
     assert_eq!(lookup(&env, b"LC_CTYPE"), None);
-}
-
-#[cfg(unix)]
-#[test]
-fn background_budget_caps_feed_work_per_turn() {
-    let payload = vec![b'x'; BACKGROUND_BUDGET * 3];
-
-    let mut bg = Terminal::new(80, 24, 100);
-    let mut total = 0;
-    let fed_bg = feed(&mut bg, &payload, &mut total, BACKGROUND_BUDGET);
-    assert_eq!(fed_bg, BACKGROUND_BUDGET);
-    assert_eq!(total, BACKGROUND_BUDGET);
-
-    let mut fg = Terminal::new(80, 24, 100);
-    let mut total = 0;
-    let fed_fg = feed(&mut fg, &payload, &mut total, READ_BUDGET);
-    assert_eq!(fed_fg, payload.len());
 }
 
 /// 恢复上次输出后：非重画伪终端保留光标位置并能以该位置应答 `ESC[6n]`（供发布版 ConPTY 继承）；

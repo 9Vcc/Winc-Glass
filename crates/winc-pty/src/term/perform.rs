@@ -346,7 +346,7 @@ impl Perform for Emulator {
         };
         // 回答的结束符通常和查询相同。Windows 上回答经 ConPTY 到达程序时可能被分块；程序把分块后的
         // 尾部当作键盘输入时，BEL 等于按下 Ctrl+G，因此一律用 ST。
-        let end = if bell_terminated && !cfg!(windows) {
+        let end = if bell_terminated && !true {
             "\x07"
         } else {
             "\x1b\\"

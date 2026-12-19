@@ -21,7 +21,7 @@ const WINDOW_RADIUS: f32 = 8.0;
 type IsWindowArranged = unsafe extern "system" fn(HWND) -> BOOL;
 
 /// 返回窗口 `window` 的句柄。
-fn hwnd(window: &Window) -> Option<HWND> {
+pub(super) fn hwnd(window: &Window) -> Option<HWND> {
     let handle = window.window_handle().ok()?;
     match handle.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),

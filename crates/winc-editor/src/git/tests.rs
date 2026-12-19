@@ -10,8 +10,6 @@ mod commit;
 mod discover;
 pub(super) mod fixtures;
 mod history;
-#[cfg(unix)]
-mod identity;
 mod locate;
 mod pathspec;
 
@@ -164,33 +162,6 @@ local\0filter.a.b.smudge\ncat\0worktree\0core.hookspath\n.husky\0local\0diff.x.t
     );
 }
 
-/// 包装程序可能不向发行版传递环境变量。后台查询仍应读到暂存状态，并保持索引不变。
-#[cfg(unix)]
-#[test]
-fn status_through_a_wrapper_leaves_the_index_untouched() {
-    let Some(mut git) = real_git() else { return };
-    let root = crate::test_util::scratch("status-index");
-    init_repo(&root);
-    let file = root.join("added");
-    std::fs::write(&file, "contents").unwrap();
-    git.stage(&root, std::slice::from_ref(&file)).unwrap();
-    let index = root.join(".git/index");
-    let before = std::fs::read(&index).unwrap();
-    std::fs::File::open(&file)
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH)
-        .unwrap();
-    git.program = root.join(".git/wrapper");
-    winc_backend::testing::write_script(
-        &git.program,
-        "#!/bin/sh\nunset GIT_OPTIONAL_LOCKS\nexec git \"$@\"\n",
-    );
-    let status = git.status(&root, &Cancel::default()).unwrap();
-    assert_eq!(status.entries[0].staged, Some(Change::Added));
-    assert_eq!(std::fs::read(index).unwrap(), before);
-    let _ = remove_repo(&root);
-}
-
 /// 回归：2.26 以前的 `git` 没有 `--show-scope`，读不出仓库的配置，每个仓库都要求信任。改为
 /// 按范围分别读取，结果（含 `include` 进来的配置）和指纹与 `--show-scope` 相同。
 ///
@@ -234,76 +205,7 @@ fn reading_scopes_one_by_one_finds_the_same_risks() {
     );
     assert_eq!(found, expected);
 
-    // 不认识 `--show-scope` 的 `git`（按 2.25 的样子以 129 退出）：检查仍然得出同样的结果。
-    #[cfg(unix)]
-    {
-        let fake = dir.join("old-git");
-        let body = "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = --show-scope ]; then\n    \
-                    echo \"error: unknown option \\`show-scope'\" >&2; exit 129\n  fi\ndone\n\
-                    exec git \"$@\"\n";
-        winc_backend::testing::write_script(&fake, body);
-        let old = Git::find_with(&git.shell, Some(&fake.to_string_lossy())).unwrap();
-        let inspected = old.inspect(&root).unwrap();
-        assert_eq!(inspected.items, expected.items);
-        assert_eq!(inspected.fingerprint, expected.fingerprint);
-    }
-
     let _ = remove_repo(&dir);
-}
-
-/// 回归：设置 `core.hooksPath` 后仍按 `.git/hooks` 判断，配置目录里的钩子内容变化时不会
-/// 要求重新确认。
-#[cfg(unix)]
-#[test]
-fn risks_follow_the_configured_hooks_path() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = crate::test_util::scratch("hooks-path");
-    let (custom, default) = (root.join(".husky"), root.join(".git/hooks"));
-    let hook = |dir: &Path, body: &str| {
-        std::fs::create_dir_all(dir).unwrap();
-        let path = dir.join("pre-commit");
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    hook(&custom, "a");
-    hook(&default, "x");
-    // 名字不是钩子名的可执行文件（备份、示例）不会运行，不计入。
-    for name in ["pre-push.bak-lfs", "pre-commit.sample"] {
-        let path = custom.join(name);
-        std::fs::write(&path, "b").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let local = b"local\0core.hookspath\n.husky/\0";
-    let home = root.join("home");
-    let risks = |out: &[u8]| parse_risks(out, &root, Some(&default), Some(&home));
-
-    let before = risks(local);
-    assert_eq!(
-        before.items,
-        ["core.hookspath = .husky/", ".husky/pre-commit"]
-    );
-    hook(&custom, "b");
-    assert_ne!(
-        risks(local).fingerprint,
-        before.fingerprint,
-        "钩子变了要重新确认"
-    );
-    // `.git/hooks` 不再运行：它变了不影响。
-    let after = risks(local).fingerprint;
-    hook(&default, "y");
-    assert_eq!(risks(local).fingerprint, after);
-    // 仓库配置里 `~/` 开头的路径从仓库所在系统的主目录算起。
-    hook(&home.join("hooks"), "h");
-    let tilde = risks(b"local\0core.hookspath\n~/hooks\0");
-    assert_eq!(
-        tilde.items,
-        ["core.hookspath = ~/hooks", "~/hooks/pre-commit"]
-    );
-    // 用户自己的配置指向的绝对路径是用户的钩子，不算仓库的风险。
-    let global = format!("global\0core.hookspath\n{}\0", custom.display());
-    assert!(risks(global.as_bytes()).is_empty());
-
-    let _ = remove_repo(&root);
 }
 
 /// 回归（#515）：远端主机上的仓库，用户全局设置的钩子目录（`/home/…`）在 Windows 上不算绝对
@@ -391,11 +293,6 @@ fn untrusted_repository_commands_do_not_run() {
     // 信任以后新增钩子：需要重新确认。
     let hook = root.join(".git/hooks/pre-commit");
     std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     git.status(&root, &cancel).unwrap();
     assert!(
         git.untrusted(&root)
@@ -643,23 +540,6 @@ fn staging_records_edits_and_deletions_literally() {
     let _ = remove_repo(&dir);
 }
 
-/// 回归：非 UTF-8 的文件名经有损转换后交给 `git`，会指向另一个（通常不存在的）文件。
-#[cfg(unix)]
-#[test]
-fn paths_given_to_git_keep_their_bytes() {
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    let root = Path::new("/repo");
-    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
-    let path = root.join("dir").join(name);
-    assert_eq!(
-        slash_path(root, &path).unwrap().into_vec(),
-        b"dir/caf\xe9.txt"
-    );
-    let arg = joined_arg(&[OsStr::new("HEAD:"), &slash_path(root, &path).unwrap()]);
-    assert_eq!(arg.into_vec(), b"HEAD:dir/caf\xe9.txt");
-    assert!(slash_path(root, Path::new("/elsewhere/a")).is_err());
-}
-
 #[test]
 fn undoing_a_commit_keeps_its_changes_staged() {
     let Some(git) = real_git() else {
@@ -702,168 +582,6 @@ fn undoing_a_commit_keeps_its_changes_staged() {
     assert_eq!(git.last_commit(&root), None);
     assert_eq!(sh(&["diff", "--cached", "--name-only"]), "a.rs\n");
     let _ = remove_repo(&dir);
-}
-
-/// 启动要求 HTTP 基本认证的本地服务：总是返回 401，并把收到的 `Authorization` 写入通道。
-#[cfg(unix)]
-fn auth_server() -> (u16, std::sync::mpsc::Receiver<String>) {
-    use std::io::{Read as _, Write as _};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (sender, received) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let mut request = Vec::new();
-            let mut byte = [0];
-            while !request.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
-                request.push(byte[0]);
-            }
-            let request = String::from_utf8_lossy(&request).into_owned();
-            let auth = request.lines().find(|l| l.starts_with("Authorization:"));
-            if let Some(auth) = auth {
-                let _ = sender.send(auth.to_owned());
-            }
-            let _ = stream.write_all(
-                b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"t\"\r\n\
-                  Content-Length: 0\r\nConnection: close\r\n\r\n",
-            );
-        }
-    });
-    (port, received)
-}
-
-/// `operate` 的命令参数：禁用凭据助手和代理，测试不读写本机钥匙串。
-#[cfg(unix)]
-const ISOLATED_REMOTE: [&str; 4] = ["-c", "credential.helper=", "-c", "http.proxy="];
-
-#[cfg(unix)]
-#[test]
-fn operations_ask_through_the_askpass_program_and_keep_their_output() {
-    let shell = Shell::with_vars(std::env::vars_os().collect());
-    let Some(git) = git_with_shell(shell) else {
-        return;
-    };
-    let dir = crate::test_util::scratch("askpass");
-    let root = winc_config::files::canonicalize(&dir).unwrap();
-    let asked = root.join("asked");
-    let program = root.join("askpass.sh");
-    let body = format!(
-        "#!/bin/sh\necho \"$WINC_GIT_ASKPASS|$1\" >> '{}'\n\
-         case \"$1\" in Username*) echo me;; *) echo s3cret;; esac\n",
-        asked.display()
-    );
-    winc_backend::testing::write_script(&program, &body);
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .arg(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let (port, received) = auth_server();
-    let url = format!("http://127.0.0.1:{port}/repo.git");
-    let mut args = ISOLATED_REMOTE.to_vec();
-    args.extend(["ls-remote", url.as_str()]);
-
-    // 没有 askpass 程序时直接失败，不向服务发送凭据。
-    assert!(git.operate(&root, &args).is_err());
-    assert!(received.try_recv().is_err());
-    assert!(!asked.exists());
-
-    let git = git.with_askpass(Some(Askpass {
-        program,
-        endpoint: "the-endpoint".into(),
-        credential_helper: false,
-    }));
-    assert!(git.operate(&root, &args).is_err());
-    let auth = received
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .unwrap();
-    // `me:s3cret` 的 Base64。
-    assert!(auth.contains("Basic bWU6czNjcmV0"), "{auth}");
-    let asked = std::fs::read_to_string(asked).unwrap();
-    assert!(asked.starts_with("the-endpoint|Username for"), "{asked}");
-    assert!(asked.contains("the-endpoint|Password for"), "{asked}");
-
-    let output = output_text();
-    assert!(output.contains(&format!(
-        "$ git -c credential.helper= -c http.proxy= ls-remote {url}"
-    )));
-    let status = winc_i18n::t!("git-output-exit-code", code = "128");
-    assert!(output.contains(&status), "{output}");
-    assert!(!output.contains("s3cret"), "{output}");
-    let _ = remove_repo(&dir);
-}
-
-/// 远端主机上的仓库：`git` 在远端运行，输出中的路径换回该连接上的虚拟路径。
-#[cfg(unix)]
-#[test]
-fn a_repository_on_a_remote_host_is_read_through_its_connection() {
-    use std::os::unix::ffi::OsStrExt;
-
-    let Some(git) = git_with_shell(Shell::with_vars(std::env::vars_os().collect())) else {
-        return;
-    };
-    let root = crate::test_util::scratch("git-remote");
-    let sh = |args: &[&str]| {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}");
-    };
-    init_repo(&root);
-    std::fs::create_dir(root.join("src")).unwrap();
-    std::fs::write(root.join("src/a.txt"), "one\n").unwrap();
-    sh(&["add", "."]);
-    sh(&["commit", "-q", "-m", "first"]);
-    std::fs::write(root.join("src/a.txt"), "two\n").unwrap();
-    std::fs::write(root.join("new file.txt"), "x").unwrap();
-
-    let target = crate::test_util::loopback("git-remote");
-    let far = winc_backend::virtual_path(&target, root.as_os_str().as_bytes());
-    let cancel = Cancel::default();
-    assert_eq!(find_root(&far.join("src")), Some(far.clone()));
-
-    // 状态中的路径是该连接上的虚拟路径，可以直接用于打开文件。
-    let status = git.status(&far, &cancel).unwrap();
-    let paths: Vec<_> = status.entries.iter().map(|e| e.path.clone()).collect();
-    assert_eq!(paths, [far.join("src/a.txt"), far.join("new file.txt")]);
-    assert!(status.oid.is_some());
-    assert_eq!(
-        winc_backend::fs::read(&paths[0]).unwrap(),
-        b"two\n",
-        "工作区的内容经文件操作读取"
-    );
-    // `HEAD` 中的内容：路径换成相对于仓库的写法传给远端的 `git`。
-    let committed = git.head_content(&far, &far.join("src/a.txt"), &cancel);
-    assert_eq!(committed.unwrap().as_deref(), Some(b"one\n".as_slice()));
-    assert_eq!(
-        git.head_content(&far, &far.join("new file.txt"), &cancel),
-        Ok(None)
-    );
-    let branches = git.branches(&far, &cancel).unwrap();
-    assert!(branches.iter().any(|b| b.name == "main"), "{branches:?}");
-    // 提交列表经连接随到随读；仓库根的向上查找不越过远端的根目录。
-    let mut log = git.log_stream(&far, &LogQuery::default()).unwrap();
-    let commits = log.next(10).unwrap();
-    assert_eq!(commits.len(), 1, "{commits:?}");
-    let outside = winc_backend::virtual_path(&target, b"/");
-    assert_eq!(find_root(&outside), None);
-
-    // 已取消的操作不发往远端；连接断开后报错，不会转而在本机运行。
-    let stopped = Cancel::default();
-    stopped.cancel();
-    assert!(git.status(&far, &stopped).is_err());
-    winc_backend::remote::disconnect(&target);
-    assert!(git.status(&far, &cancel).is_err());
-    remove_repo(&root).unwrap();
 }
 
 /// 依赖 MSYS2 运行时的 `git` 的命令把 `noglob` 放在 `MSYS` 选项的最后；其他 `git` 的命令不改

@@ -90,7 +90,6 @@ fn settings_window_remembers_position_and_centers_on_parent_monitor() {
     );
 }
 
-#[cfg(windows)]
 #[test]
 #[ignore = "creates a temporary window; requires an interactive Windows desktop"]
 fn maximizing_immediately_after_a_move_keeps_the_new_normal_frame() {

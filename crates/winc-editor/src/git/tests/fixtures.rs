@@ -176,7 +176,6 @@ pub(in crate::git) fn set_identity(root: &Path, name: &str, email: &str) {
 ///
 /// 无法读取目录、修改权限或删除条目时返回错误。
 pub(in crate::git) fn remove_repo(root: &Path) -> io::Result<()> {
-    #[cfg(windows)]
     {
         for entry in fs::read_dir(root)? {
             let entry = entry?;

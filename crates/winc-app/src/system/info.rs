@@ -19,7 +19,7 @@ pub fn report(display: Option<&str>) -> String {
         display,
     );
     let mut report = format!("Winc {}\n{system}", crate::layout::version_label());
-    if let Some(desktop) = desktop.filter(|_| cfg!(target_os = "linux")) {
+    if let Some(desktop) = desktop.filter(|_| false) {
         report.push_str(&format!(" ({desktop})"));
     }
     report
@@ -41,14 +41,8 @@ fn desktop(current: Option<&str>, display: Option<&str>) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn os_version() -> Option<String> {
-    crate::macos::os_version().map(|version| format!("macOS {version}"))
-}
-
 /// 读取 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion` 中的版本，命名规则见
 /// [`windows_name`]。注册表中的值不受程序兼容模式的影响。
-#[cfg(windows)]
 fn os_version() -> Option<String> {
     use super::registry;
 
@@ -59,30 +53,11 @@ fn os_version() -> Option<String> {
     Some(windows_name(build, release.as_deref(), update))
 }
 
-#[cfg(target_os = "linux")]
-fn os_version() -> Option<String> {
-    let text = std::fs::read_to_string("/etc/os-release")
-        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-        .ok();
-    text.as_deref().and_then(os_release_name).or_else(kernel)
-}
-
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-fn os_version() -> Option<String> {
-    kernel()
-}
-
-#[cfg(not(any(unix, windows)))]
-fn os_version() -> Option<String> {
-    None
-}
-
 /// 返回 Windows 的名称：版本号 `build` 不小于 22000 时为 Windows 11，否则为 Windows 10，其后是
 /// 发布版本 `release`（如 `23H2`）和 `build.update`。
 ///
 /// 注册表中的 `ProductName` 在 Windows 11 上仍写 Windows 10，因此按版本号区分：Windows 11 的第一个
 /// 正式版本号是 22000。
-#[cfg(windows)]
 fn windows_name(build: u32, release: Option<&str>, update: Option<u32>) -> String {
     let name = if build >= 22000 {
         "Windows 11"
@@ -92,66 +67,4 @@ fn windows_name(build: u32, release: Option<&str>, update: Option<u32>) -> Strin
     let release = release.map(|r| format!(" {r}")).unwrap_or_default();
     let update = update.map(|u| format!(".{u}")).unwrap_or_default();
     format!("{name}{release} (build {build}{update})")
-}
-
-/// 返回 os-release 文件内容 `text` 中的系统名称：`PRETTY_NAME`，没有时为 `NAME` 和 `VERSION_ID`。
-///
-/// 值的写法依据 os-release(5)：可以用单引号或双引号括起，双引号内的 `\` 转义 `$`、`` ` ``、`"`、
-/// `\`；以 `#` 开头的行是注释。
-#[cfg(target_os = "linux")]
-fn os_release_name(text: &str) -> Option<String> {
-    let value = |key: &str| {
-        let line = text.lines().map(str::trim).find_map(|line| {
-            let rest = line.strip_prefix(key)?.strip_prefix('=')?;
-            (!line.starts_with('#')).then_some(rest)
-        })?;
-        unquote(line).filter(|value| !value.is_empty())
-    };
-    value("PRETTY_NAME").or_else(|| match (value("NAME")?, value("VERSION_ID")) {
-        (name, Some(version)) => Some(format!("{name} {version}")),
-        (name, None) => Some(name),
-    })
-}
-
-/// 去掉 os-release 中一个值的引号并处理双引号内的转义；引号不成对时返回 `None`。
-#[cfg(target_os = "linux")]
-fn unquote(value: &str) -> Option<String> {
-    if let Some(inner) = value.strip_prefix('"') {
-        let inner = inner.strip_suffix('"')?;
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            match (c, chars.clone().next()) {
-                ('\\', Some(next @ ('$' | '`' | '"' | '\\'))) => {
-                    out.push(next);
-                    chars.next();
-                }
-                _ => out.push(c),
-            }
-        }
-        return Some(out);
-    }
-    if let Some(inner) = value.strip_prefix('\'') {
-        return inner.strip_suffix('\'').map(str::to_owned);
-    }
-    Some(value.to_owned())
-}
-
-/// 返回内核的名称和版本，例如「Linux 6.8.0」；读取失败时返回 `None`。
-#[cfg(all(unix, not(target_os = "macos")))]
-#[allow(unsafe_code)] // `uname` 只能通过系统接口调用
-fn kernel() -> Option<String> {
-    let mut info = std::mem::MaybeUninit::<libc::utsname>::zeroed();
-    // SAFETY: `info` 是足够大的可写缓冲区，`uname` 成功时写满整个结构体。
-    if unsafe { libc::uname(info.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: `uname` 已成功，结构体已初始化。
-    let info = unsafe { info.assume_init() };
-    let text = |field: &[libc::c_char]| {
-        // SAFETY: `uname` 写出的各字段都在定长数组内以 NUL 结尾。
-        let text = unsafe { std::ffi::CStr::from_ptr(field.as_ptr()) };
-        text.to_str().ok().map(str::to_owned)
-    };
-    Some(format!("{} {}", text(&info.sysname)?, text(&info.release)?))
 }

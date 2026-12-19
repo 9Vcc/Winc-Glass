@@ -759,11 +759,7 @@ fn draw_rebase(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let (note, color) = match &plan.problem {
         Some(problem) => (problem.clone(), p.error),
         None => {
-            let alt = if cfg!(target_os = "macos") {
-                "⌥"
-            } else {
-                "Alt+"
-            };
+            let alt = "Alt+";
             (t!("git-rebase-hint", alt = alt), p.text_dim)
         }
     };

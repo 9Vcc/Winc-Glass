@@ -52,8 +52,6 @@ use association::{NavigationOrigin, Reuse, Startup};
 pub(crate) use completion::{CompletionRow, symbol_kind};
 pub(super) use configured::{ProjectLspUpdate, ProjectStamp};
 pub(crate) use hub::Hub;
-#[cfg(all(test, unix))]
-pub(crate) use hub::IDLE_SHUTDOWN_AFTER;
 use hub::{Delivery, Owner, Server};
 pub use install::{Install, Installed};
 pub(crate) use policy::Policy;
@@ -474,12 +472,6 @@ impl App {
             self.probe_lsp(id, false);
         }
         self.sync_lsp_documents();
-    }
-
-    /// 清除各文档的查找结果，之后的查找重新判断是否启动或询问。
-    #[cfg(all(test, unix))]
-    pub(in crate::app) fn forget_lsp_probes(&mut self) {
-        self.lsp.probes.clear();
     }
 
     /// 把服务器给出的文件 URI 换算为本程序的路径，按当前文档所在的主机（没有当前文档时按打开的
@@ -1138,6 +1130,3 @@ pub enum Background {
     /// 插件清单文档的检查结果。
     Manifest(manifest::ManifestResult),
 }
-
-#[cfg(all(test, unix))]
-mod tests;

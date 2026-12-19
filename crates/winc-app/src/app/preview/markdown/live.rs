@@ -48,14 +48,6 @@ impl App {
         {
             return true;
         }
-        // macOS 上 ⌘← / ⌘→ 与 Home / End 相同，移到显示行的开头、末尾。
-        if cfg!(target_os = "macos") && cmd && !self.pointer.modifiers.alt_key() {
-            match key {
-                Key::Named(NamedKey::ArrowLeft) => return self.live_line_edge(false),
-                Key::Named(NamedKey::ArrowRight) => return self.live_line_edge(true),
-                _ => {}
-            }
-        }
         // 代码块、公式中 ⌘↩ 在块之后另起一段。
         if cmd
             && !self.pointer.modifiers.alt_key()

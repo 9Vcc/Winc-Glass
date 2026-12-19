@@ -34,43 +34,10 @@ pub fn after_exit() {
 /// 要再次启动的程序：macOS 上为应用包（经 `open` 启动，系统按应用处理激活和权限），以 AppImage
 /// 运行时为 AppImage 文件，其余为当前的可执行文件。
 fn program() -> std::io::Result<PathBuf> {
-    #[cfg(target_os = "macos")]
-    if let Some(bundle) = crate::macos::install::bundle_path() {
-        return Ok(bundle);
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(appimage) = crate::shell_command::current_appimage() {
-        return Ok(appimage);
-    }
     std::env::current_exe()
 }
 
 /// 启动等待本进程结束后运行 [`program`] 的子进程；参数经命令行或环境变量传递，不拼接进脚本。
-#[cfg(unix)]
-fn spawn_waiter() -> std::io::Result<()> {
-    use std::os::unix::process::CommandExt;
-    let program = program()?;
-    // `$1` 为本进程号，`$2` 为要启动的程序；应用包经 `open` 启动。
-    let launch = if program.extension().is_some_and(|e| e == "app") {
-        r#"exec /usr/bin/open "$2""#
-    } else {
-        r#"exec "$2""#
-    };
-    let script = format!(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; {launch}"#);
-    Command::new("/bin/sh")
-        .args(["-c", &script, "sh"])
-        .arg(std::process::id().to_string())
-        .arg(program)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map(drop)
-}
-
-/// 启动等待本进程结束后运行 [`program`] 的子进程；参数经命令行或环境变量传递，不拼接进脚本。
-#[cfg(windows)]
 fn spawn_waiter() -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     // 以 `-Command` 传入，不受执行策略限制（同更新程序，见 `updates::installer`）。

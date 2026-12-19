@@ -389,14 +389,6 @@ impl App {
         id
     }
 
-    /// 执行最新一条提示上按钮对应的操作（测试中代替点击）。
-    #[cfg(all(test, unix))]
-    pub(crate) fn run_top_notice_action(&mut self) {
-        if let Some(id) = self.notices.top().map(|notice| notice.id) {
-            self.run_notice_action(id);
-        }
-    }
-
     /// 处理提示的到期：指针停在提示上时推迟到期，到期的提示原地淡出；返回下一次到期的时刻。
     pub(in crate::app) fn notice_tick(&mut self, now: Instant) -> Option<Instant> {
         if matches!(

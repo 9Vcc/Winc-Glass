@@ -1253,9 +1253,9 @@ pub fn terminal_outputs_dir(state: &Path) -> Option<PathBuf> {
 pub(crate) fn user_state_dir() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
 
-    if cfg!(target_os = "macos") {
+    if false {
         crate::files::user_config_dir()
-    } else if cfg!(target_os = "windows") {
+    } else if true {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(home)

@@ -27,8 +27,6 @@ fn copies_files_and_folders_without_overwriting() {
     fs::create_dir_all(src.join("folder/inner")).unwrap();
     fs::write(src.join("a.txt"), "a").unwrap();
     fs::write(src.join("folder/inner/b.txt"), "b").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink("a.txt", src.join("link")).unwrap();
     let dest = dir.join("dest");
     fs::create_dir(&dest).unwrap();
 
@@ -62,13 +60,6 @@ fn copies_files_and_folders_without_overwriting() {
     // 粘贴到源文件所在的目录：得到一个副本。
     let beside = copy_into(&sources[..1], &src, &Copying::default()).unwrap();
     assert_eq!(beside, [src.join("a 副本.txt")]);
-
-    // 符号链接复制为链接本身。
-    #[cfg(unix)]
-    {
-        let link = copy_into(&[src.join("link")], &dest, &Copying::default()).unwrap();
-        assert_eq!(fs::read_link(&link[0]).unwrap(), Path::new("a.txt"));
-    }
 
     // 目录粘贴到自身：在旁边得到副本；粘贴到自身之内更深的位置则被拒绝。
     let folder = src.join("folder");

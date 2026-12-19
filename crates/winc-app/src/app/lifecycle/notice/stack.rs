@@ -362,12 +362,6 @@ impl Notices {
 /// 测试中检查和清除提示的方法。
 #[cfg(test)]
 impl Notices {
-    /// 立即移除全部提示。
-    #[cfg(unix)]
-    pub(crate) fn clear(&mut self) {
-        self.cards.clear();
-    }
-
     /// 返回最新一条正在显示的提示。
     pub(crate) fn top(&self) -> Option<&Notice> {
         self.cards.iter().find(|card| card.live())
@@ -381,12 +375,6 @@ impl Notices {
     /// 返回最新一条正在显示的提示的种类。
     pub(crate) fn kind(&self) -> Option<NoticeKind> {
         self.top().map(|card| card.kind)
-    }
-
-    /// 返回最新一条正在显示的提示的按钮。
-    #[cfg(all(test, unix))]
-    pub(crate) fn action(&self) -> Option<&NoticeAction> {
-        self.top().and_then(|card| card.action.as_ref())
     }
 
     /// 是否没有正在显示的提示。

@@ -452,7 +452,7 @@ pub(in crate::app) fn background_process(
         &entry.config,
         &entry.folder,
         BACKGROUND_SHELL,
-        cfg!(windows),
+        true,
         Vec::new(),
         false,
         Some(&secrets),
@@ -472,7 +472,7 @@ pub(in crate::app) fn background_process(
     let remote = winc_backend::locate(&run_working_directory(&entry.config, &entry.folder));
     let watched = match &remote {
         Some(at) => remote_shell(at) != ShellKind::PowerShell,
-        None => launch_kind(&launch, cfg!(windows)) == ShellKind::Wsl,
+        None => launch_kind(&launch, true) == ShellKind::Wsl,
     };
     // 远程主机的启动脚本先从标准输入读取机密值，其后才是命令的输入。
     let mut bytes = remote.map_or_else(Vec::new, |at| {
@@ -873,16 +873,11 @@ fn native_path(path: &Path) -> Option<String> {
 /// 后台运行插件命令的本机 shell：不随用户的登录 shell 和终端设置变化，插件按 POSIX shell
 /// 编写的命令行在各台机器上含义相同。环境由 [`winc_editor::shell::Shell`] 给出，与语言服务器
 /// 和格式化工具相同。Windows 上为 `None`，使用默认的 PowerShell。
-const BACKGROUND_SHELL: Option<&str> = if cfg!(windows) { None } else { Some("/bin/sh") };
+const BACKGROUND_SHELL: Option<&str> = None;
 
 pub(super) fn plugin_local_shell(folder: &Path, configured: Option<&str>) -> Option<String> {
-    if configured.is_some() || cfg!(windows) || winc_backend::is_remote(folder) {
-        return configured.map(str::to_owned);
-    }
-    std::env::var("SHELL")
-        .ok()
-        .filter(|name| !name.is_empty())
-        .or_else(|| Some("/bin/sh".to_owned()))
+    let _ = folder;
+    configured.map(str::to_owned)
 }
 
 fn plugin_shell(folder: &Path, shell: Option<&str>) -> ShellKind {
@@ -893,11 +888,8 @@ fn plugin_shell(folder: &Path, shell: Option<&str>) -> ShellKind {
     let shell = plugin_local_shell(folder, shell);
     let shell = shell
         .as_deref()
-        .filter(|_| default_shell_applies(&dir, cfg!(windows)));
-    launch_kind(
-        &launch(shell, dir, cfg!(windows), Integration::Off),
-        cfg!(windows),
-    )
+        .filter(|_| default_shell_applies(&dir, true));
+    launch_kind(&launch(shell, dir, true, Integration::Off), true)
 }
 
 fn remote_shell(at: &winc_backend::Location) -> ShellKind {

@@ -96,7 +96,7 @@ pub fn save(
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<Metadata, SaveError> {
     let path = path.as_ref();
-    let private = cfg!(unix) && options.private;
+    let private = false;
     // 远端由服务进程保存；本机专用的私有保存不能降级成普通远端保存。
     if let Some(at) = locate(path) {
         if private {
@@ -154,18 +154,8 @@ pub fn save(
     let result = (|| {
         let file = write_content(file, options.bom, write)?;
         if let Some(metadata) = existing.as_ref().filter(|_| !private) {
-            // 新文件的属组是当前用户的默认组（macOS 上是目录的属组），改回原文件的属组；当前用户
-            // 不在该组里时系统拒绝，沿用新文件的属组。改属组会清掉 setuid、setgid 位，所以要先于
-            // 恢复权限。
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                let _ = std::os::unix::fs::fchown(&file, None, Some(metadata.gid()));
-            }
             // 临时文件新建时只给自己读写，写完再换成原文件的权限，写的过程中其他用户读不到内容。
             file.set_permissions(metadata.permissions())?;
-            #[cfg(target_vendor = "apple")]
-            copy_extended_attributes(path, &file);
             if let Some(before_replace) = options.before_replace {
                 before_replace(path, &tmp)?;
             }
@@ -240,43 +230,7 @@ fn write_in_place(
     Ok(Metadata::from(&std::fs::metadata(path)?))
 }
 
-/// 改名替换是否会改变已有文件 `metadata` 的身份：有多个硬链接（改名只替换一个名字，其他名字
-/// 仍指向旧内容），或属主不是当前用户（改名后属主变为当前用户）。
-#[cfg(unix)]
-// 本函数只有对 `libc::geteuid` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[allow(unsafe_code)]
-fn rename_changes_identity(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    // SAFETY: `geteuid` 没有参数，不访问内存，总是成功。
-    let user = unsafe { libc::geteuid() };
-    metadata.nlink() > 1 || metadata.uid() != user
-}
-
 /// 改名替换是否会改变已有文件 `metadata` 的身份；非 Unix 平台不检查。
-#[cfg(not(unix))]
 fn rename_changes_identity(_metadata: &std::fs::Metadata) -> bool {
     false
-}
-
-/// 把 `source` 的扩展属性（包括彩色标签）和 ACL 复制到 `target`。
-///
-/// 尽力而为：读不到原文件或文件系统不支持时不复制，保存本身不受影响。
-#[cfg(target_vendor = "apple")]
-// 本函数只有对 `libc::fcopyfile` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[allow(unsafe_code)]
-fn copy_extended_attributes(source: &Path, target: &std::fs::File) {
-    use std::os::fd::AsRawFd;
-    let Ok(source) = std::fs::File::open(source) else {
-        return;
-    };
-    // SAFETY: 两个参数都是调用期间被借用、保持打开的有效文件描述符；状态参数传空指针，
-    // `fcopyfile` 允许这样做且不会写入；失败时只返回 -1。
-    unsafe {
-        libc::fcopyfile(
-            source.as_raw_fd(),
-            target.as_raw_fd(),
-            std::ptr::null_mut(),
-            libc::COPYFILE_ACL | libc::COPYFILE_XATTR,
-        );
-    }
 }

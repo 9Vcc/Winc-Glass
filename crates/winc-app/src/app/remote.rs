@@ -193,7 +193,7 @@ pub(crate) fn hosts() -> Vec<&'static str> {
 
 /// 用户的 `ssh` 配置文件（`~/.ssh/config`）的路径；不知道主目录时为 `None`。
 fn ssh_config() -> Option<PathBuf> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    let home = std::env::var_os("USERPROFILE")?;
     Some(PathBuf::from(home).join(".ssh").join("config"))
 }
 
@@ -211,11 +211,6 @@ fn ensure_config(path: &Path) -> std::io::Result<()> {
     let (mut dir, mut file) = (std::fs::DirBuilder::new(), std::fs::OpenOptions::new());
     dir.recursive(true);
     file.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
-        std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    }
     if let Some(parent) = path.parent() {
         dir.create(parent)?;
     }
@@ -246,9 +241,9 @@ fn key_text(path: &Path, home: Option<&Path>) -> String {
 /// 是否密钥文件 `key` 存在；开头的 `~/` 按用户的主目录展开，写法同 `ssh`。无法判断时返回真。
 #[allow(clippy::disallowed_methods, reason = "只访问本机：用户的密钥文件")]
 fn key_exists(key: &str) -> bool {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let home = std::env::var_os("USERPROFILE");
     let rest = key.strip_prefix("~/");
-    let rest = rest.or_else(|| key.strip_prefix("~\\").filter(|_| cfg!(windows)));
+    let rest = rest.or_else(|| key.strip_prefix("~\\").filter(|_| true));
     match (rest, home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest).is_file(),
         // 其他以 `~` 开头的写法（`~用户/…`）由 `ssh` 展开，这里无法判断，不拦。
@@ -901,7 +896,7 @@ impl App {
 
     /// 在系统的面板中选好了密钥文件：填进连接对话框的密钥一行，焦点移到那里。
     pub(in crate::app) fn key_file_picked(&mut self, path: &Path) {
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+        let home = std::env::var_os("USERPROFILE");
         let text = key_text(path, home.as_deref().map(Path::new));
         let dialog =
             (self.overlays.form_dialog.as_mut()).filter(|d| matches!(d.kind, FormKind::Connect));
@@ -1050,13 +1045,8 @@ impl App {
         let wake = self.link.proxy.clone();
         let staged = wake.clone();
         let questions = self.remote.questions.0.clone();
-        let shell = self.format.formatter.shell().clone();
         let integrate = self.config.terminal_shell_integration != Some(false);
         self.spawn_blocking_then(UserEvent::RemoteConnected, move || {
-            // 首次连接也要在启动 ssh -G 之前取到登录环境，避免与窗口启动或恢复现场竞速。
-            if cfg!(unix) && std::env::var_os("TERM").is_none() {
-                shell.resolve();
-            }
             // 端点只在连接期间存在，`listener` 在任务结束时被丢弃。
             let notify = wake.clone().map(|proxy| {
                 let target = target.clone();
@@ -1301,16 +1291,6 @@ impl App {
         if let Some(target) = target.filter(|target| !remote::is_connected(target)) {
             self.remote_closed(&target);
         }
-    }
-
-    /// 记为正在连接 `devbox`，返回这次连接的中止入口；不启动 `ssh`。用到它的测试只在 Unix 上
-    /// 编译。
-    #[cfg(all(test, unix))]
-    pub(in crate::app) fn begin_connection_for_test(&mut self) -> remote::Abort {
-        let abort = remote::Abort::default();
-        self.remote.abort = Some(abort.clone());
-        self.remote.connecting = Target::new("devbox");
-        abort
     }
 
     /// 取消正在进行的连接（提示上的「取消」）：结束 `ssh`，后台的连接随即以失败返回；服务

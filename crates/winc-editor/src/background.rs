@@ -322,21 +322,6 @@ impl Pool {
     }
 }
 
-/// 把分配器中已释放的空闲页还给系统，只在 Linux 的 glibc 上执行。
-///
-/// 线程池的最后一个线程空闲退出时调用。glibc 为后台线程建立独立的分配区（arena），其中已释放的
-/// 内存不随线程退出归还，`malloc_trim` 遍历全部分配区把空闲页交还系统，耗时与空闲内存的量成正比
-/// （毫秒级）。macOS 的 `malloc_zone_pressure_relief` 实测收回 0 字节，Windows 的堆自行解除提交
-/// 大块的空闲内存，因此不做。
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-// 本函数只有对 `libc::malloc_trim` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[allow(unsafe_code)]
-fn release_free_memory() {
-    // SAFETY: `malloc_trim` 没有前置条件，可在任何线程调用；参数 0 表示堆顶不保留余量。
-    unsafe { libc::malloc_trim(0) };
-}
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn release_free_memory() {}
 
 #[cfg(test)]

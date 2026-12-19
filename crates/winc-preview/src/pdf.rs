@@ -15,18 +15,8 @@ mod objects;
 mod outline;
 pub use outline::{OutlineItem, outline, read_outline};
 
-#[cfg(target_os = "macos")]
-mod mac;
-#[cfg(target_os = "macos")]
-use mac as platform;
-#[cfg(windows)]
 mod win;
-#[cfg(windows)]
 use win as platform;
-#[cfg(not(any(target_os = "macos", windows)))]
-mod poppler;
-#[cfg(not(any(target_os = "macos", windows)))]
-use poppler as platform;
 
 /// 一页的大小（点，1/72 英寸）：已按页面的旋转换算，宽高是显示时的方向。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,6 +128,3 @@ impl Document {
         Ok(pixels)
     }
 }
-
-#[cfg(all(test, not(windows)))]
-mod tests;

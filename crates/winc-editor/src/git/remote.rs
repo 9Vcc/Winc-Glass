@@ -54,7 +54,7 @@ pub fn valid_dir_name(name: &str) -> bool {
         (Some(std::path::Component::Normal(part)), None) if part == name
     );
     let reserved = |c: char| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*');
-    let windows = cfg!(windows) && (name.contains(reserved) || name.ends_with(['.', ' ']));
+    let windows = name.contains(reserved) || name.ends_with(['.', ' ']);
     single && !windows && !name.contains(['/', '\\']) && !name.starts_with('-')
 }
 

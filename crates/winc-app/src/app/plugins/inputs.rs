@@ -932,19 +932,9 @@ impl App {
         }
     }
 
-    /// 返回当前是否按住 ⌥（Windows 与 Linux 上为 Alt）键。
+    /// 返回当前是否按住 Alt 键。
     pub(in crate::app) fn alt_held(&self) -> bool {
-        if self.pointer.modifiers.alt_key() {
-            return true;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            crate::macos::option_pressed()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
+        self.pointer.modifiers.alt_key()
     }
 
     /// 返回当前模态对话框上的鼠标指针形状，未打开模态对话框时返回 `None`。

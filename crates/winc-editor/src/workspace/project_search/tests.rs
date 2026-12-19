@@ -62,7 +62,7 @@ fn include_and_exclude_globs() {
         ("src", "deep", vec!["src/a.rs", "src/a.ts", "web/src/c.ts"]),
     ];
     // Windows 上 `\` 与 `/` 同样分隔路径：从文件树「在目录中查找」时填入的就是这种写法。
-    if cfg!(windows) {
+    if true {
         cases.push((r".\src\deep", "", vec!["src/deep/b.rs"]));
         cases.push((
             "",
@@ -236,23 +236,6 @@ fn regexes_with_newlines_match_across_lines_in_every_file() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
-#[test]
-fn searches_links_to_files_but_does_not_enter_links_to_directories() {
-    use std::os::unix::fs::symlink;
-
-    let dir = scratch("links");
-    write(&dir, "lib/a.rs", b"needle\n");
-    symlink(dir.join("lib/a.rs"), dir.join("link.rs")).unwrap();
-    symlink(dir.join("lib"), dir.join("lib-link")).unwrap();
-    symlink(dir.join("missing.rs"), dir.join("broken.rs")).unwrap();
-
-    let found = search(&dir, &query("needle"));
-    assert_eq!(files(&found), ["lib/a.rs", "link.rs"]);
-
-    let _ = fs::remove_dir_all(&dir);
-}
-
 /// 回归：正则回溯超过上限的行按没有匹配处理，结果不完整且没有提示。
 #[test]
 fn regex_backtracking_limits_are_reported_across_files() {
@@ -275,127 +258,6 @@ fn regex_backtracking_limits_are_reported_across_files() {
     let found = search(&dir, &query("aac"));
     assert!(!found.gave_up());
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// 远端主机上的目录由远端搜索，只传回结果：一次搜索只有一个请求，文件不经连接读取；匹配和
-/// 结果与本机搜索的相同，有未保存修改的文件按内存中的内容搜索。
-#[cfg(unix)]
-#[test]
-fn folders_on_a_remote_host_are_searched_on_the_host() {
-    use std::os::unix::ffi::OsStrExt;
-    use winc_backend::remote;
-
-    let local = scratch("search-remote");
-    write(&local, "src/main.rs", b"let needle = 1;\nNEEDLE again\n");
-    write(&local, "src/other.rs", b"nothing here\n");
-    write(
-        &local,
-        "docs/guide.md",
-        "找 needle，也找 Ünïcode\n".as_bytes(),
-    );
-    write(&local, "dist/out.js", b"needle\n");
-    write(&local, "node_modules/pkg/index.js", b"needle\n");
-    let target = crate::test_util::loopback("search-remote");
-    let root = winc_backend::virtual_path(&target, local.as_os_str().as_bytes());
-    let names = |q: &Query| -> Vec<String> {
-        let mut found: Vec<String> = (files(&search(&root, q)).iter())
-            .map(ToString::to_string)
-            .collect();
-        found.sort();
-        found
-    };
-
-    // 不是仓库：没有忽略规则，只跳过文件树中不显示的名字。
-    let all = [
-        "dist/out.js",
-        "docs/guide.md",
-        "node_modules/pkg/index.js",
-        "src/main.rs",
-    ];
-    let before = remote::requests(&target);
-    assert_eq!(names(&query("needle")), all);
-    assert_eq!(remote::requests(&target) - before, 1);
-    // 匹配的位置与本机搜索的相同。
-    let matches = |found: &ProjectSearch| -> Vec<(String, Vec<LineMatch>)> {
-        let mut all: Vec<_> = (found.results.iter())
-            .map(|file| (file.relative.clone(), file.matches.clone()))
-            .collect();
-        all.sort_by(|a, b| a.0.cmp(&b.0));
-        all
-    };
-    let there = search(&root, &query("needle"));
-    assert_eq!(matches(&search(&local, &query("needle"))), matches(&there));
-    assert!(
-        there
-            .results
-            .iter()
-            .all(|file| file.path.starts_with(&root))
-    );
-
-    // 区分大小写、包含与排除、没有共同文字的正则、不区分大小写的非 ASCII 文字。
-    let exact = Query {
-        case_sensitive: true,
-        ..query("NEEDLE")
-    };
-    assert_eq!(names(&exact), ["src/main.rs"]);
-    let filtered = Query {
-        include: "*.rs, *.md".to_owned(),
-        exclude: "docs".to_owned(),
-        ..query("needle")
-    };
-    assert_eq!(names(&filtered), ["src/main.rs"]);
-    let regex = Query {
-        regex: true,
-        ..query("n[e]+dle = \\d|nothing")
-    };
-    assert_eq!(names(&regex), ["src/main.rs", "src/other.rs"]);
-    assert_eq!(names(&query("ünïCODE")), ["docs/guide.md"]);
-    assert!(names(&query("no such text anywhere")).is_empty());
-
-    // 有未保存修改的文件：按内存中的内容搜索，不读远端磁盘上的。
-    let other = winc_backend::join(&root, "src/other.rs");
-    let main = winc_backend::join(&root, "src/main.rs");
-    let dirty = vec![
-        (other, Rope::from_str("a needle\n")),
-        (main, Rope::from_str("nothing\n")),
-    ];
-    let mut edited = ProjectSearch::default();
-    edited.start(&root, &query("needle"), dirty, || {});
-    edited.wait();
-    let mut found: Vec<&str> = files(&edited);
-    found.sort_unstable();
-    assert_eq!(
-        found,
-        [
-            "dist/out.js",
-            "docs/guide.md",
-            "node_modules/pkg/index.js",
-            "src/other.rs"
-        ]
-    );
-
-    // 是仓库：遵守忽略规则，要求时也搜索被忽略的文件。
-    write(&local, ".gitignore", b"dist/\nnode_modules/\n");
-    let git = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&local)
-        .status();
-    if git.is_ok_and(|status| status.success()) {
-        assert_eq!(names(&query("needle")), ["docs/guide.md", "src/main.rs"]);
-        let ignored = Query {
-            include_ignored: true,
-            ..query("needle")
-        };
-        assert_eq!(names(&ignored), all);
-        // 「包含」不会让被忽略的文件重新出现。
-        let included = Query {
-            include: "*.js".to_owned(),
-            ..query("needle")
-        };
-        assert!(names(&included).is_empty());
-    }
-    remote::disconnect(&target);
-    let _ = std::fs::remove_dir_all(&local);
 }
 
 /// `.properties` 中的 `\uXXXX` 转义按显示的字符查找，替换后写回转义。

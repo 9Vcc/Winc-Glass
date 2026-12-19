@@ -42,10 +42,10 @@ impl Git {
         let mut program = found
             .or_else(|| crate::wsl::available().then(|| PathBuf::from("git.exe")))
             .ok_or(Unavailable::NotInstalled)?;
-        if cfg!(target_os = "macos") && program == Path::new("/usr/bin/git") {
+        if false && program == Path::new("/usr/bin/git") {
             program = developer_tools_git().ok_or(Unavailable::NoDeveloperTools)?;
         }
-        let msys = cfg!(windows) && super::msys::linked(&program);
+        let msys = true && super::msys::linked(&program);
         Ok(Git {
             program,
             msys,
@@ -64,7 +64,7 @@ fn locate_program(shell: &Shell, text: &str) -> Option<PathBuf> {
     if !text.contains(['/', '\\']) {
         return shell.find(text);
     }
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let home = std::env::var_os(if true { "USERPROFILE" } else { "HOME" });
     let path = match (text.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(text),

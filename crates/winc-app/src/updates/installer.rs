@@ -26,7 +26,7 @@ use super::{Item, cannot_write, download, verify};
 /// appcast 中本平台更新包的系统名称。
 pub const OS: &str = "windows";
 /// Windows 的更新清单；两种架构各有一份，`x86_64` 沿用原来的名字，每种安装包各有一项。
-pub const FEED_FILE: &str = if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+pub const FEED_FILE: &str = if cfg!(target_arch = "aarch64") {
     "appcast-windows-arm64.xml"
 } else {
     "appcast-windows.xml"

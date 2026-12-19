@@ -236,8 +236,8 @@ pub(super) fn plan_list_item_insert(
                 String::with_capacity(edit_end - edit_start + new_line.len() + sep.len());
             text.push_str(&new_line);
             text.push_str(&sep);
-            for i in slot..count {
-                let chunk = source.get(list.ranges[i].clone())?;
+            for (i, range) in (list.ranges.iter().enumerate()).take(count).skip(slot) {
+                let chunk = source.get(range.clone())?;
                 let b = body_end(chunk);
                 let renumbered = ordered.renumber(&chunk[..b], i + 1)?;
                 text.push_str(&renumbered);

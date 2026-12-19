@@ -181,15 +181,8 @@ impl App {
             .document(id)
             .filter(|doc| !doc.is_large())
             .and_then(|doc| doc.path.as_deref());
-        if let Some(path) = path.filter(|path| crate::elevated::can_retry(path, error)) {
-            if cfg!(unix) && self.is_user_config(path) {
-                self.notify(
-                    NoticeKind::Error,
-                    winc_i18n::t!("workspace-save-config-private"),
-                );
-            } else {
-                self.notify_with(NoticeKind::Error, message, NoticeAction::SaveAsAdmin(id));
-            }
+        if let Some(_path) = path.filter(|path| crate::elevated::can_retry(path, error)) {
+            self.notify_with(NoticeKind::Error, message, NoticeAction::SaveAsAdmin(id));
         } else {
             self.notify(NoticeKind::Error, message);
         }
@@ -209,18 +202,9 @@ impl App {
                 .path
                 .as_deref()
                 .is_some_and(|path| self.is_user_config(path))
+            && !self.check_user_config_encoding(doc.encoding)
         {
-            // 管理员写入原地保留权限，不能用来替代配置文件的私有写入。
-            if cfg!(unix) {
-                self.notify(
-                    NoticeKind::Error,
-                    winc_i18n::t!("workspace-save-config-private"),
-                );
-                return;
-            }
-            if !self.check_user_config_encoding(doc.encoding) {
-                return;
-            }
+            return;
         }
         let Some(doc) = self.editor.document_mut(id) else {
             return;

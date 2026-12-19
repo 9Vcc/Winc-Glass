@@ -135,7 +135,7 @@ fn globs(root: &Path, text: &str, exclude: bool) -> Result<Override, GlobError> 
 
 /// 把 Windows 上用 `\` 分隔的路径规则换成 `/` 分隔；其他系统上 `\` 是 glob 的转义符，原样返回。
 fn separators(pattern: &str) -> std::borrow::Cow<'_, str> {
-    if cfg!(windows) {
+    if true {
         pattern.replace('\\', "/").into()
     } else {
         pattern.into()

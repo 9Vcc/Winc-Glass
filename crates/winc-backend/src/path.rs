@@ -17,14 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::Target;
 
-/// 虚拟根所在的位置（Unix）：一个不是目录的设备文件，见模块说明。
-#[cfg(unix)]
-const BASE: [&str; 2] = ["dev", "null"];
-/// 虚拟根的固定前缀，其后是连接目标。Unix 上以 `:` 结尾：远端路径写作 `主机:/路径`。
-#[cfg(unix)]
-const PREFIX: &str = "winc-remote:";
 /// 虚拟根的固定前缀，其后是连接目标。Windows 的设备名不能含 `:`，以 `-` 结尾。
-#[cfg(windows)]
 const PREFIX: &str = "winc-remote-";
 
 /// 虚拟路径指向的位置：连接目标和远端主机上的路径。
@@ -207,33 +200,12 @@ pub fn relative_lossy(path: &Path, root: &Path) -> Option<String> {
 
 /// 返回连接 `target` 的虚拟根。
 fn root(target: &Target) -> PathBuf {
-    #[cfg(unix)]
-    let text = format!("/{}/{}/{PREFIX}{}", BASE[0], BASE[1], target.as_str());
     // Windows 的设备名中不能有 `:`：连接目标中的 `:` 写成 `+`（连接目标中没有这个字符）。
-    #[cfg(windows)]
     let text = format!(r"\\.\{PREFIX}{}\", target.as_str().replace(':', "+"));
     PathBuf::from(text)
 }
 
 /// 消耗 `components` 开头属于虚拟根的部分并返回连接目标；不是虚拟路径时返回 `None`。
-#[cfg(unix)]
-fn leading_target(components: &mut std::path::Components<'_>) -> Option<Target> {
-    if components.next() != Some(Component::RootDir) {
-        return None;
-    }
-    for base in BASE {
-        if components.next() != Some(Component::Normal(base.as_ref())) {
-            return None;
-        }
-    }
-    let Component::Normal(first) = components.next()? else {
-        return None;
-    };
-    Target::new(first.to_str()?.strip_prefix(PREFIX)?)
-}
-
-/// 消耗 `components` 开头属于虚拟根的部分并返回连接目标；不是虚拟路径时返回 `None`。
-#[cfg(windows)]
 fn leading_target(components: &mut std::path::Components<'_>) -> Option<Target> {
     let Component::Prefix(prefix) = components.next()? else {
         return None;
@@ -250,14 +222,11 @@ fn leading_target(components: &mut std::path::Components<'_>) -> Option<Target> 
 /// 复制到本机时还原，本机不允许的部分写成 `%XX`（`50%25.txt` 为 `50%.txt`，`a?.md` 为
 /// `a%3F.md`）；本机的名字复制到远端时转义。同在本机、同在远端，以及其他系统上原样返回。
 pub fn carry_name(name: &std::ffi::OsStr, from: &Path, to: &Path) -> std::ffi::OsString {
-    #[cfg(windows)]
     if let Some(carried) =
         (name.to_str()).and_then(|text| crate::escape::carry(text, is_remote(from), is_remote(to)))
     {
         return carried.into();
     }
-    #[cfg(not(windows))]
-    let _ = (from, to);
     name.to_owned()
 }
 
@@ -266,31 +235,13 @@ pub(crate) fn segment_name(name: &[u8]) -> std::ffi::OsString {
     segment_text(name).into()
 }
 
-/// 把远端路径的一段换算为虚拟路径的一段。Unix 的路径分段可以是任意字节，原样使用。
-#[cfg(unix)]
-fn segment_text(segment: &[u8]) -> &std::ffi::OsStr {
-    std::os::unix::ffi::OsStrExt::from_bytes(segment)
-}
-
 /// 把远端路径的一段换算为虚拟路径的一段，见 [`escape::encode`](crate::escape::encode)。
-#[cfg(windows)]
 fn segment_text(segment: &[u8]) -> String {
     crate::escape::encode(segment)
 }
 
-/// 把虚拟路径的一段还原为远端路径的一段。
-#[cfg(unix)]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "与 Windows 上可能失败的实现保持相同的签名"
-)]
-fn segment_bytes(name: &std::ffi::OsStr) -> Option<Vec<u8>> {
-    Some(std::os::unix::ffi::OsStrExt::as_bytes(name).to_vec())
-}
-
 /// 把虚拟路径的一段还原为远端路径的一段；不是 [`escape::encode`](crate::escape::encode) 的
 /// 结果时返回 `None`。
-#[cfg(windows)]
 fn segment_bytes(name: &std::ffi::OsStr) -> Option<Vec<u8>> {
     crate::escape::decode(name.to_str()?)
 }

@@ -17,13 +17,9 @@ function signUpdates({ platform, version, bundle, key }) {
   for (const spec of packages) {
     const file = join(bundle, spec.directory, spec.name);
     const signature = signBytes(readFileSync(file), key);
-    const os = platform.startsWith("macos") ? "macos" : platform.split("-")[0];
-    // The value the application compares with its own architecture: Sparkle's name on macOS,
-    // Rust's (`std::env::consts::ARCH`) elsewhere.
-    const arch = { "macos-arm64": "arm64", "linux-arm64": "aarch64", "windows-arm64": "aarch64" }[platform] ?? "x86_64";
-    const installer = os === "windows" ? ` installer="${spec.directory}"` : "";
+    const arch = platform.endsWith("-arm64") ? "aarch64" : "x86_64";
     const url = `${channelBase(version)}/${encodeURIComponent(spec.name)}`;
-    items.push(`    <item>\n      <title>${escape(version)}</title>\n      <sparkle:version>${escape(version)}</sparkle:version>\n      <sparkle:shortVersionString>${escape(version)}</sparkle:shortVersionString>\n${os === "macos" ? "      <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>\n" : ""}      <enclosure url="${escape(url)}" length="${statSync(file).size}" type="application/octet-stream" sparkle:os="${os}" arch="${arch}"${installer} sparkle:edSignature="${signature}"/>\n    </item>\n`);
+    items.push(`    <item>\n      <title>${escape(version)}</title>\n      <sparkle:version>${escape(version)}</sparkle:version>\n      <sparkle:shortVersionString>${escape(version)}</sparkle:shortVersionString>\n      <enclosure url="${escape(url)}" length="${statSync(file).size}" type="application/octet-stream" sparkle:os="windows" arch="${arch}" installer="${spec.directory}" sparkle:edSignature="${signature}"/>\n    </item>\n`);
   }
   const xml = `<?xml version="1.0" encoding="utf-8"?>\n<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n  <channel>\n    <title>winc</title>\n${items.join("")}  </channel>\n</rss>\n`;
   const feed = signFeed(xml, key);

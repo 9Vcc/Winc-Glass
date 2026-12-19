@@ -17,7 +17,7 @@ const PORTABLE_DIR: &str = "data";
 pub fn portable_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
-        if !cfg!(windows) {
+        if !true {
             return None;
         }
         portable_dir_beside(&std::env::current_exe().ok()?)
@@ -83,9 +83,9 @@ pub fn cache_dir() -> Option<PathBuf> {
         return Some(dir.join("cache"));
     }
     let home = || std::env::var_os("HOME").map(PathBuf::from);
-    if cfg!(target_os = "macos") {
+    if false {
         home().map(|home| home.join("Library").join("Caches").join("winc"))
-    } else if cfg!(target_os = "windows") {
+    } else if true {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(home)
@@ -109,13 +109,13 @@ pub(crate) fn xdg_dir(var: &str) -> Option<PathBuf> {
 pub(crate) fn user_config_dir() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
 
-    if cfg!(target_os = "macos") {
+    if false {
         home().map(|home| {
             home.join("Library")
                 .join("Application Support")
                 .join("winc")
         })
-    } else if cfg!(target_os = "windows") {
+    } else if true {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
             .or_else(home)
@@ -148,11 +148,7 @@ pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
         return Ok(path.as_ref().to_path_buf());
     }
     let path = std::fs::canonicalize(path)?;
-    Ok(if cfg!(windows) {
-        simplify_verbatim(path)
-    } else {
-        path
-    })
+    Ok(if true { simplify_verbatim(path) } else { path })
 }
 
 /// 去掉 Windows 路径中不必要的 `\\?\` 前缀，见 [`canonicalize`]；去掉后含义可能改变时原样返回。

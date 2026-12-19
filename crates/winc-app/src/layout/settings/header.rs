@@ -20,12 +20,7 @@ pub(super) fn parts(
     view: &SettingsView<'_>,
 ) -> (Rect, Rect, f32) {
     if view.standalone {
-        let header_h = if cfg!(target_os = "macos") {
-            SETTINGS_STANDALONE_HEADER
-        } else {
-            SETTINGS_HEADER
-        };
-        let mut header = Rect::new(right.x, right.y, right.w, header_h.min(right.h));
+        let mut header = Rect::new(right.x, right.y, right.w, SETTINGS_HEADER.min(right.h));
         if view.controls.w > 0.0 {
             header.w = (view.controls.x - CONTROL_GAP - header.x).max(0.0);
         }

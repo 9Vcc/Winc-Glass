@@ -212,15 +212,6 @@ impl Clock {
         }
     }
 
-    /// 返回已用时间固定为 `at` 的时钟，测试中的进度不随实际时间变化。
-    #[cfg(all(test, unix))]
-    pub(crate) fn stopped(duration: Duration, at: Duration) -> Clock {
-        Clock {
-            frozen: Some(at),
-            ..Clock::new(duration)
-        }
-    }
-
     fn elapsed(&self) -> Duration {
         #[cfg(test)]
         if let Some(at) = self.frozen {
@@ -531,7 +522,6 @@ impl App {
     /// 在本帧开始时刻 `started` 之后经过一个 `frame_interval` 唤醒。
     pub(super) fn schedule_frame(&mut self, started: Instant) {
         let animating = self.animating();
-        #[cfg(any(target_os = "macos", windows))]
         if let Some(link) = &mut self.frame.display_link {
             link.set_running(animating);
             self.frame.next_frame = None;
@@ -546,7 +536,6 @@ impl App {
     /// 显示链接没有回调时（窗口被遮挡），由计时器在两个 `frame_interval` 后重试，
     /// 绘制成功后 [`Self::schedule_frame`] 会取消该计时器。
     pub(super) fn retry_frame(&mut self, started: Instant) {
-        #[cfg(any(target_os = "macos", windows))]
         if let Some(link) = &mut self.frame.display_link {
             link.set_running(true);
             self.frame.next_frame = Some(started + self.frame.frame_interval * 2);
@@ -794,14 +783,7 @@ impl Default for Blink {
 
 /// 系统是否开启了「减弱动态效果」；没有读取该设置的平台上为否。
 fn system_reduces_motion() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        crate::macos::reduce_motion()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
+    false
 }
 
 /// 界面各处出现、消失与折叠的过渡动画。

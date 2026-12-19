@@ -125,9 +125,8 @@ impl App {
     pub(in crate::app) fn vim_list_key(&mut self, key: &Key, base: &str) -> bool {
         let modifiers = self.pointer.modifiers;
         let listed = self.vim_listed();
-        let mac = cfg!(target_os = "macos");
         let handle = &self.config.vim_handle_keys;
-        let claims = |c: char| super::claims(winc_vim::Key::ctrl(c), mac, handle);
+        let claims = |c: char| super::claims(winc_vim::Key::ctrl(c), handle);
         let Some(state) = &mut self.vim else {
             return false;
         };

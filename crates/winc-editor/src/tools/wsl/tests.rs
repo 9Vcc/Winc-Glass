@@ -3,80 +3,6 @@
 
 use super::*;
 
-// `stat -c` 是 Linux 上 `stat` 的写法，与发行版内运行脚本的环境相同。
-#[cfg(target_os = "linux")]
-#[test]
-fn the_identity_script_copies_the_mode_and_refuses_hard_links() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = crate::test_util::scratch("wsl-keep-identity");
-    let target = dir.join("run.sh");
-    let temp = dir.join("run.sh.tmp");
-    let run = || {
-        Command::new("sh")
-            .args(["-c", KEEP_IDENTITY, "sh"])
-            .args([&target, &temp])
-            .status()
-            .unwrap()
-            .success()
-    };
-    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    std::fs::write(&target, "a").unwrap();
-    std::fs::write(&temp, "b").unwrap();
-    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o751)).unwrap();
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600)).unwrap();
-
-    assert!(run());
-    assert_eq!(mode(&temp), 0o751);
-
-    // 有多个硬链接时改名替换会使其他名字指向旧内容，因此拒绝，权限也不改动。
-    std::fs::hard_link(&target, dir.join("other")).unwrap();
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(!run());
-    assert_eq!(mode(&temp), 0o600);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 复制脚本保留可执行位和符号链接，按需建出上层目录，逐项报告完成的路径；失败时停在该项。
-#[cfg(unix)]
-#[test]
-fn copying_inside_the_distribution_keeps_modes_and_links() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = crate::test_util::scratch("wsl-copy");
-    let (from, to) = (dir.join("from"), dir.join("to"));
-    std::fs::create_dir_all(from.join("node_modules/.bin")).unwrap();
-    std::fs::create_dir_all(&to).unwrap();
-    let tool = from.join("node_modules/.bin/tool");
-    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::os::unix::fs::symlink(".bin/tool", from.join("node_modules/link")).unwrap();
-    std::fs::create_dir_all(from.join("config")).unwrap();
-    std::fs::write(from.join("config/.env"), "A=1").unwrap();
-    let run = |entries: &[&str]| {
-        Command::new("sh")
-            .args(["-c", COPY_ENTRIES, "sh"])
-            .args([&from, &to])
-            .args(entries)
-            .output()
-            .unwrap()
-    };
-
-    let output = run(&["node_modules", "config/.env"]);
-    assert!(output.status.success());
-    assert_eq!(output.stdout, b"node_modules\0config/.env\0");
-    let copied = to.join("node_modules/.bin/tool");
-    let mode = std::fs::metadata(&copied).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o755);
-    let link = std::fs::read_link(to.join("node_modules/link")).unwrap();
-    assert_eq!(link, Path::new(".bin/tool"));
-    assert_eq!(std::fs::read(to.join("config/.env")).unwrap(), b"A=1");
-
-    let output = run(&["config/.env", "missing", "config"]);
-    assert!(!output.status.success());
-    assert_eq!(output.stdout, b"config/.env\0");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 回归：`WSLENV` 只保留命令上设置了的变量，列出而未设置的变量（如普通命令的 `GIT_INDEX_FILE`）
 /// 不传入发行版，否则在发行版内取空字符串；只从发行版传回的项保留，已有的顺序不变。
 #[test]
@@ -116,7 +42,6 @@ fn only_variables_set_on_the_command_are_forwarded() {
     assert!(command.get_envs().all(|(name, _)| name != "WSLENV"));
 }
 
-#[cfg(windows)]
 #[test]
 fn windows_converts_paths_inside_a_distribution() {
     let root = Path::new(r"\\wsl.localhost\Ubuntu\repo");

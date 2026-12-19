@@ -303,7 +303,6 @@ impl Askpass {
             .stderr(Stdio::null());
         // Windows 上图形程序启动命令行工具时默认弹出控制台窗口：`CREATE_NO_WINDOW`
         // （0x0800_0000）使其不创建窗口。
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut program, 0x0800_0000);
         if !ask.mode.is_empty() {
             program.env(
@@ -364,13 +363,6 @@ fn run_remote(
 
 /// 把远端命令的退出码换成本机的退出状态；被信号结束（没有退出码）时是一个表示失败的状态。
 fn exit_status(code: Option<i32>) -> ExitStatus {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        // 等待状态的低 7 位是结束进程的信号，为 0 时第 8 到 15 位是退出码。
-        ExitStatus::from_raw(code.map_or(libc::SIGKILL, |code| (code & 0xFF) << 8))
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::process::ExitStatusExt;
         ExitStatus::from_raw(code.map_or(1, i32::cast_unsigned))
@@ -379,9 +371,6 @@ fn exit_status(code: Option<i32>) -> ExitStatus {
 
 mod stream;
 pub(crate) use stream::{Stream, StreamError};
-
-#[cfg(all(test, unix))]
-mod tests;
 
 /// 插件命令允许接收的 UTF-8 输入和标准输出的字节上限。
 pub const PLUGIN_TEXT_LIMIT: usize = 16 << 20;
@@ -488,10 +477,6 @@ pub fn capture_background(
     let exit = match &status {
         Ok(status) => match status.code() {
             Some(code) => BackgroundExit::Code(code),
-            #[cfg(unix)]
-            None if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(status) => {
-                BackgroundExit::Signal(signal)
-            }
             None => BackgroundExit::Failed(status.to_string()),
         },
         Err(RunError::Cancelled) => BackgroundExit::Cancelled,

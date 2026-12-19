@@ -662,7 +662,3 @@ impl App {
         }
     }
 }
-
-// 仅在 Unix 上编译测试：Git 的测试只在该平台上运行。
-#[cfg(all(test, unix))]
-mod tests;

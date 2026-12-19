@@ -77,7 +77,6 @@ impl Client {
             .stderr(Stdio::inherit());
         // Windows 上图形程序启动命令行程序时会弹出控制台窗口：`CREATE_NO_WINDOW`（0x0800_0000）
         // 让辅助进程在后台运行，终端中的程序用的是辅助进程建的伪终端。
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = command.spawn()?;
         let stdin = child.stdin.take().expect("stdin 是管道");

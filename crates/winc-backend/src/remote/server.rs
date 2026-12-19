@@ -660,13 +660,7 @@ impl Upload {
         let path = dir.join(name);
         let mut options = std::fs::OpenOptions::new();
         options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let file = options.open(&path)?;
-        // Windows 上打开着的文件不能从目录中删除，改为关闭后由系统删除。
-        #[cfg(unix)]
-        std::fs::remove_file(&path)?;
-        #[cfg(windows)]
         crate::local::delete_on_close(&path);
         Ok(file)
     }
@@ -726,7 +720,6 @@ fn real_path(path: &Path) -> io::Result<PathBuf> {
         reason = "服务进程访问所在主机本身的文件，Windows 上的前缀随后去掉"
     )]
     let real = std::fs::canonicalize(path)?;
-    #[cfg(windows)]
     let real = host_path::native(&host_path::wire(&real))?;
     Ok(real)
 }
@@ -740,9 +733,6 @@ fn symlink(target: &[u8], link: &Path) -> io::Result<()> {
         Some(b'/') => host_path::native(target)?,
         _ => PathBuf::from(host_path::os_string(target)?),
     };
-    #[cfg(unix)]
-    return std::os::unix::fs::symlink(target, link);
-    #[cfg(windows)]
     {
         let target = PathBuf::from(target.to_string_lossy().replace('/', "\\"));
         let resolved = link
@@ -758,12 +748,9 @@ fn symlink(target: &[u8], link: &Path) -> io::Result<()> {
 
 /// 返回 Windows 主机的根 `/` 之下的各个盘（名字如 `C:`）；Unix 主机上没有这一层，返回空。
 fn drives() -> Vec<(std::ffi::OsString, crate::fs::Kind)> {
-    #[cfg(windows)]
-    return tree::drive_letters()
+    tree::drive_letters()
         .map(|letter| (format!("{letter}:").into(), crate::fs::Kind::Dir))
-        .collect();
-    #[cfg(unix)]
-    return Vec::new();
+        .collect()
 }
 
 /// Windows 主机的根 `/` 的属性：一个目录，其中是各个盘。
@@ -1059,7 +1046,6 @@ fn exec(frame: &Frame, job: &Arc<Job>, output: &Output) -> io::Result<Vec<u8>> {
 /// Windows 上只给出名字时按 `PATH` 中的目录和 `PATHEXT` 中的扩展名查找：系统只会补上 `.exe`，
 /// 用 npm 等安装的工具是 `.cmd`。找不到时原样返回，由启动时报告。其他系统上原样返回。
 fn program_path(program: std::ffi::OsString) -> std::ffi::OsString {
-    #[cfg(windows)]
     {
         let named = Path::new(&program);
         if named.components().count() == 1 && named.extension().is_none() {

@@ -120,7 +120,7 @@ impl App {
         }
         let include = self
             .relative_path(&dir)
-            .map(|relative| match cfg!(windows) {
+            .map(|relative| match true {
                 true => format!("./{}", relative.replace('\\', "/")),
                 false => format!("./{relative}"),
             })
@@ -264,7 +264,7 @@ impl App {
         }
 
         // 远端主机上和 WSL 发行版中的文件同样不经过废纸篓。
-        let permanent = permanent || crate::system::has_no_trash(&paths[0], cfg!(windows));
+        let permanent = permanent || crate::system::has_no_trash(&paths[0]);
         if self.window.handle.is_some() {
             let (message, detail, button) = self.delete_prompt(&paths, permanent);
             self.show_confirm(&message, &detail, &button, move |ok| {

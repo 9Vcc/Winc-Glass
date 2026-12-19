@@ -298,11 +298,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
 
 /// 返回鼠标所在的链接（Markdown 预览、终端）的提示；鼠标不在链接上时为 `None`。
 fn link_tip(app: &App) -> Option<(Rect, String)> {
-    let key = if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl"
-    };
+    let key = "Ctrl";
     Some(match app.pointer.hover {
         Hover::TerminalLink(..) => {
             let (anchor, target) = app.terminal_link_tip()?;

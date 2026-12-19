@@ -20,11 +20,7 @@ pub(super) struct Relay {
     /// 交给命令的地址，写进环境变量 [`ASKPASS_SOCKET`](crate::remote::ASKPASS_SOCKET)。
     address: std::ffi::OsString,
     done: Arc<AtomicBool>,
-    /// Unix 上套接字所在的临时目录。
-    #[cfg(unix)]
-    dir: std::path::PathBuf,
     /// Windows 上监听的本机地址。
-    #[cfg(windows)]
     local: std::net::SocketAddr,
 }
 
@@ -37,28 +33,6 @@ impl Relay {
     /// 建立通道并开始接受连接；`id` 是命令的请求号。
     pub(super) fn open(id: u32, job: &Arc<Job>, output: &Output) -> io::Result<Self> {
         let done = Arc::new(AtomicBool::new(false));
-        #[cfg(unix)]
-        let (relay, accept) = {
-            use std::os::unix::fs::DirBuilderExt;
-
-            let name = format!("winc-ask-{}-{id}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-            let socket = dir.join("ask");
-            let listener = std::os::unix::net::UnixListener::bind(&socket)?;
-            let relay = Self {
-                address: socket.into_os_string(),
-                done: Arc::clone(&done),
-                dir,
-            };
-            let accept = move || {
-                listener
-                    .accept()
-                    .map(|(stream, _)| (stream, None::<String>))
-            };
-            (relay, accept)
-        };
-        #[cfg(windows)]
         let (relay, accept) = {
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
             let local = listener.local_addr()?;
@@ -98,19 +72,11 @@ impl Relay {
 impl Drop for Relay {
     fn drop(&mut self) {
         self.done.store(true, Ordering::Relaxed);
-        #[cfg(unix)]
-        {
-            let _ = std::os::unix::net::UnixStream::connect(&self.address);
-            let _ = std::fs::remove_file(&self.address);
-            let _ = std::fs::remove_dir(&self.dir);
-        }
-        #[cfg(windows)]
         let _ = std::net::TcpStream::connect(self.local);
     }
 }
 
 /// 返回一个随机的口令（32 位十六进制）。
-#[cfg(windows)]
 fn token() -> String {
     use std::hash::{BuildHasher, RandomState};
 
@@ -179,9 +145,6 @@ pub fn answer_from_server(prompt: &[u8]) -> io::Result<Option<Vec<u8>>> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no askpass socket"))?;
     let mode = std::env::var_os("SSH_ASKPASS_PROMPT").unwrap_or_default();
     let mut message = Vec::new();
-    #[cfg(unix)]
-    let mut stream = std::os::unix::net::UnixStream::connect(&address)?;
-    #[cfg(windows)]
     let mut stream = {
         let address = address.to_string_lossy();
         let (local, token) = address

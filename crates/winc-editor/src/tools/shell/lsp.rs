@@ -220,13 +220,13 @@ impl Shell {
         };
         let (mut name, args) =
             split_command(configured, &LspPlace::Local, local_home().as_deref())?;
-        if plugin && cfg!(windows) {
+        if plugin && true {
             name = winc_config::plugin::windows_program(&name).into_owned();
         }
         let path = Path::new(&name);
-        let program = if names_a_path(&name, cfg!(windows)) {
+        let program = if names_a_path(&name, true) {
             (!winc_backend::is_remote(path) && is_executable(path)).then(|| path.to_owned())
-        } else if plugin && cfg!(windows) {
+        } else if plugin && true {
             self.find_exact(&name)
         } else {
             self.find(&name)

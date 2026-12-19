@@ -474,8 +474,6 @@ impl App {
         let listed = std::mem::take(
             &mut *(self.status.folders.lock()).unwrap_or_else(PoisonError::into_inner),
         );
-        #[cfg(target_os = "macos")]
-        let listed = self.show_crumb_menu(listed);
         let Some(popup) = self.popup_mut() else {
             return;
         };

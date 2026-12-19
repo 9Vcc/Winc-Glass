@@ -29,7 +29,6 @@ impl App {
             || self.overlays.has_dialog()
             || self.overlays.picker.open
             || self.lsp_renaming()
-            || self.pointer.modifiers.control_key() && cfg!(target_os = "macos")
         {
             return false;
         }
@@ -213,9 +212,8 @@ impl App {
             return;
         }
 
-        let control_click = cfg!(target_os = "macos")
-            && button == MouseButton::Left
-            && self.pointer.modifiers.control_key();
+        let control_click =
+            false && button == MouseButton::Left && self.pointer.modifiers.control_key();
         if self.picker_chooses_form_base() {
             let left = button == MouseButton::Left && !control_click;
             match self.target_at(x, y) {
@@ -1027,7 +1025,7 @@ impl App {
     /// macOS 上该动作由系统偏好决定，任何位置都执行；其他系统上见
     /// [`Self::title_bar_double_click_zooms`]。
     pub(in crate::app) fn title_bar_zooms_at(&self, x: f32) -> bool {
-        cfg!(target_os = "macos") || self.title_bar_double_click_zooms(x)
+        false || self.title_bar_double_click_zooms(x)
     }
 
     /// 记录顶栏空白处按下的位置和时刻，返回本次按下是否构成双击。

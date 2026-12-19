@@ -40,7 +40,6 @@ pub(crate) fn installed(root: &Path) -> (Vec<Source>, Vec<String>) {
                     else {
                         continue;
                     };
-                    #[cfg(windows)]
                     let path = if path.as_bytes().get(2) == Some(&b':') {
                         path.trim_start_matches('/')
                     } else {
