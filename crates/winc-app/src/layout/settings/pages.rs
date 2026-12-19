@@ -630,8 +630,7 @@ impl Setting {
             | S::HotExit
             | S::CloseWithoutSaving
             | S::ConfirmClose
-            | S::CloseWhenEmpty
-            | S::QuitOnLastWindowClose => SettingsPage::General,
+            | S::CloseWhenEmpty => SettingsPage::General,
             S::Proxy | S::ProxyGit | S::ProxyAi => SettingsPage::General,
             S::CheckUpdates | S::UpdateSource => SettingsPage::About,
             S::Theme

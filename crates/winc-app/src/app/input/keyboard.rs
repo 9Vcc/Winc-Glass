@@ -1088,9 +1088,7 @@ impl App {
         let shift = self.pointer.modifiers.shift_key();
         let unit = if cmd { Unit::Word } else { Unit::Char };
 
-        if (cmd && base == "v")
-            || (shift && event.logical_key == Key::Named(NamedKey::Insert))
-        {
+        if (cmd && base == "v") || (shift && event.logical_key == Key::Named(NamedKey::Insert)) {
             return self.paste();
         }
 
