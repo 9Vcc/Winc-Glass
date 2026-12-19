@@ -2,6 +2,44 @@
 
 use super::*;
 
+#[test]
+fn release_notes_and_update_pages_never_point_at_upstream() {
+    let cnb = crate::updates::cnb_repo();
+    for locale in [
+        winc_i18n::Locale::EnUs,
+        winc_i18n::Locale::ZhCn,
+        winc_i18n::Locale::ZhHant,
+    ] {
+        let github = notes_url(UpdateSource::GitHub, locale);
+        assert!(
+            github.starts_with(
+                "https://raw.githubusercontent.com/9Vcc/Winc-Glass/winc-glass/release/notes/"
+            ),
+            "{github}"
+        );
+        let notes = notes_url(UpdateSource::Cnb, locale);
+        assert!(
+            notes.starts_with(&format!(
+                "https://cnb.cool/{cnb}/-/git/raw/main/release/notes/"
+            )),
+            "{notes}"
+        );
+        for url in [github, notes] {
+            assert!(!url.contains("DEEIX-AI"), "{url}");
+            assert!(!url.contains("winc.si"), "{url}");
+        }
+    }
+    for source in [UpdateSource::GitHub, UpdateSource::Cnb] {
+        for url in [
+            crate::updates::releases_page(source),
+            crate::updates::downloads_page(source),
+        ] {
+            assert!(!url.contains("DEEIX-AI"), "{url}");
+            assert!(!url.contains("winc.si"), "{url}");
+        }
+    }
+}
+
 /// 三个版本的更新日志，从新到旧。
 #[test]
 fn images_and_html_are_made_inert_outside_code() {
