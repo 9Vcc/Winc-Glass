@@ -53,9 +53,35 @@ jobs:
     if: >-
       github.repository == '9Vcc/Winc-Glass'
       && (inputs.release_tag == '' || github.ref_type == 'tag')
-    uses: ./.github/workflows/release-prepare.yml
-    with:
-      release-tag: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      source-sha: ${{ steps.source.outputs.sha }}
+      release-tag: ${{ steps.source.outputs.release-tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify source
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs';
+          import { currentReleaseSource } from './release/common/source.mjs';
+          import { workspaceVersion } from './release/common/version.mjs';
+          const { sha, releaseTag: tag } = currentReleaseSource();
+          const version = workspaceVersion();
+          if (tag && tag !== `v${version}`) throw new Error(`Tag ${tag} does not match the VERSION file ${version}`);
+          const channel = version.includes('-') ? 'beta' : 'stable';
+          appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\nrelease-tag=${tag}\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Source: ${sha}\n\nVersion: ${version} (${channel})\n`);
+          JS
+      # Builds use --locked, so a Cargo.lock that does not match Cargo.toml fails here first.
+      - name: Check Cargo.lock
+        run: cargo metadata --locked --format-version 1 > /dev/null
 
   windows-servers:
     name: Windows remote servers
