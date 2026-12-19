@@ -40,7 +40,21 @@ fn release_notes_and_update_pages_never_point_at_upstream() {
     }
 }
 
-/// 三个版本的更新日志，从新到旧。
+/// 仓库里的更新日志必须能直接点开显示：第一个非空行就是当前版本的标题。
+#[test]
+fn shipped_release_notes_start_with_the_current_version() {
+    let notes = [
+        ("en", include_str!("../../../../release/notes/en.md")),
+        ("zh-cn", include_str!("../../../../release/notes/zh-cn.md")),
+    ];
+    for (locale, text) in notes {
+        assert!(
+            select(text, &Scope::Since(None), winc_version::VERSION, "missing").is_some(),
+            "{locale}: release notes do not start with the current version heading"
+        );
+    }
+}
+
 #[test]
 fn images_and_html_are_made_inert_outside_code() {
     let made = |text: &str| inert(text);

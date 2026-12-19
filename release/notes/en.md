@@ -1,5 +1,3 @@
-# Winc Glass release notes
-
 ## 0.3.800 · 2026-12-20
 
 ### What's changed
