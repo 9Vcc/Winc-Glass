@@ -111,18 +111,18 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} CONF config
   !insertmacro ${Action} CPP c
   !insertmacro ${Action} CPPM c
-  !insertmacro ${Action} CS code
+  !insertmacro ${Action} CS csharp
   !insertmacro ${Action} CSPROJ markup
   !insertmacro ${Action} CSS style
   !insertmacro ${Action} CSV table
-  !insertmacro ${Action} CSX code
+  !insertmacro ${Action} CSX csharp
   !insertmacro ${Action} CTS typescript
   !insertmacro ${Action} CU c
   !insertmacro ${Action} CUE code
   !insertmacro ${Action} CUH c
   !insertmacro ${Action} CXX c
   !insertmacro ${Action} D code
-  !insertmacro ${Action} DART code
+  !insertmacro ${Action} DART dart
   !insertmacro ${Action} DESKTOP config
   !insertmacro ${Action} DI code
   !insertmacro ${Action} DIFF text
@@ -131,7 +131,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} DPR code
   !insertmacro ${Action} DTS code
   !insertmacro ${Action} DTSI code
-  !insertmacro ${Action} DTX markup
+  !insertmacro ${Action} DTX latex
   !insertmacro ${Action} EDN code
   !insertmacro ${Action} EL code
   !insertmacro ${Action} ELM code
@@ -161,7 +161,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} G4 code
   !insertmacro ${Action} GAWK script
   !insertmacro ${Action} GD code
-  !insertmacro ${Action} GEMSPEC code
+  !insertmacro ${Action} GEMSPEC ruby
   !insertmacro ${Action} GEOJSON json
   !insertmacro ${Action} GEOM code
   !insertmacro ${Action} GITIGNORE text
@@ -186,8 +186,8 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} HRL code
   !insertmacro ${Action} HS code
   !insertmacro ${Action} HSC code
-  !insertmacro ${Action} HTM markup
-  !insertmacro ${Action} HTML markup
+  !insertmacro ${Action} HTM html
+  !insertmacro ${Action} HTML html
   !insertmacro ${Action} HTTP code
   !insertmacro ${Action} HXX c
   !insertmacro ${Action} INF config
@@ -199,7 +199,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} IXX c
   !insertmacro ${Action} J2 markup
   !insertmacro ${Action} JAI code
-  !insertmacro ${Action} JAVA code
+  !insertmacro ${Action} JAVA java
   !insertmacro ${Action} JBUILDER code
   !insertmacro ${Action} JINJA markup
   !insertmacro ${Action} JINJA2 markup
@@ -215,8 +215,8 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} KDL config
   !insertmacro ${Action} KML markup
   !insertmacro ${Action} KSH script
-  !insertmacro ${Action} KT code
-  !insertmacro ${Action} KTS code
+  !insertmacro ${Action} KT kotlin
+  !insertmacro ${Action} KTS kotlin
   !insertmacro ${Action} LEAN code
   !insertmacro ${Action} LESS style
   !insertmacro ${Action} LIQUID markup
@@ -226,9 +226,9 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} LOG text
   !insertmacro ${Action} LPR code
   !insertmacro ${Action} LSP code
-  !insertmacro ${Action} LTX markup
-  !insertmacro ${Action} LUA code
-  !insertmacro ${Action} LUAU code
+  !insertmacro ${Action} LTX latex
+  !insertmacro ${Action} LUA lua
+  !insertmacro ${Action} LUAU lua
   !insertmacro ${Action} M code
   !insertmacro ${Action} MAK script
   !insertmacro ${Action} MARKDOWN markdown
@@ -265,20 +265,20 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} ODIN code
   !insertmacro ${Action} PAS code
   !insertmacro ${Action} PATCH text
-  !insertmacro ${Action} PDF text
-  !insertmacro ${Action} PHP code
-  !insertmacro ${Action} PHP3 code
-  !insertmacro ${Action} PHP4 code
-  !insertmacro ${Action} PHP5 code
-  !insertmacro ${Action} PHP8 code
-  !insertmacro ${Action} PHPS code
-  !insertmacro ${Action} PHTML code
+  !insertmacro ${Action} PDF pdf
+  !insertmacro ${Action} PHP php
+  !insertmacro ${Action} PHP3 php
+  !insertmacro ${Action} PHP4 php
+  !insertmacro ${Action} PHP5 php
+  !insertmacro ${Action} PHP8 php
+  !insertmacro ${Action} PHPS php
+  !insertmacro ${Action} PHTML php
   !insertmacro ${Action} PL code
   !insertmacro ${Action} PLG code
   !insertmacro ${Action} PLIST markup
   !insertmacro ${Action} PM code
   !insertmacro ${Action} POD code
-  !insertmacro ${Action} PODSPEC code
+  !insertmacro ${Action} PODSPEC ruby
   !insertmacro ${Action} PP code
   !insertmacro ${Action} PRISMA code
   !insertmacro ${Action} PROLOG code
@@ -294,9 +294,9 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} PYI python
   !insertmacro ${Action} PYX python
   !insertmacro ${Action} R code
-  !insertmacro ${Action} RAKE code
-  !insertmacro ${Action} RB code
-  !insertmacro ${Action} RBI code
+  !insertmacro ${Action} RAKE ruby
+  !insertmacro ${Action} RB ruby
+  !insertmacro ${Action} RBI ruby
   !insertmacro ${Action} REST code
   !insertmacro ${Action} RESX markup
   !insertmacro ${Action} RKT code
@@ -318,7 +318,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} SLD code
   !insertmacro ${Action} SOL code
   !insertmacro ${Action} SPARQL code
-  !insertmacro ${Action} SQL code
+  !insertmacro ${Action} SQL sql
   !insertmacro ${Action} SS code
   !insertmacro ${Action} STAR python
   !insertmacro ${Action} STORYBOARD markup
@@ -328,14 +328,14 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} SVELTE markup
   !insertmacro ${Action} SVG markup
   !insertmacro ${Action} SVH code
-  !insertmacro ${Action} SWIFT code
+  !insertmacro ${Action} SWIFT swift
   !insertmacro ${Action} T code
   !insertmacro ${Action} TAB table
   !insertmacro ${Action} TARGETS markup
   !insertmacro ${Action} TCL code
   !insertmacro ${Action} TESC code
   !insertmacro ${Action} TESE code
-  !insertmacro ${Action} TEX markup
+  !insertmacro ${Action} TEX latex
   !insertmacro ${Action} TEXTILE markup
   !insertmacro ${Action} TF code
   !insertmacro ${Action} TFTEST code
@@ -374,7 +374,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} WXSS style
   !insertmacro ${Action} XAML markup
   !insertmacro ${Action} XCSCHEME markup
-  !insertmacro ${Action} XHTML markup
+  !insertmacro ${Action} XHTML html
   !insertmacro ${Action} XIB markup
   !insertmacro ${Action} XML markup
   !insertmacro ${Action} XSD markup

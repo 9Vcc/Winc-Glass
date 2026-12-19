@@ -9,11 +9,11 @@
 <?define MarkdownTypes = MARKDOWN;MD;MDOWN;MDX;MKD;MKDN?>
 <?define JsonTypes = GEOJSON;JSON;JSON5;JSONC;JSONL;NDJSON;WEBMANIFEST?>
 <?define ConfigTypes = CADDYFILE;CFG;CONF;DESKTOP;DOCKERFILE;ENV;GODOT;INF;INI;KDL;NGINX;PROPERTIES;SERVICE;TOML;TRES;TSCN;YAML;YML?>
-<?define MarkupTypes = ASTRO;ATOM;AXAML;BIB;CLS;CSPROJ;DTX;FSPROJ;HAML;HANDLEBARS;HBS;HTM;HTML;J2;JINJA;JINJA2;KML;LIQUID;LTX;MUSTACHE;NJK;NUNJUCKS;NUSPEC;PLIST;PROPS;RESX;RSS;STORYBOARD;STY;SVELTE;SVG;TARGETS;TEX;TEXTILE;VBPROJ;VCXPROJ;VUE;WSDL;WXML;XAML;XCSCHEME;XHTML;XIB;XML;XSD;XSL;XSLT?>
+<?define MarkupTypes = ASTRO;ATOM;AXAML;BIB;CLS;CSPROJ;FSPROJ;HAML;HANDLEBARS;HBS;J2;JINJA;JINJA2;KML;LIQUID;MUSTACHE;NJK;NUNJUCKS;NUSPEC;PLIST;PROPS;RESX;RSS;STORYBOARD;STY;SVELTE;SVG;TARGETS;TEXTILE;VBPROJ;VCXPROJ;VUE;WSDL;WXML;XAML;XCSCHEME;XIB;XML;XSD;XSL;XSLT?>
 <?define StyleTypes = CSS;LESS;SASS;SCSS;WXSS?>
 <?define ScriptTypes = ASH;AWK;BASH;FISH;GAWK;JUST;KSH;MAK;MK;NU;PS1;PSD1;PSM1;SH;VIM;ZSH?>
 <?define TableTypes = CSV;TAB;TSV?>
-<?define TextTypes = ADOC;ASCIIDOC;DIFF;EPUB;GITIGNORE;LOCK;LOG;PATCH;PDF;RST;TXT?>
+<?define TextTypes = ADOC;ASCIIDOC;DIFF;EPUB;GITIGNORE;LOCK;LOG;PATCH;RST;TXT?>
 <?define JavascriptTypes = CJS;JS;JSX;MJS?>
 <?define TypescriptTypes = CTS;MTS;TS;TSX?>
 <?define PythonTypes = BAZEL;BZL;PXD;PY;PYI;PYX;STAR?>
@@ -21,9 +21,21 @@
 <?define GoTypes = GO?>
 <?define CTypes = C;CC;CPP;CPPM;CU;CUH;CXX;H;HH;HPP;HXX;INL;INO;IPP;IXX;TPP?>
 <?define ProjectTypes = CODE-WORKSPACE;IPR;SUBLIME-PROJECT;WINC-PROJECT?>
-<?define CodeTypes = ADA;ADB;ADS;ASD;ASL;ASM;BAS;BB;CJ;CL;CLJ;CLJC;CLJS;CMAKE;COMP;CS;CSX;CUE;D;DART;DI;DPK;DPR;DTS;DTSI;EDN;EL;ELM;ERL;ESCRIPT;ETS;EX;EXS;F;F03;F08;F18;F77;F90;F95;FOR;FRAG;FS;FSI;FSX;FX;FXH;G4;GD;GEMSPEC;GEOM;GLEAM;GLSL;GQL;GRADLE;GRAPHQL;GRAPHQLS;GROOVY;HCL;HLSL;HLSLI;HRL;HS;HSC;HTTP;JAI;JAVA;JBUILDER;JL;JQ;KT;KTS;LEAN;LISP;LL;LPR;LSP;LUA;LUAU;M;MBT;MBTI;MERMAID;ML;MLI;MLL;MLY;MM;MMD;NASM;NIM;NIMBLE;NIMS;NIX;NOMAD;ODIN;PAS;PHP;PHP3;PHP4;PHP5;PHP8;PHPS;PHTML;PL;PLG;PM;POD;PODSPEC;PP;PRISMA;PROLOG;PROTO;PSGI;R;RAKE;RB;RBI;REST;RKT;ROCKSPEC;RPROFILE;RQ;S;SBT;SC;SCALA;SCM;SLD;SOL;SPARQL;SQL;SS;SV;SVH;SWIFT;T;TCL;TESC;TESE;TF;TFTEST;TFVARS;THRIFT;TK;TYP;V;VALA;VAPI;VB;VERT;VH;VHD;VHDL;WAST;WAT;WGSL;WXS;ZIG;ZON?>
-<?define IconNames = markdown;json;config;markup;style;script;table;text;javascript;typescript;python;rust;go;c;code;project;file?>
-<?define FileTypes = $(var.MarkdownTypes);$(var.JsonTypes);$(var.ConfigTypes);$(var.MarkupTypes);$(var.StyleTypes);$(var.ScriptTypes);$(var.TableTypes);$(var.TextTypes);$(var.JavascriptTypes);$(var.TypescriptTypes);$(var.PythonTypes);$(var.RustTypes);$(var.GoTypes);$(var.CTypes);$(var.CodeTypes);$(var.ProjectTypes)?>
+<?define CodeTypes = ADA;ADB;ADS;ASD;ASL;ASM;BAS;BB;CJ;CL;CLJ;CLJC;CLJS;CMAKE;COMP;CUE;D;DI;DPK;DPR;DTS;DTSI;EDN;EL;ELM;ERL;ESCRIPT;ETS;EX;EXS;F;F03;F08;F18;F77;F90;F95;FOR;FRAG;FS;FSI;FSX;FX;FXH;G4;GD;GEOM;GLEAM;GLSL;GQL;GRADLE;GRAPHQL;GRAPHQLS;GROOVY;HCL;HLSL;HLSLI;HRL;HS;HSC;HTTP;JAI;JBUILDER;JL;JQ;LEAN;LISP;LL;LPR;LSP;M;MBT;MBTI;MERMAID;ML;MLI;MLL;MLY;MM;MMD;NASM;NIM;NIMBLE;NIMS;NIX;NOMAD;ODIN;PAS;PL;PLG;PM;POD;PP;PRISMA;PROLOG;PROTO;PSGI;R;REST;RKT;ROCKSPEC;RPROFILE;RQ;S;SBT;SC;SCALA;SCM;SLD;SOL;SPARQL;SS;SV;SVH;T;TCL;TESC;TESE;TF;TFTEST;TFVARS;THRIFT;TK;TYP;V;VALA;VAPI;VB;VERT;VH;VHD;VHDL;WAST;WAT;WGSL;WXS;ZIG;ZON?>
+<?define JavaTypes = JAVA?>
+<?define KotlinTypes = KT;KTS?>
+<?define CSharpTypes = CS;CSX?>
+<?define PhpTypes = PHP;PHP3;PHP4;PHP5;PHP8;PHPS;PHTML?>
+<?define RubyTypes = GEMSPEC;PODSPEC;RAKE;RB;RBI?>
+<?define SwiftTypes = SWIFT?>
+<?define LuaTypes = LUA;LUAU?>
+<?define DartTypes = DART?>
+<?define SqlTypes = SQL?>
+<?define HtmlTypes = HTM;HTML;XHTML?>
+<?define LatexTypes = DTX;LTX;TEX?>
+<?define PdfTypes = PDF?>
+<?define IconNames = markdown;json;config;markup;style;script;table;text;javascript;typescript;python;rust;go;c;code;project;file;java;csharp;kotlin;php;ruby;swift;lua;dart;sql;html;latex;pdf?>
+<?define FileTypes = $(var.MarkdownTypes);$(var.JsonTypes);$(var.ConfigTypes);$(var.MarkupTypes);$(var.StyleTypes);$(var.ScriptTypes);$(var.TableTypes);$(var.TextTypes);$(var.JavascriptTypes);$(var.TypescriptTypes);$(var.PythonTypes);$(var.RustTypes);$(var.GoTypes);$(var.CTypes);$(var.CodeTypes);$(var.ProjectTypes);$(var.HtmlTypes);$(var.LatexTypes);$(var.PdfTypes);$(var.CSharpTypes);$(var.JavaTypes);$(var.KotlinTypes);$(var.PhpTypes);$(var.RubyTypes);$(var.SwiftTypes);$(var.LuaTypes);$(var.DartTypes);$(var.SqlTypes)?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
   <!-- UUIDv5(DNS, com.deeix.winc); keep this product family stable across releases. -->
@@ -158,6 +170,66 @@
             <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_project]" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
             <?endforeach?>
+            <?foreach Type in $(var.JavaTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_java]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.CSharpTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_csharp]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.KotlinTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_kotlin]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.PhpTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_php]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.RubyTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_ruby]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.SwiftTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_swift]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.LuaTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_lua]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.DartTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_dart]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.SqlTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_sql]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.HtmlTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_html]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.LatexTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_latex]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
+            <?foreach Type in $(var.PdfTypes)?>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_pdf]" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
+            <?endforeach?>
           </Component>
           <!-- Optional, on by default: lists the ProgIDs under the types. A handler listed there
                makes Windows ask once which program to use. Install with ADDLOCAL=Main to leave it
@@ -238,7 +310,7 @@
       <ComponentRef Id="FileAssociations"/><ComponentRef Id="UrlScheme"/><ComponentRef Id="AppPath"/>
       <ComponentRef Id="CommandLine"/><ComponentRef Id="CommandLineCmd"/>
       <ComponentRef Id="License"/><ComponentRef Id="Notice"/><ComponentRef Id="StartMenu"/>
-      <ComponentRef Id="Icon_markdown"/><ComponentRef Id="Icon_json"/><ComponentRef Id="Icon_config"/><ComponentRef Id="Icon_markup"/><ComponentRef Id="Icon_style"/><ComponentRef Id="Icon_script"/><ComponentRef Id="Icon_table"/><ComponentRef Id="Icon_text"/><ComponentRef Id="Icon_javascript"/><ComponentRef Id="Icon_typescript"/><ComponentRef Id="Icon_python"/><ComponentRef Id="Icon_rust"/><ComponentRef Id="Icon_go"/><ComponentRef Id="Icon_c"/><ComponentRef Id="Icon_code"/><ComponentRef Id="Icon_project"/><ComponentRef Id="Icon_file"/>
+      <ComponentRef Id="Icon_markdown"/><ComponentRef Id="Icon_json"/><ComponentRef Id="Icon_config"/><ComponentRef Id="Icon_markup"/><ComponentRef Id="Icon_style"/><ComponentRef Id="Icon_script"/><ComponentRef Id="Icon_table"/><ComponentRef Id="Icon_text"/><ComponentRef Id="Icon_javascript"/><ComponentRef Id="Icon_typescript"/><ComponentRef Id="Icon_python"/><ComponentRef Id="Icon_rust"/><ComponentRef Id="Icon_go"/><ComponentRef Id="Icon_c"/><ComponentRef Id="Icon_code"/><ComponentRef Id="Icon_project"/><ComponentRef Id="Icon_file"/><ComponentRef Id="Icon_java"/><ComponentRef Id="Icon_csharp"/><ComponentRef Id="Icon_kotlin"/><ComponentRef Id="Icon_php"/><ComponentRef Id="Icon_ruby"/><ComponentRef Id="Icon_swift"/><ComponentRef Id="Icon_lua"/><ComponentRef Id="Icon_dart"/><ComponentRef Id="Icon_sql"/><ComponentRef Id="Icon_html"/><ComponentRef Id="Icon_latex"/><ComponentRef Id="Icon_pdf"/>
     </Feature>
     <Feature Id="ContextMenu" Title="Explorer context menu" Level="1000">
       <Condition Level="1">WIX_UPGRADE_DETECTED</Condition>
