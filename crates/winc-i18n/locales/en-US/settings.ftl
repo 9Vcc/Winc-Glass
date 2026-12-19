@@ -557,6 +557,7 @@ settings-updates-error-write = Couldn’t write to “{ $path }”: { $error }
 settings-updates-error-tool = Couldn’t run curl or wget: { $error }
 settings-updates-error-size = The download has the wrong size ({ $expected } bytes expected, { $actual } received)
 settings-updates-error-signature = The signature of the download does not match
+settings-updates-error-checksum = The checksum of the download does not match
 settings-trim-trailing-whitespace-desc = Remove spaces and tabs at line ends before saving, except in Markdown; .editorconfig takes precedence
 settings-insert-final-newline-desc = End files with a line break before saving; .editorconfig takes precedence
 settings-format-on-save-desc = Format files with the chosen formatter before saving

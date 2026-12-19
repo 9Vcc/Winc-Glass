@@ -134,7 +134,9 @@ impl App {
         self.settings.selected = Setting::Updates;
         match self.update_action() {
             UpdateAction::None | UpdateAction::Busy | UpdateAction::Downloading => {}
-            UpdateAction::Check => crate::updates::check(),
+            UpdateAction::Check => {
+                crate::updates::check(self.config.update_source.unwrap_or_default());
+            }
             UpdateAction::Install | UpdateAction::Retry | UpdateAction::Restart => {
                 self.update_now()
             }

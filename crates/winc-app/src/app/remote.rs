@@ -492,19 +492,35 @@ enum Signal {
 /// 连接状况变化的通知。
 type Notify = Arc<dyn Fn(Signal) + Send + Sync>;
 
-/// 建立到 `target` 的连接并登记；`ssh` 的输入请求交给 `listener`，没有时不允许它提问。连接
-/// 状况变化时调用 `notify`。
-fn connect(
-    target: &Target,
+/// 建立连接和打开远端目录共用的参数。
+struct Session<'a> {
+    /// 是否在远端主机上写终端集成脚本。
     integrate: bool,
-    listener: Option<&Listener>,
-    notify: Option<&Notify>,
-    abort: &remote::Abort,
-    report: &dyn Fn(Stage),
-) -> Result<(), String> {
+    /// 下载远端服务进程所用的更新来源。
+    source: winc_config::UpdateSource,
+    /// `ssh` 的输入请求交给它；没有时不允许它提问。
+    listener: Option<&'a Listener>,
+    /// 连接状况变化时调用它。
+    notify: Option<&'a Notify>,
+    /// 取消连接。
+    abort: &'a remote::Abort,
+    /// 报告连接到达的阶段。
+    report: &'a dyn Fn(Stage),
+}
+
+/// 建立到 `target` 的连接并登记。
+fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
+    let Session {
+        integrate,
+        source,
+        listener,
+        notify,
+        abort,
+        report,
+    } = *session;
     let deploy = Deploy {
         dir: hosts::server_dir(target).unwrap_or_default(),
-        programs: programs::programs(),
+        programs: programs::programs(source),
     };
     if deploy.programs.is_empty() {
         return Err(t!("workspace-remote-no-server").to_owned());
@@ -709,15 +725,8 @@ fn turn(target: &Target) -> Arc<Mutex<()>> {
 }
 
 /// 连接 `target`（已有连接时沿用）并取得 `folder` 的虚拟路径。
-fn open(
-    target: &Target,
-    integrate: bool,
-    folder: &str,
-    listener: Option<&Listener>,
-    notify: Option<&Notify>,
-    abort: &remote::Abort,
-    report: &dyn Fn(Stage),
-) -> Outcome {
+fn open(target: &Target, folder: &str, session: Session<'_>) -> Outcome {
+    let abort = session.abort;
     if abort.is_aborted() {
         return Err(t!("workspace-remote-canceled").to_owned());
     }
@@ -734,13 +743,13 @@ fn open(
     };
     let existing = remote::is_connected(target);
     if !existing {
-        connect(target, integrate, listener, notify, abort, report)?;
+        connect(target, &session)?;
     }
     match resolve(target, folder, abort) {
         Ok(outcome) => outcome,
         // 沿用的连接已经中断：重新连接一次。用户取消之后不再连接。
         Err(_) if existing && !abort.is_aborted() => {
-            connect(target, integrate, listener, notify, abort, report)?;
+            connect(target, &session)?;
             resolve(target, folder, abort).map_err(|e| e.to_string())?
         }
         Err(error) => Err(error.to_string()),
@@ -758,9 +767,10 @@ impl App {
     pub(in crate::app) fn prepare_remote_servers(&self, startup: bool) {
         static STARTED: std::sync::Once = std::sync::Once::new();
         let prefetch = self.remote_enabled();
+        let source = self.config.update_source.unwrap_or_default();
         match startup {
-            true => STARTED.call_once(|| programs::maintain(prefetch)),
-            false => programs::maintain(prefetch),
+            true => STARTED.call_once(|| programs::maintain(prefetch, source)),
+            false => programs::maintain(prefetch, source),
         }
     }
 
@@ -1046,6 +1056,7 @@ impl App {
         let staged = wake.clone();
         let questions = self.remote.questions.0.clone();
         let integrate = self.config.terminal_shell_integration != Some(false);
+        let source = self.config.update_source.unwrap_or_default();
         self.spawn_blocking_then(UserEvent::RemoteConnected, move || {
             // 端点只在连接期间存在，`listener` 在任务结束时被丢弃。
             let notify = wake.clone().map(|proxy| {
@@ -1079,10 +1090,15 @@ impl App {
                     let _ = proxy.send_event(UserEvent::RemoteStage);
                 }
             };
-            let (listener, notify) = (listener.as_ref(), notify.as_ref());
-            let outcome = open(
-                &target, integrate, &folder, listener, notify, &abort, &report,
-            );
+            let session = Session {
+                integrate,
+                source,
+                listener: listener.as_ref(),
+                notify: notify.as_ref(),
+                abort: &abort,
+                report: &report,
+            };
+            let outcome = open(&target, &folder, session);
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
         });
     }

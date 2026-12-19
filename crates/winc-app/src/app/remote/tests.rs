@@ -187,15 +187,20 @@ Host -oProxyCommand=x a;b
 #[ignore = "需要一台可以免输入登录的主机"]
 fn over_ssh() {
     let target = Target::new(&std::env::var("WINC_TEST_SSH_TARGET").unwrap()).unwrap();
+    let abort = remote::Abort::default();
+    let report = |_| {};
     let visit = |folder| {
         open(
             &target,
-            true,
             folder,
-            None,
-            None,
-            &remote::Abort::default(),
-            &|_| {},
+            Session {
+                integrate: true,
+                source: winc_config::UpdateSource::GitHub,
+                listener: None,
+                notify: None,
+                abort: &abort,
+                report: &report,
+            },
         )
     };
     let home = visit("~").unwrap().into_folder();

@@ -2,8 +2,8 @@
 //!
 //! 发布的版本在构建时记下各个系统的服务进程（[`MANIFEST`]：系统、字节数和 SHA-256），安装包中
 //! 不附带它们。远端缺少当前版本、要求上传时才取出那一个程序：先找安装位置（见
-//! [`server_dirs`]，离线安装包和发行版的附加包放在这里），再找本机的缓存，都没有时从更新通道
-//! 下载，核对字节数和 SHA-256 后存入缓存。远端主机不需要联网。
+//! [`server_dirs`]，离线安装包和发行版的附加包放在这里），再找本机的缓存，都没有时从当前
+//! 更新来源的 Release 下载，核对字节数和 SHA-256 后存入缓存。远端主机不需要联网。
 //!
 //! 没有记下清单的构建（开发时）沿用安装位置中的程序，连接时读出它们的内容。
 
@@ -118,7 +118,7 @@ fn cache_root() -> Option<PathBuf> {
 ///
 /// 有清单时只用清单中的字节数和摘要，内容在远端要求上传时才取出（见 [`fetch`]）；没有清单时
 /// 读出安装位置中的各个程序。
-pub(super) fn programs() -> Vec<Program> {
+pub(super) fn programs(source: winc_config::UpdateSource) -> Vec<Program> {
     let listed = parse_manifest(MANIFEST.unwrap_or_default());
     if listed.is_empty() {
         return installed_programs();
@@ -128,7 +128,7 @@ pub(super) fn programs() -> Vec<Program> {
             system: listed.system.clone(),
             digest: listed.digest().to_owned(),
             size: listed.size,
-            fetch: Arc::new(move || fetch(&listed)),
+            fetch: Arc::new(move || fetch(&listed, source)),
         })
         .collect()
 }
@@ -167,7 +167,7 @@ fn installed_programs() -> Vec<Program> {
 /// # Errors
 ///
 /// 下载失败或下载的内容不对时返回给用户看的原因。
-fn fetch(listed: &Listed) -> Result<Vec<u8>, String> {
+fn fetch(listed: &Listed, source: winc_config::UpdateSource) -> Result<Vec<u8>, String> {
     let name = format!("{SERVER_PREFIX}{}", listed.system);
     let cached = cache_root().map(|root| root.join(listed.digest()).join(&name));
     let places = server_dirs().into_iter().map(|dir| dir.join(&name));
@@ -177,7 +177,8 @@ fn fetch(listed: &Listed) -> Result<Vec<u8>, String> {
     {
         return Ok(content);
     }
-    let content = download(listed).map_err(|reason| offline_hint(listed, &name, &reason))?;
+    let content =
+        download(listed, source).map_err(|reason| offline_hint(listed, &name, &reason, source))?;
     if let Some(path) = &cached {
         store(path, &content);
     }
@@ -186,11 +187,13 @@ fn fetch(listed: &Listed) -> Result<Vec<u8>, String> {
 
 /// 下载 `listed` 失败（`reason`）时给用户看的说明：在能联网的电脑上取得这个程序，放进 Winc 查找
 /// 服务进程的目录（`name` 是放进去的文件名），即可离线连接。
-fn offline_hint(listed: &Listed, name: &str, reason: &str) -> String {
-    let channels = option_env!("WINC_UPDATE_CHANNELS").unwrap_or_default();
-    let Some(url) = server_url(channels, &listed.system) else {
-        return reason.to_owned();
-    };
+fn offline_hint(
+    listed: &Listed,
+    name: &str,
+    reason: &str,
+    source: winc_config::UpdateSource,
+) -> String {
+    let url = server_url(source, &listed.system);
     let dir = server_dirs().into_iter().next().unwrap_or_default();
     t!(
         "workspace-remote-server-offline",
@@ -204,7 +207,7 @@ fn offline_hint(listed: &Listed, name: &str, reason: &str) -> String {
 
 /// 在后台整理本机缓存的服务进程：删除其他版本的（见 [`prune`]）；`prefetch` 时（SSH 远程模块
 /// 打开着）预先取得 [`PREFETCH`] 的程序。没有清单的构建什么也不做。
-pub(crate) fn maintain(prefetch: bool) {
+pub(crate) fn maintain(prefetch: bool, source: winc_config::UpdateSource) {
     let listed = parse_manifest(MANIFEST.unwrap_or_default());
     let Some(root) = cache_root().filter(|_| !listed.is_empty()) else {
         return;
@@ -213,7 +216,7 @@ pub(crate) fn maintain(prefetch: bool) {
         prune(&root, &listed);
         if let Some(common) = listed.iter().find(|l| prefetch && l.system == PREFETCH) {
             // 下载失败不提示：连接时还会再取。
-            let _ = fetch(common);
+            let _ = fetch(common, source);
         }
     });
 }
@@ -228,15 +231,13 @@ fn read(path: &Path, listed: &Listed) -> Option<Vec<u8>> {
     listed.matches(&content).then_some(content)
 }
 
-/// 从更新通道下载 `listed`，核对字节数和 SHA-256。
+/// 从当前更新来源的 Release 下载 `listed`，核对字节数和 SHA-256。
 ///
 /// # Errors
 ///
-/// 这个构建没有更新通道、下载失败或内容不对时返回给用户看的原因。
-fn download(listed: &Listed) -> Result<Vec<u8>, String> {
-    let channels = option_env!("WINC_UPDATE_CHANNELS").unwrap_or_default();
-    let url =
-        server_url(channels, &listed.system).ok_or_else(|| t!("workspace-remote-no-server"))?;
+/// 下载失败或内容不对时返回给用户看的原因。
+fn download(listed: &Listed, source: winc_config::UpdateSource) -> Result<Vec<u8>, String> {
+    let url = server_url(source, &listed.system);
     let content = crate::web::fetch(&url, DOWNLOAD_TIMEOUT, Some(listed.size))
         .map_err(|failure| failure.message())?;
     if !listed.matches(&content) {
@@ -245,13 +246,12 @@ fn download(listed: &Listed) -> Result<Vec<u8>, String> {
     Ok(content)
 }
 
-/// 返回系统 `system` 的服务进程在更新通道中的地址：通道（`channels` 中的第一个，写法见
-/// `updates::feeds`）下的 `winc-server-<版本>-<系统>`。没有通道时返回 `None`。
-fn server_url(channels: &str, system: &str) -> Option<String> {
-    let (_, base) = channels.split_whitespace().next()?.split_once('=')?;
-    let base = base.trim_end_matches('/');
+/// 返回系统 `system` 的服务进程在当前更新来源 Release 中的地址。Release 中的文件名是
+/// `winc-server-<版本>-<系统>`（见 `release/common/servers.mjs`）。
+fn server_url(source: winc_config::UpdateSource, system: &str) -> String {
     let version = winc_version::VERSION;
-    (!base.is_empty()).then(|| format!("{base}/{SERVER_PREFIX}{version}-{system}"))
+    let name = format!("{SERVER_PREFIX}{version}-{system}");
+    crate::updates::download_url(source, version, &name)
 }
 
 /// 把下载的程序存入缓存 `path`：先写入临时文件再改名，中途失败不留下残缺的程序。失败时不存，

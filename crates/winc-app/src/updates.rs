@@ -1,25 +1,27 @@
-//! 应用内更新（macOS 以外的平台）：以 AppImage 运行时（`appimage`）、由安装包安装时
-//! （`installer`）检查新版本，下载核对后安装。其他安装方式（deb、rpm、Arch 包、Windows 便携版）
-//! 同样检查，找到新版本时只提醒，由下载页或包管理器取得（[`Delivery`]）。
+//! 应用内更新：从 GitHub 或 CNB 的 JSON 清单检查新版本，下载核对后安装。其他安装方式
+//! （Windows 便携版）同样检查，找到新版本时只提醒，由下载页或包管理器取得（[`Delivery`]）。
 //!
-//! 更新通道和 EdDSA 公钥在构建时由 `WINC_UPDATE_CHANNELS`、`WINC_UPDATE_PUBLIC_KEY` 给出，两者
-//! 都有才启用；应用在启动后 [`FIRST_CHECK`]、之后每隔 [`CHECK_INTERVAL`] 检查一次。用户选择
-//! 状态栏的提示后才下载（[`install`]），核对长度和签名后提示重新启动（[`restart`]）。
+//! 更新清单地址和 Ed25519 公钥可在构建时由 `WINC_UPDATE_GITHUB_MANIFEST`、
+//! `WINC_UPDATE_CNB_REPO`、`WINC_UPDATE_CNB_MANIFEST`、`WINC_UPDATE_PUBLIC_KEY` 给出；公钥
+//! 存在才启用。应用在启动后 [`FIRST_CHECK`]、之后每隔 [`CHECK_INTERVAL`] 检查一次，按
+//! `update.source` 选择来源。用户选择状态栏的提示后才下载（[`install`]），核对长度、SHA-256
+//! 和签名后提示重新启动（[`restart`]）。
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ed25519_dalek::{Signature, VerifyingKey};
+use sha2::{Digest, Sha256};
+use winc_config::{Json, UpdateSource};
 use winc_i18n::t;
 
 use crate::web::{Failure, curl, fetch, wget};
 use crate::winc::UpdateState;
 use installer as platform;
-pub use platform::FEED_FILE;
 
 /// 启动后第一次检查前的等待时间。
 ///
@@ -33,10 +35,14 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(86_400);
 ///
 /// 该值决定电脑从睡眠中恢复后最迟多久补上到期的检查；每次只读一次时钟。
 const CHECK_POLL: Duration = Duration::from_secs(600);
-/// 请求一个通道的 appcast 的等待上限（秒）。
+/// 请求更新清单的等待上限（秒）。
 ///
-/// 超过该时长仍未返回时，该通道按没有回应处理。
+/// 超过该时长仍未返回时按检查失败处理。
 const FEED_TIMEOUT: u64 = 15;
+/// 更新清单文件的大小上限（字节）。
+///
+/// 清单只有几百字节；限制大小，避免下载到意外的巨大内容。
+const MANIFEST_LIMIT: u64 = 1024 * 1024;
 /// 下载时读取已下载大小的间隔。
 ///
 /// 取 200 毫秒：进度每秒更新五次，看起来是连续的，读取文件大小的开销可以忽略。
@@ -45,12 +51,15 @@ const PROGRESS_POLL: Duration = Duration::from_millis(200);
 ///
 /// 超过该时长仍未返回时按下载失败处理；该时长按慢速网络下传输完整个安装包留出余量。
 const DOWNLOAD_TIMEOUT: u64 = 1800;
-/// appcast 中 Sparkle 扩展元素的 XML 命名空间。
-///
-/// appcast 格式来自 Sparkle，各更新项用该命名空间下的元素和属性描述。
-const SPARKLE: &str = "http://www.andymatuschak.org/xml-namespaces/sparkle";
+/// GitHub 更新清单的默认地址：最新正式 Release 的 `update-windows.json`。
+const GITHUB_MANIFEST: &str =
+    "https://github.com/9Vcc/Winc-Glass/releases/latest/download/update-windows.json";
+/// CNB 更新仓库的默认名称。
+const CNB_REPO: &str = "MR9vcc/WincGlass-Updater";
+/// 清单中本平台更新包所用的文件名。
+const MANIFEST_FILE: &str = "update-windows.json";
 
-/// appcast 中的一个更新包。
+/// 更新清单中的一个更新包。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     /// 版本号，如 `0.1.369`。
@@ -59,6 +68,8 @@ pub struct Item {
     pub url: String,
     /// 文件大小（字节）。
     pub length: u64,
+    /// 整个文件的 SHA-256，小写十六进制。
+    pub sha256: String,
     /// 整个文件的 Ed25519 签名。
     pub signature: [u8; 64],
 }
@@ -74,24 +85,21 @@ struct Hooks {
 /// 找到新版本以后怎样取得它。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
-    /// 由应用下载、核对后安装：AppImage 和 Windows 的安装包。
+    /// 由应用下载、核对后安装：Windows 的 NSIS 和 MSI 安装包。
     Install,
     /// 由 pacman 从 Winc 的软件源更新：Arch 包。
     Pacman,
     /// 由 Scoop 更新：Scoop 装的 Windows 便携版。
     Scoop,
-    /// 只提醒，从下载页取得：deb、rpm 和 Windows 便携版。
+    /// 只提醒，从下载页取得：Windows 便携版等。
     Download,
 }
 
 /// 启用后的更新器。
 struct Updater {
-    /// 各通道 appcast 的完整下载地址。
-    feeds: Vec<String>,
     /// 核对签名用的公钥。
     key: VerifyingKey,
-    /// 由应用自己更新的安装路径：AppImage 文件，或安装包安装的 `winc.exe`；其他安装方式为
-    /// `None`，只提醒。
+    /// 由应用自己更新的安装路径：安装包安装的 `winc.exe`；其他安装方式为 `None`，只提醒。
     target: Option<PathBuf>,
     /// 找到新版本以后怎样取得它。
     delivery: Delivery,
@@ -105,8 +113,10 @@ struct Work {
     busy: bool,
     /// 上次检查找到的更新包。
     item: Option<Item>,
-    /// 已核对签名、等待进程退出后运行的程序：替换完成的 AppImage 或下载完成的安装包。
+    /// 已核对签名、等待进程退出后运行的安装包。
     ready: Option<PathBuf>,
+    /// 更新来源切换的代数：切换来源后，旧来源开始的任务不再写入结果或通知应用。
+    epoch: u64,
 }
 
 static UPDATER: OnceLock<Updater> = OnceLock::new();
@@ -114,13 +124,14 @@ static WORK: Mutex<Work> = Mutex::new(Work {
     busy: false,
     item: None,
     ready: None,
+    epoch: 0,
 });
 /// 进程退出后是否启动新版本：由 [`restart`] 置位，由 [`cancel_restart`] 清除。
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
 
 /// 返回是否启用了更新检查。
 ///
-/// 构建时同时给出了更新通道和公钥时启用；当前安装不由应用自己更新时只提醒（[`Delivery`]）。
+/// 构建时给出了公钥时启用；当前安装不由应用自己更新时只提醒（[`Delivery`]）。
 ///
 /// `tick` 在启动后 [`FIRST_CHECK`]、之后每隔 [`CHECK_INTERVAL`] 在后台线程上调用。
 /// 是否调用 [`check`] 由应用按设置决定。
@@ -129,13 +140,9 @@ pub fn start(
     state: impl Fn(UpdateState) + Send + Sync + 'static,
     tick: impl Fn() + Send + 'static,
 ) -> bool {
-    let feeds = feeds(option_env!("WINC_UPDATE_CHANNELS").unwrap_or_default());
     let Some(key) = option_env!("WINC_UPDATE_PUBLIC_KEY").and_then(public_key) else {
         return false;
     };
-    if feeds.is_empty() {
-        return false;
-    }
     let target = platform::locate();
     let delivery = match &target {
         Some(_) => Delivery::Install,
@@ -148,7 +155,6 @@ pub fn start(
         state: Box::new(state),
     };
     let updater = Updater {
-        feeds,
         key,
         target,
         delivery,
@@ -207,28 +213,41 @@ fn from_scoop(exe: &Path) -> bool {
     has("scoop-install.json") || (has("install.json") && has("manifest.json"))
 }
 
-/// 在后台检查更新。
-pub fn check() {
+/// 在后台按 `source` 检查更新。
+pub fn check(source: UpdateSource) {
     let Some(updater) = UPDATER.get() else {
         return;
     };
     // 已有核对过的更新在等重新启动：不再检查，否则状态退回「发现新版本」，提示随之消失。
-    if work(|w| w.ready.is_some()) || !begin() {
+    if work(|w| w.ready.is_some()) {
         return;
     }
+    let Some(epoch) = begin() else {
+        return;
+    };
     report(UpdateState::Checking);
+    let url = manifest_url(source);
     std::thread::spawn(move || {
-        // `Err` 是各通道都失败的原因；`Ok(None)` 表示没有更新的版本。
-        let newer = race(&updater.feeds, &updater.key).map(|xml| {
-            newest(&xml, std::env::consts::ARCH)
-                .filter(|item| newer(&item.version, winc_version::VERSION))
-        });
-        work(|w| {
+        // `Err` 是请求或清单格式的原因；`Ok(None)` 表示没有更新的版本。
+        let newer = fetch(&url, FEED_TIMEOUT, Some(MANIFEST_LIMIT))
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|_| Failure::Invalid))
+            .map(|text| {
+                newest(&text, std::env::consts::ARCH)
+                    .filter(|item| newer(&item.version, winc_version::VERSION))
+            });
+        let current = work(|w| {
             w.busy = false;
+            if w.epoch != epoch {
+                return false;
+            }
             if let Ok(found) = &newer {
                 w.item.clone_from(found);
             }
+            true
         });
+        if !current {
+            return;
+        }
         match newer {
             Err(failure) => report(UpdateState::Failed(Some(failure))),
             Ok(None) => {
@@ -245,9 +264,10 @@ pub fn check() {
 
 /// 清除上次找到的更新包和已经准备好的更新，并把状态改回未检查。
 ///
-/// 切换更新来源后调用：旧来源找到的更新包不再使用。
+/// 切换更新来源后调用：旧来源找到的更新包不再使用，正在进行的旧来源任务结果也丢弃。
 pub fn reset() {
     work(|w| {
+        w.epoch = w.epoch.wrapping_add(1);
         w.item = None;
         w.ready = None;
     });
@@ -269,9 +289,12 @@ pub fn install() {
         return;
     };
     // 已经准备好的更新不重新下载：退出时运行的是那份核对过的文件。
-    if work(|w| w.ready.is_some()) || !begin() {
+    if work(|w| w.ready.is_some()) {
         return;
     }
+    let Some(epoch) = begin() else {
+        return;
+    };
     report(UpdateState::Downloading(item.version.clone(), 0));
     std::thread::spawn(move || {
         // 百分比变了才通知应用，每次通知都会重画各个窗口。
@@ -282,12 +305,19 @@ pub fn install() {
             }
         };
         let result = platform::prepare(&item, target, &updater.key, &progress);
-        work(|w| {
+        let current = work(|w| {
             w.busy = false;
+            if w.epoch != epoch {
+                return false;
+            }
             if let Ok(program) = &result {
                 w.ready = Some(program.clone());
             }
+            true
         });
+        if !current {
+            return;
+        }
         match result {
             Ok(_) => report(UpdateState::Ready(item.version)),
             Err(e) => {
@@ -331,19 +361,66 @@ fn work<T>(f: impl FnOnce(&mut Work) -> T) -> T {
     f(&mut WORK.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-/// 标记开始一项任务，返回是否成功开始；已有任务在进行时返回 `false`。
-fn begin() -> bool {
-    work(|w| !std::mem::replace(&mut w.busy, true))
+/// 标记开始一项任务并返回当前来源代数；已有任务在进行时返回 `None`。
+fn begin() -> Option<u64> {
+    work(|w| {
+        if w.busy {
+            return None;
+        }
+        w.busy = true;
+        Some(w.epoch)
+    })
 }
 
-/// 由以空格分隔的 `名字=地址` 通道列表得出各通道 appcast 的完整地址。
-fn feeds(channels: &str) -> Vec<String> {
-    channels
-        .split_whitespace()
-        .filter_map(|pair| pair.split_once('=').map(|(_, base)| base))
-        .filter(|base| !base.is_empty())
-        .map(|base| format!("{}/{FEED_FILE}", base.trim_end_matches('/')))
-        .collect()
+/// 构建时指定的 CNB 更新仓库（`group/repo`）。
+fn cnb_repo() -> &'static str {
+    option_env!("WINC_UPDATE_CNB_REPO")
+        .map(str::trim)
+        .filter(|repo| !repo.is_empty())
+        .unwrap_or(CNB_REPO)
+}
+
+/// 从 `source` 检查更新时读取的清单地址。
+pub(crate) fn manifest_url(source: UpdateSource) -> String {
+    let github = option_env!("WINC_UPDATE_GITHUB_MANIFEST")
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    let cnb = option_env!("WINC_UPDATE_CNB_MANIFEST")
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    manifest_url_for(source, github, cnb_repo(), cnb)
+}
+
+/// [`manifest_url`] 的纯函数形式，供测试和构建变量覆盖使用。
+fn manifest_url_for(
+    source: UpdateSource,
+    github: Option<&str>,
+    cnb_repo: &str,
+    cnb: Option<&str>,
+) -> String {
+    match source {
+        UpdateSource::GitHub => github.unwrap_or(GITHUB_MANIFEST).to_owned(),
+        UpdateSource::Cnb => cnb.map(str::to_owned).unwrap_or_else(|| {
+            format!("https://cnb.cool/{cnb_repo}/-/git/raw/main/{MANIFEST_FILE}")
+        }),
+    }
+}
+
+/// 版本 `version` 的文件 `file` 在 `source` 上的下载地址。
+pub(crate) fn download_url(source: UpdateSource, version: &str, file: &str) -> String {
+    download_url_for(source, cnb_repo(), version, file)
+}
+
+/// [`download_url`] 的纯函数形式，供测试和构建变量覆盖使用。
+fn download_url_for(source: UpdateSource, cnb_repo: &str, version: &str, file: &str) -> String {
+    match source {
+        UpdateSource::GitHub => {
+            format!("https://github.com/9Vcc/Winc-Glass/releases/download/v{version}/{file}")
+        }
+        UpdateSource::Cnb => {
+            format!("https://cnb.cool/{cnb_repo}/-/releases/download/v{version}/{file}")
+        }
+    }
 }
 
 /// 由 base64 编码的 32 字节公钥得出 [`VerifyingKey`]。
@@ -377,60 +454,6 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-/// 并发请求各通道的 appcast，返回最先取到的、签名核对通过的内容中签名覆盖的部分。
-///
-/// 内容须以 `<rss>` 为根元素；所有通道都失败时返回最先失败的原因。
-fn race(feeds: &[String], key: &VerifyingKey) -> Result<String, Failure> {
-    let (tx, rx) = mpsc::channel();
-    for feed in feeds {
-        let (tx, feed, key) = (tx.clone(), feed.clone(), *key);
-        std::thread::spawn(move || {
-            let body = fetch(&feed, FEED_TIMEOUT, None).and_then(|bytes| {
-                (signed_part(&bytes, &key).map(<[u8]>::to_vec))
-                    .and_then(|bytes| String::from_utf8(bytes).ok())
-                    .filter(|text| text.contains("<rss") && text.contains("</rss>"))
-                    .ok_or(Failure::Invalid)
-            });
-            let _ = tx.send(body);
-        });
-    }
-    drop(tx);
-    let mut first = None;
-    for body in rx {
-        match body {
-            Ok(text) => return Ok(text),
-            Err(failure) => {
-                first.get_or_insert(failure);
-            }
-        }
-    }
-    Err(first.unwrap_or(Failure::Invalid))
-}
-
-/// appcast 末尾 Sparkle 格式的签名注释所签的内容。
-///
-/// 注释以 `<!-- sparkle-signatures:` 开头，下一行起是 `edSignature: …`、`length: …`。签名用
-/// `key` 核对通过时返回开头的 `length` 个字节；没有签名或核对失败时返回 `None`。
-pub fn signed_part<'a>(feed: &'a [u8], key: &VerifyingKey) -> Option<&'a [u8]> {
-    const MARK: &[u8] = b"<!-- sparkle-signatures:";
-    let at = feed.windows(MARK.len()).rposition(|w| w == MARK)?;
-    let comment = std::str::from_utf8(&feed[at + MARK.len()..]).ok()?;
-    let comment = &comment[..comment.find("-->")?];
-    let field = |name: &str| {
-        comment
-            .lines()
-            .filter_map(|line| line.trim().split_once(':'))
-            .find(|(k, _)| k.trim() == name)
-            .map(|(_, v)| v.trim())
-    };
-    let signature: [u8; 64] = decode_base64(field("edSignature")?)?.try_into().ok()?;
-    let length: usize = field("length")?.parse().ok()?;
-    let signed = feed.get(..length).filter(|_| length <= at)?;
-    key.verify_strict(signed, &Signature::from_bytes(&signature))
-        .ok()
-        .map(|()| signed)
 }
 
 /// 把 `url` 下载到 `path`：优先使用 `curl`，未安装时使用 `wget`。
@@ -505,11 +528,19 @@ pub(crate) fn percent(done: u64, length: u64) -> u8 {
     u8::try_from(done.min(length) * 100 / length).unwrap_or(100)
 }
 
-/// 核对下载的内容：长度与 appcast 中的一致，且签名由 `key` 对应的私钥签出。
+/// 返回 `bytes` 的 SHA-256，小写十六进制。
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// 核对下载的内容：长度、SHA-256 与清单中的一致，且签名由 `key` 对应的私钥签出。
 ///
 /// # Errors
 ///
-/// 长度或签名不符时返回错误信息。
+/// 长度、校验和或签名不符时返回错误信息。
 fn verify(item: &Item, bytes: &[u8], key: &VerifyingKey) -> Result<(), String> {
     if bytes.len() as u64 != item.length {
         return Err(t!(
@@ -517,6 +548,9 @@ fn verify(item: &Item, bytes: &[u8], key: &VerifyingKey) -> Result<(), String> {
             expected = item.length as usize,
             actual = bytes.len()
         ));
+    }
+    if sha256_hex(bytes) != item.sha256 {
+        return Err(t!("settings-updates-error-checksum").to_owned());
     }
     key.verify_strict(bytes, &Signature::from_bytes(&item.signature))
         .map_err(|_| t!("settings-updates-error-signature").to_owned())
@@ -532,44 +566,70 @@ fn cannot_write(dir: &Path, error: &io::Error) -> String {
     )
 }
 
-/// 返回 appcast 中本机架构 `arch`（如 `x86_64`）上版本号最大的一项。
-///
-/// 没有匹配的更新项或格式不符合时返回 `None`。
-///
-/// 每项一个 `enclosure`：`sparkle:os` 为本平台（`platform` 模块的 `OS`），`arch` 为架构，
-/// `length` 和 `sparkle:edSignature`。
-pub fn newest(xml: &str, arch: &str) -> Option<Item> {
-    let installer = platform::current_kind().map(|kind| kind.name());
-    newest_for_installer(xml, arch, installer)
+/// 清单中本机架构 `arch` 对应的平台键：`windows-x64` 或 `windows-arm64`。
+fn platform_key(arch: &str) -> Option<&'static str> {
+    match arch {
+        "x86_64" => Some("windows-x64"),
+        "aarch64" => Some("windows-arm64"),
+        _ => None,
+    }
 }
 
-/// 按架构和安装类型筛选更新包；不需要安装包的平台不指定安装类型。
-fn newest_for_installer(xml: &str, arch: &str, installer: Option<&str>) -> Option<Item> {
-    let doc = roxmltree::Document::parse(xml).ok()?;
-    let items = doc.descendants().filter(|n| n.has_tag_name("item"));
-    let parsed = items.filter_map(|node| {
-        let text = |name: &str| {
-            node.children()
-                .find(|c| c.has_tag_name((SPARKLE, name)))
-                .and_then(|c| c.text())
-                .map(str::trim)
-        };
-        let version = text("shortVersionString").or_else(|| text("version"))?;
-        let enclosure = node.children().find(|c| {
-            c.has_tag_name("enclosure")
-                && c.attribute((SPARKLE, "os")) == Some(platform::OS)
-                && c.attribute("arch") == Some(arch)
-                && installer.is_none_or(|kind| c.attribute("installer") == Some(kind))
-        })?;
-        let signature = enclosure.attribute((SPARKLE, "edSignature"))?;
-        Some(Item {
-            version: version.to_owned(),
-            url: enclosure.attribute("url")?.to_owned(),
-            length: enclosure.attribute("length")?.parse().ok()?,
-            signature: decode_base64(signature)?.try_into().ok()?,
-        })
-    });
-    parsed.max_by(|a, b| winc_config::compare_versions(&a.version, &b.version))
+/// 把清单中的 SHA-256 规范为小写 64 位十六进制；格式不对时返回 `None`。
+fn normalize_sha256(text: &str) -> Option<String> {
+    let text = text.trim();
+    (text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| text.to_ascii_lowercase())
+}
+
+/// 从清单 `manifest` 中取出本机架构 `arch`（如 `x86_64`）和安装类型对应的更新包。
+///
+/// 平台键为 `windows-x64` 或 `windows-arm64`，安装类型键为 `nsis` 或 `msi`。没有安装类型
+/// （便携版）时任取第一个安装包，只用来提醒有新版本。格式不符合时返回 `None`。
+fn parse_manifest(manifest: &str, arch: &str, installer: Option<&str>) -> Option<Item> {
+    let root = Json::parse(manifest)?;
+    let version = root.get("version")?.as_str()?.trim();
+    if version.is_empty() {
+        return None;
+    }
+    let platform = platform_key(arch)?;
+    let packages = root.get("platforms")?.get(platform)?;
+    let package = match installer {
+        Some(kind) => packages.get(kind)?,
+        None => ["nsis", "msi"]
+            .into_iter()
+            .find_map(|kind| packages.get(kind))?,
+    };
+    let url = package.get("url")?.as_str()?;
+    if url.trim().is_empty() {
+        return None;
+    }
+    let length = package.get("length")?.as_number()?;
+    if !length.is_finite()
+        || length < 0.0
+        || length.fract() != 0.0
+        || length > 9_007_199_254_740_992.0
+    {
+        return None;
+    }
+    let sha256 = normalize_sha256(package.get("sha256")?.as_str()?)?;
+    let signature_text = package.get("signature")?.as_str()?;
+    let signature: [u8; 64] = decode_base64(signature_text)?.try_into().ok()?;
+    Some(Item {
+        version: version.to_owned(),
+        url: url.to_owned(),
+        length: length as u64,
+        sha256,
+        signature,
+    })
+}
+
+/// 返回清单中本机架构 `arch` 和当前安装方式的更新包。
+///
+/// 没有匹配的更新包或格式不符合时返回 `None`。
+pub fn newest(manifest: &str, arch: &str) -> Option<Item> {
+    let installer = platform::current_kind().map(|kind| kind.name());
+    parse_manifest(manifest, arch, installer)
 }
 
 /// 判断 `version` 是否比 `current` 新，比较包含 `SemVer` 预发布优先级。

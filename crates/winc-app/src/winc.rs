@@ -1394,12 +1394,12 @@ impl ApplicationHandler<Envelope> for Winc {
             }
             // 设置是各窗口同步的，看哪个窗口都一样。
             UserEvent::UpdateTick => {
-                let on = self
-                    .windows
-                    .first()
-                    .is_some_and(|slot| slot.app.config.update_auto_check != Some(false));
-                if on {
-                    crate::updates::check();
+                let source = self.windows.first().and_then(|slot| {
+                    (slot.app.config.update_auto_check != Some(false))
+                        .then(|| slot.app.config.update_source.unwrap_or_default())
+                });
+                if let Some(source) = source {
+                    crate::updates::check(source);
                 }
             }
             event => {

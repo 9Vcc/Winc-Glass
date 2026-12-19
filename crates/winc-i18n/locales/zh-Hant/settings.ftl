@@ -557,6 +557,7 @@ settings-updates-error-write = 無法寫入「{ $path }」：{ $error }
 settings-updates-error-tool = 無法執行 curl 或 wget：{ $error }
 settings-updates-error-size = 下載的檔案大小不符（應為 { $expected } 位元組，實際為 { $actual } 位元組）
 settings-updates-error-signature = 下載的檔案簽名不符
+settings-updates-error-checksum = 下載的檔案校驗碼不符
 settings-trim-trailing-whitespace-desc = 儲存前刪除各行末尾的空格和 Tab，Markdown 檔案除外；.editorconfig 的設定優先
 settings-insert-final-newline-desc = 儲存前在檔案末尾補一個換行；.editorconfig 的設定優先
 settings-format-on-save-desc = 儲存前用所選的格式化工具整理檔案

@@ -24,6 +24,7 @@ fn a_verified_installer_is_kept_for_exit() {
         version: "9.9.9".into(),
         url: file_url(&served),
         length: bytes.len() as u64,
+        sha256: digest(&bytes),
         signature: key.sign(&bytes).to_bytes(),
     };
 
