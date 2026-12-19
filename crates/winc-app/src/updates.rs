@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
@@ -58,6 +58,10 @@ const GITHUB_MANIFEST: &str =
 const CNB_REPO: &str = "MR9vcc/WincGlass-Updater";
 /// 清单中本平台更新包所用的文件名。
 const MANIFEST_FILE: &str = "update-windows.json";
+/// 自动测速选出的来源在进程内保留的时间（秒）。
+///
+/// 更新检查每天一次，打开更新日志或下载远端服务进程时复用最近一次结果，避免重复测速。
+const SOURCE_CACHE: Duration = Duration::from_secs(600);
 
 /// 更新清单中的一个更新包。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +132,8 @@ static WORK: Mutex<Work> = Mutex::new(Work {
 });
 /// 进程退出后是否启动新版本：由 [`restart`] 置位，由 [`cancel_restart`] 清除。
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
+/// 最近一次自动测速选出的更新来源和测速时刻。
+static PREFERRED: Mutex<Option<(UpdateSource, Instant)>> = Mutex::new(None);
 
 /// 返回是否启用了更新检查。
 ///
@@ -226,10 +232,13 @@ pub fn check(source: UpdateSource) {
         return;
     };
     report(UpdateState::Checking);
-    let url = manifest_url(source);
     std::thread::spawn(move || {
         // `Err` 是请求或清单格式的原因；`Ok(None)` 表示没有更新的版本。
-        let newer = fetch(&url, FEED_TIMEOUT, Some(MANIFEST_LIMIT))
+        let fetched = match source {
+            UpdateSource::Auto => fetch_auto_manifest().map(|(_, bytes)| bytes),
+            source => fetch(&manifest_url(source), FEED_TIMEOUT, Some(MANIFEST_LIMIT)),
+        };
+        let newer = fetched
             .and_then(|bytes| String::from_utf8(bytes).map_err(|_| Failure::Invalid))
             .map(|text| {
                 newest(&text, std::env::consts::ARCH)
@@ -373,7 +382,7 @@ fn begin() -> Option<u64> {
 }
 
 /// 构建时指定的 CNB 更新仓库（`group/repo`）。
-fn cnb_repo() -> &'static str {
+pub(crate) fn cnb_repo() -> &'static str {
     option_env!("WINC_UPDATE_CNB_REPO")
         .map(str::trim)
         .filter(|repo| !repo.is_empty())
@@ -399,7 +408,7 @@ fn manifest_url_for(
     cnb: Option<&str>,
 ) -> String {
     match source {
-        UpdateSource::GitHub => github.unwrap_or(GITHUB_MANIFEST).to_owned(),
+        UpdateSource::Auto | UpdateSource::GitHub => github.unwrap_or(GITHUB_MANIFEST).to_owned(),
         UpdateSource::Cnb => cnb.map(str::to_owned).unwrap_or_else(|| {
             format!("https://cnb.cool/{cnb_repo}/-/git/raw/main/{MANIFEST_FILE}")
         }),
@@ -408,18 +417,110 @@ fn manifest_url_for(
 
 /// 版本 `version` 的文件 `file` 在 `source` 上的下载地址。
 pub(crate) fn download_url(source: UpdateSource, version: &str, file: &str) -> String {
-    download_url_for(source, cnb_repo(), version, file)
+    download_url_for(cached_source(source), cnb_repo(), version, file)
 }
 
 /// [`download_url`] 的纯函数形式，供测试和构建变量覆盖使用。
 fn download_url_for(source: UpdateSource, cnb_repo: &str, version: &str, file: &str) -> String {
     match source {
-        UpdateSource::GitHub => {
+        UpdateSource::Auto | UpdateSource::GitHub => {
             format!("https://github.com/9Vcc/Winc-Glass/releases/download/v{version}/{file}")
         }
         UpdateSource::Cnb => {
             format!("https://cnb.cool/{cnb_repo}/-/releases/download/v{version}/{file}")
         }
+    }
+}
+
+/// 返回实际使用的更新来源：自动选择时并发测试两个清单的响应速度，选用更快的可用来源。
+pub(crate) fn resolve_source(source: UpdateSource) -> UpdateSource {
+    match source {
+        UpdateSource::Auto => {
+            if let Some(chosen) = cached_preferred(true) {
+                return chosen;
+            }
+            match fetch_auto_manifest() {
+                Ok((chosen, _)) => chosen,
+                Err(_) => UpdateSource::GitHub,
+            }
+        }
+        source => source,
+    }
+}
+
+/// 不访问网络，返回最近一次自动测速的结果；尚未测速时按 GitHub 处理。
+pub(crate) fn cached_source(source: UpdateSource) -> UpdateSource {
+    match source {
+        UpdateSource::Auto => cached_preferred(false).unwrap_or(UpdateSource::GitHub),
+        source => source,
+    }
+}
+
+/// 返回缓存的自动测速结果；`fresh` 为真时忽略过期结果。
+fn cached_preferred(fresh: bool) -> Option<UpdateSource> {
+    let preferred = PREFERRED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (chosen, at) = (*preferred)?;
+    (!fresh || at.elapsed() < SOURCE_CACHE).then_some(chosen)
+}
+
+/// 记下自动测速选出的来源。
+fn remember_source(source: UpdateSource) {
+    *PREFERRED.lock().unwrap_or_else(PoisonError::into_inner) = Some((source, Instant::now()));
+}
+
+/// 并发请求 GitHub 和 CNB 的清单，返回较快成功的来源和内容；两者都失败时返回 GitHub 的错误。
+fn fetch_auto_manifest() -> Result<(UpdateSource, Vec<u8>), Failure> {
+    let probe = |source| {
+        let start = Instant::now();
+        fetch(&manifest_url(source), FEED_TIMEOUT, Some(MANIFEST_LIMIT))
+            .map(|bytes| (bytes, start.elapsed()))
+    };
+    let failed = || Err(Failure::Other("probe failed".into()));
+    let (github, cnb) = std::thread::scope(|scope| {
+        let github = scope.spawn(|| probe(UpdateSource::GitHub));
+        let cnb = scope.spawn(|| probe(UpdateSource::Cnb));
+        (
+            github.join().unwrap_or_else(|_| failed()),
+            cnb.join().unwrap_or_else(|_| failed()),
+        )
+    });
+    let (chosen, bytes) = choose_fastest(github, cnb)?;
+    remember_source(chosen);
+    Ok((chosen, bytes))
+}
+
+/// 从两个测速结果中选出来源：两者都成功时取较快者，只有一个成功时取可用的那个。
+fn choose_fastest(
+    github: Result<(Vec<u8>, Duration), Failure>,
+    cnb: Result<(Vec<u8>, Duration), Failure>,
+) -> Result<(UpdateSource, Vec<u8>), Failure> {
+    match (github, cnb) {
+        (Ok((github, github_time)), Ok((cnb, cnb_time))) => {
+            if github_time <= cnb_time {
+                Ok((UpdateSource::GitHub, github))
+            } else {
+                Ok((UpdateSource::Cnb, cnb))
+            }
+        }
+        (Ok((github, _)), Err(_)) => Ok((UpdateSource::GitHub, github)),
+        (Err(_), Ok((cnb, _))) => Ok((UpdateSource::Cnb, cnb)),
+        (Err(error), Err(_)) => Err(error),
+    }
+}
+
+/// 更新来源对应的 Release 列表页地址。
+pub(crate) fn releases_page(source: UpdateSource) -> String {
+    match cached_source(source) {
+        UpdateSource::Cnb => format!("https://cnb.cool/{}/-/releases", cnb_repo()),
+        _ => "https://github.com/9Vcc/Winc-Glass/releases".to_owned(),
+    }
+}
+
+/// 更新来源对应的最新下载页地址。
+pub(crate) fn downloads_page(source: UpdateSource) -> String {
+    match cached_source(source) {
+        UpdateSource::Cnb => format!("https://cnb.cool/{}/-/releases", cnb_repo()),
+        _ => "https://github.com/9Vcc/Winc-Glass/releases/latest".to_owned(),
     }
 }
 

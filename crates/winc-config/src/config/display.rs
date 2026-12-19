@@ -177,8 +177,10 @@ impl BackgroundFit {
 /// 检查应用更新的来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UpdateSource {
-    /// GitHub Releases。
+    /// 自动测速，选择响应更快的来源。
     #[default]
+    Auto,
+    /// GitHub Releases。
     GitHub,
     /// CNB Releases。
     Cnb,
@@ -186,11 +188,13 @@ pub enum UpdateSource {
 
 impl UpdateSource {
     /// 全部选项，顺序与设置中菜单的顺序一致。
-    pub const ALL: [UpdateSource; 2] = [UpdateSource::GitHub, UpdateSource::Cnb];
+    pub const ALL: [UpdateSource; 3] =
+        [UpdateSource::Auto, UpdateSource::GitHub, UpdateSource::Cnb];
 
     /// 返回配置文件中的写法。
     pub fn as_str(self) -> &'static str {
         match self {
+            UpdateSource::Auto => "auto",
             UpdateSource::GitHub => "github",
             UpdateSource::Cnb => "cnb",
         }
@@ -199,6 +203,7 @@ impl UpdateSource {
     /// 读配置文件中的写法；不认识时返回 `None`。
     pub fn from_value(value: &str) -> Option<Self> {
         match value {
+            "auto" => Some(UpdateSource::Auto),
             "github" => Some(UpdateSource::GitHub),
             "cnb" => Some(UpdateSource::Cnb),
             _ => None,

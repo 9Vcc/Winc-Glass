@@ -15,8 +15,9 @@ pub fn background_fit_label(choice: winc_config::BackgroundFit) -> &'static str 
 
 /// 返回「检查更新来源」中选项 `source` 的名字。
 pub fn update_source_label(source: winc_config::UpdateSource) -> &'static str {
-    use winc_config::UpdateSource::{Cnb, GitHub};
+    use winc_config::UpdateSource::{Auto, Cnb, GitHub};
     match source {
+        Auto => t!("settings-update-source-auto"),
         GitHub => t!("settings-update-source-github"),
         Cnb => t!("settings-update-source-cnb"),
     }

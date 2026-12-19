@@ -78,10 +78,11 @@ impl App {
             return;
         };
         let locale = winc_i18n::locale();
+        let source = self.config.update_source.unwrap_or_default();
         let current = winc_version::VERSION;
         let missing = t!("workspace-release-notes-missing", version = current);
         winc_editor::background::spawn_blocking(move || {
-            let notes = release_notes::load(locale, &scope, &missing);
+            let notes = release_notes::load(source, locale, &scope, &missing);
             let _ = proxy.send_event(UserEvent::ReleaseNotes(notes));
         });
     }
@@ -122,8 +123,8 @@ impl App {
 
     /// 在浏览器中打开完整的更新日志。
     pub(in crate::app) fn open_release_notes_page(&mut self) {
-        let page = release_notes::page(winc_i18n::locale());
-        if let Err(e) = crate::system::open_url(page) {
+        let page = release_notes::page(self.config.update_source.unwrap_or_default());
+        if let Err(e) = crate::system::open_url(&page) {
             self.notify(
                 NoticeKind::Error,
                 t!("preview-markdown-link-open-failed", error = e.to_string()),

@@ -1,19 +1,20 @@
-//! 更新日志：从发布站点读取，按版本取舍后整理成阅读标签显示的 Markdown。
+//! 更新日志：从更新源对应的仓库读取，按版本取舍后整理成阅读标签显示的 Markdown。
 //!
 //! 更新日志每种语言一份，各版以「`## 版本号 · 日期`」一行开头，从新到旧排列。只在用户打开更新
 //! 说明时请求。内容来自网络：长度有上限，格式不符时不显示，显示前使其中的图片和 HTML 失效
 //! （见 [`inert`]）。
 
-use winc_config::compare_versions;
+use winc_config::{UpdateSource, compare_versions};
 use winc_i18n::Locale;
 
 #[cfg(test)]
 mod tests;
 
-/// 更新日志所在的地址，其后接语言对应的文件名。
-const NOTES: &str = "https://winc.si/releases/notes/";
+/// GitHub 仓库中更新日志的原始文件地址，其后接语言对应的文件名。
+const GITHUB_NOTES: &str =
+    "https://raw.githubusercontent.com/9Vcc/Winc-Glass/winc-glass/release/notes/";
 
-/// 请求更新日志的等待上限（秒），与请求 appcast 的上限相同：两者是同一站点上大小相近的文件。
+/// 请求更新日志的等待上限（秒）。
 const TIMEOUT: u64 = 15;
 
 /// 更新日志的长度上限（字节），1 MiB。
@@ -32,39 +33,51 @@ pub enum Scope {
     Since(Option<String>),
 }
 
-/// 返回语言 `locale` 的更新日志的地址。
-pub(crate) fn url(locale: Locale) -> String {
+/// 返回 `source` 上语言 `locale` 的更新日志的地址。
+fn notes_url(source: UpdateSource, locale: Locale) -> String {
     let file = match locale {
-        // 站点暂无繁体中文的更新日志，沿用简体中文的。
+        // 没有繁体中文单独的更新日志，沿用简体中文的。
         Locale::ZhCn | Locale::ZhHant => "zh-cn.md",
         Locale::EnUs => "en.md",
     };
-    format!("{NOTES}{file}")
-}
-
-/// 返回语言 `locale` 的下载页地址：不由应用自己更新的安装从这里取得新版本。
-pub(crate) fn downloads(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn | Locale::ZhHant => "https://winc.si/zh-cn/downloads",
-        Locale::EnUs => "https://winc.si/downloads",
+    match source {
+        UpdateSource::Cnb => format!(
+            "https://cnb.cool/{}/-/git/raw/main/release/notes/{file}",
+            crate::updates::cnb_repo()
+        ),
+        _ => format!("{GITHUB_NOTES}{file}"),
     }
 }
 
-/// 返回语言 `locale` 的、在浏览器中查看完整更新日志的页面地址。
-pub(crate) fn page(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn | Locale::ZhHant => "https://winc.si/zh-cn/downloads#changelog",
-        Locale::EnUs => "https://winc.si/downloads#changelog",
-    }
+/// 返回下载页地址，指向当前更新来源对应的 Release 页面。
+pub(crate) fn downloads(source: UpdateSource) -> String {
+    crate::updates::downloads_page(source)
 }
 
-/// 取回语言 `locale` 的更新日志，返回其中 `scope` 范围内各版的 Markdown；`missing` 见
-/// [`select`]。
+/// 返回在浏览器中查看完整更新日志的页面地址。
+pub(crate) fn page(source: UpdateSource) -> String {
+    crate::updates::releases_page(source)
+}
+
+/// 从 `source` 读取语言 `locale` 的更新日志，返回其中 `scope` 范围内各版的 Markdown；
+/// `missing` 见 [`select`]。
 ///
-/// 等待网络应答，在后台线程调用。请求失败、应答超过 [`MAX_LENGTH`] 或内容不是更新日志时返回
-/// `None`。
-pub(crate) fn load(locale: Locale, scope: &Scope, missing: &str) -> Option<String> {
-    let bytes = crate::web::fetch(&url(locale), TIMEOUT, Some(MAX_LENGTH as u64)).ok()?;
+/// 等待网络应答，在后台线程调用。选定来源失败时改试另一个来源；请求都失败、应答超过
+/// [`MAX_LENGTH`] 或内容不是更新日志时返回 `None`。
+pub(crate) fn load(
+    source: UpdateSource,
+    locale: Locale,
+    scope: &Scope,
+    missing: &str,
+) -> Option<String> {
+    let primary = crate::updates::resolve_source(source);
+    let fallback = match primary {
+        UpdateSource::Cnb => UpdateSource::GitHub,
+        _ => UpdateSource::Cnb,
+    };
+    let bytes = [primary, fallback].into_iter().find_map(|source| {
+        crate::web::fetch(&notes_url(source, locale), TIMEOUT, Some(MAX_LENGTH as u64)).ok()
+    })?;
     let text = std::str::from_utf8(&bytes).ok()?;
     select(text, scope, winc_version::VERSION, missing)
 }

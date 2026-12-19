@@ -229,6 +229,10 @@ fn urls_follow_the_update_source() {
         "https://cnb.cool/MR9vcc/WincGlass-Updater/-/git/raw/main/update-windows.json",
     );
     assert_eq!(
+        manifest_url_for(UpdateSource::Auto, None, CNB_REPO, None),
+        defaults.0
+    );
+    assert_eq!(
         manifest_url_for(UpdateSource::GitHub, None, CNB_REPO, None),
         defaults.0
     );
@@ -269,6 +273,15 @@ fn urls_follow_the_update_source() {
     );
     assert_eq!(
         download_url_for(
+            UpdateSource::Auto,
+            CNB_REPO,
+            "0.3.798",
+            "Winc-0.3.798-windows-x64-setup.exe"
+        ),
+        "https://github.com/9Vcc/Winc-Glass/releases/download/v0.3.798/Winc-0.3.798-windows-x64-setup.exe"
+    );
+    assert_eq!(
+        download_url_for(
             UpdateSource::Cnb,
             "group/repo",
             "0.3.798",
@@ -276,6 +289,46 @@ fn urls_follow_the_update_source() {
         ),
         "https://cnb.cool/group/repo/-/releases/download/v0.3.798/Winc-0.3.798-windows-x64-setup.exe"
     );
+    assert_eq!(
+        releases_page(UpdateSource::GitHub),
+        "https://github.com/9Vcc/Winc-Glass/releases"
+    );
+    assert_eq!(
+        releases_page(UpdateSource::Cnb),
+        "https://cnb.cool/MR9vcc/WincGlass-Updater/-/releases"
+    );
+    assert_eq!(
+        downloads_page(UpdateSource::GitHub),
+        "https://github.com/9Vcc/Winc-Glass/releases/latest"
+    );
+}
+
+#[test]
+fn auto_source_picks_the_fastest_available_source() {
+    let ok =
+        |bytes: &[u8], millis: u64| Ok((bytes.to_vec(), std::time::Duration::from_millis(millis)));
+    let failed = || Err(Failure::Invalid);
+    assert_eq!(
+        choose_fastest(ok(b"github", 120), ok(b"cnb", 80)),
+        Ok((UpdateSource::Cnb, b"cnb".to_vec()))
+    );
+    assert_eq!(
+        choose_fastest(ok(b"github", 80), ok(b"cnb", 120)),
+        Ok((UpdateSource::GitHub, b"github".to_vec()))
+    );
+    assert_eq!(
+        choose_fastest(ok(b"github", 80), ok(b"cnb", 80)),
+        Ok((UpdateSource::GitHub, b"github".to_vec()))
+    );
+    assert_eq!(
+        choose_fastest(failed(), ok(b"cnb", 50)),
+        Ok((UpdateSource::Cnb, b"cnb".to_vec()))
+    );
+    assert_eq!(
+        choose_fastest(ok(b"github", 50), failed()),
+        Ok((UpdateSource::GitHub, b"github".to_vec()))
+    );
+    assert!(choose_fastest(failed(), failed()).is_err());
 }
 
 #[test]

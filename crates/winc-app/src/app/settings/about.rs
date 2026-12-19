@@ -169,8 +169,10 @@ impl App {
             UpdateState::Downloading(..) => {}
             _ => match crate::updates::delivery() {
                 Some(Delivery::Download) => {
-                    let page = crate::release_notes::downloads(winc_i18n::locale());
-                    if let Err(e) = crate::system::open_url(page) {
+                    let page = crate::release_notes::downloads(
+                        self.config.update_source.unwrap_or_default(),
+                    );
+                    if let Err(e) = crate::system::open_url(&page) {
                         self.notify(
                             NoticeKind::Error,
                             t!("preview-markdown-link-open-failed", error = e.to_string()),
