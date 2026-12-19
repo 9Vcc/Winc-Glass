@@ -86,24 +86,14 @@ impl ApplicationHandler<UserEvent> for App {
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
             .with_theme(theme)
             .with_visible(false);
-        if let Some((frame, position)) = frame {
-            // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。
-            attributes = attributes.with_maximized(frame.maximized && cfg!(not(windows)));
-            if let Some(at) = position {
-                attributes = attributes.with_position(window_position(at, frame.scale));
-            }
-        }
-
-        // 窗口按钮在顶栏两端的排布：Linux 上跟随桌面的设置（见 `crate::gnome`），其他平台都在右端。
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if let Some(controls) = crate::gnome::current() {
-            self.window.buttons = controls;
+        // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。
+        if let Some((frame, Some(at))) = frame {
+            attributes = attributes.with_position(window_position(at, frame.scale));
         }
 
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
         self.sync_title_bar();
         attributes = attributes.with_decorations(!self.window.controls);
-        #[cfg(windows)]
         {
             use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
             // 图标由构建脚本嵌入可执行文件；窗口类没有默认图标，需要在此处指定。
@@ -115,34 +105,6 @@ impl ApplicationHandler<UserEvent> for App {
             // 文件由窗口自己的放下目标接收（见 `crate::windows::FileDrop`）。
             attributes = attributes.with_drag_and_drop(false);
         }
-        // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `winc.desktop` 一致：
-        // 任务栏、停靠栏据此找到图标并归组，窗口规则据此匹配。未设置时 Wayland 不上报 app_id。
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
-            use winit::platform::wayland::WindowAttributesExtWayland;
-            use winit::platform::x11::ActiveEventLoopExtX11;
-            attributes = attributes.with_name("winc", "winc");
-            // X11 的停靠栏找不到桌面项（AppImage 不安装桌面项）时显示窗口自身的图标。Wayland 上
-            // 图标只由桌面项按 app_id 提供，不设置，也就不必解码。
-            if event_loop.is_x11()
-                && let Some(icon) = super::window_icon::window_icon()
-            {
-                attributes = attributes.with_window_icon(Some(icon));
-            }
-            // 激活令牌：Wayland 上新窗口凭该令牌切换到前台，X11 上凭该令牌结束启动通知。
-            if let Some(token) = self.opening.activation.take() {
-                attributes = attributes.with_activation_token(token);
-            }
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use winit::platform::macos::WindowAttributesExtMacOS;
-            attributes = attributes
-                .with_titlebar_transparent(true)
-                .with_title_hidden(true)
-                .with_fullsize_content_view(true);
-        }
 
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
@@ -153,15 +115,8 @@ impl ApplicationHandler<UserEvent> for App {
             }
         };
 
-        #[cfg(target_os = "macos")]
-        {
-            crate::macos::keep_title_bar_drags(&window);
-            self.ime.context = crate::macos::hook_text_input(&window, self.link.proxy.clone());
-            crate::macos::expose_selection(&window);
-        }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
-        #[cfg(windows)]
         {
             // 系统设置变化时经窗口自己的代理通知应用，没有代理时不通知。
             let proxy = self.link.proxy.clone();
@@ -187,12 +142,6 @@ impl ApplicationHandler<UserEvent> for App {
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
         self.window.frame = saved;
-
-        // 测量时窗口透明且鼠标点击穿透，必须在显示之前设置，保证没有任何一帧可见。
-        #[cfg(target_os = "macos")]
-        if self.frame.bench.silent() {
-            crate::macos::make_invisible(&window);
-        }
 
         // macOS 上没有固定主题时，窗口建好后才能查询系统外观。Windows、X11、Wayland 上建窗口之前
         // 就已定下。
@@ -227,7 +176,7 @@ impl ApplicationHandler<UserEvent> for App {
         .collect();
 
         let fonts = self.frame.fonts.clone();
-        let renderer =
+        let mut renderer =
             match Renderer::with_font_system(window.clone(), self.palette.frame_bg, fonts) {
                 Ok(renderer) => renderer,
                 Err(e) => {
@@ -236,47 +185,27 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
             };
+        self.sync_transparency(&mut renderer);
 
         #[cfg(test)]
         let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
+        self.sync_acrylic();
         // 默认的款式就是可执行文件和应用包自带的图标，窗口上不必再设置。
         if self.app_icon() != winc_config::AppIcon::default() {
             self.apply_window_icon();
         }
         // 快捷方式上还留着以前选的款式时，换回默认的图标。
-        #[cfg(windows)]
         if self.app_icon() == winc_config::AppIcon::default() {
             self.sync_shortcut_icons();
         }
         self.start_setup_intro();
         self.note_window_frame();
         self.update_ime_area();
-        #[cfg(target_os = "macos")]
-        {
-            let proxy = self.link.proxy.clone();
-            self.link.traffic_lights = crate::macos::TrafficLights::new(
-                &window,
-                // 这三个按钮在卡片顶部的顶栏里垂直居中：顶栏上方有 `ISLAND_MARGIN` 的留白，
-                // 按钮按高度为留白两倍加顶栏高度的区域居中。
-                f64::from(2.0 * crate::theme::ISLAND_MARGIN + crate::theme::TOP_BAR),
-                f64::from(crate::theme::TRAFFIC_LIGHT_LEFT),
-                move || {
-                    if let Some(proxy) = &proxy {
-                        let _ = proxy.send_event(UserEvent::TrafficLightsMoved);
-                    }
-                },
-            );
-        }
         self.sync_zoom();
         self.sync_window_corners();
         self.place_traffic_lights();
-        // 在窗口显示后询问：提示框依附于窗口。
-        #[cfg(target_os = "macos")]
-        if let Some(proxy) = &self.link.proxy {
-            let _ = proxy.send_event(UserEvent::OfferMoveToApplications);
-        }
         self.install_system_hooks();
         // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、
         // 辅助栏、侧栏。
@@ -319,30 +248,13 @@ impl ApplicationHandler<UserEvent> for App {
 
         // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
-        #[cfg(windows)]
         self.sync_window_input();
 
-        #[cfg(target_os = "macos")]
-        if self.frame.bench.silent() {
-            // 测量时窗口显示但不抢占焦点（窗口已设为透明）。
-            crate::macos::show_without_focus(&window);
-        } else {
-            window.set_visible(true);
-        }
-        #[cfg(not(target_os = "macos"))]
         window.set_visible(true);
         if std::mem::take(&mut self.opening.fullscreen) {
             self.enter_fullscreen();
         }
 
-        // 显示链接绑定窗口所在的屏幕，因此在窗口显示之后才创建。
-        #[cfg(target_os = "macos")]
-        {
-            let redraw = window.clone();
-            self.frame.display_link =
-                crate::macos::DisplayLink::new(&window, move || redraw.request_redraw());
-        }
-        #[cfg(windows)]
         {
             let redraw = window.clone();
             self.frame.display_link = crate::windows::DisplayLink::new(
@@ -371,8 +283,6 @@ impl App {
     /// 事件处理完后更新焦点及输入法上下文，供下一次按键查询。
     fn finish_input_event(&mut self) {
         self.settle_focus();
-        #[cfg(target_os = "macos")]
-        self.update_input_context();
     }
 
     /// 处理窗口事件 `event`。
@@ -389,7 +299,6 @@ impl App {
             self.notice_focus_from_input();
         }
         // 本事件返回后 winit 按指定的大小调整窗口，大小须在此指定。
-        #[cfg(windows)]
         if let WindowEvent::ScaleFactorChanged {
             scale_factor,
             inner_size_writer,
@@ -410,15 +319,15 @@ impl App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.cancel_touch();
                 self.window_frame_changed();
-                #[cfg(windows)]
                 let restoring = self.window.minimized && matches!(event, WindowEvent::Resized(_));
                 // 最小化时尺寸为 0：保留此前的排版，还原时按实际尺寸重新排版。
                 if self.note_minimized() {
                     return;
                 }
-                #[cfg(windows)]
                 if restoring {
                     self.ensure_restored_size();
+                    // 从最小化还原后重新设置亚克力背景：窗口隐藏期间 accent 可能被清除。
+                    self.sync_acrylic();
                 }
                 let rescaled = self.frame.renderer.as_mut().is_some_and(|renderer| {
                     let before = renderer.scale();
@@ -448,19 +357,9 @@ impl App {
             WindowEvent::ThemeChanged(theme) => self.system_theme_changed(theme),
             WindowEvent::Focused(focused) => {
                 // 窗口在文件对话框打开期间被激活（任务栏、Alt+Tab）：对话框回到前台。
-                #[cfg(windows)]
                 if focused && let Some(window) = &self.window.handle {
                     crate::windows::raise_file_dialog(window);
                 }
-                // winit 0.30 在 macOS 上可能先送达 `Focused(true)`，再送达创建窗口时排队的
-                // `Focused(false)`，此后直到再次切换应用才有 `Focused(true)`：以窗口当前是否为
-                // 键盘窗口为准。
-                #[cfg(target_os = "macos")]
-                let focused = self
-                    .window
-                    .handle
-                    .as_ref()
-                    .map_or(focused, |w| w.has_focus());
                 self.focus_changed(focused);
             }
             // 窗口被完全遮挡、最小化或移到其他桌面时同样视为后台，恢复时按焦点状态处理。
@@ -513,9 +412,6 @@ impl App {
                 is_synthetic: false,
                 ..
             } => {
-                // 以输入法在按键时直接提交的文字（如拼音输入法下的中文标点）代替按键本身的字符。
-                #[cfg(target_os = "macos")]
-                let event = crate::macos::with_inserted_text(event);
                 self.on_key(&event);
             }
             WindowEvent::Ime(ime) => self.on_ime(ime),
@@ -554,10 +450,6 @@ impl App {
             WindowEvent::HoveredFile(_) => self.hover_file(),
             WindowEvent::HoveredFileCancelled => self.end_file_hover(),
             WindowEvent::DroppedFile(path) => self.drop_file(&path),
-            #[cfg(all(unix, not(target_os = "macos")))]
-            WindowEvent::ActivationTokenDone { serial, token } => {
-                self.activation_token_done(serial, token);
-            }
             _ => {}
         }
     }
@@ -644,8 +536,6 @@ impl App {
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
-            #[cfg(target_os = "macos")]
-            self.withdraw_selection();
             // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
             self.vim_persist();
             self.hand_tree_drag_out();
@@ -675,8 +565,6 @@ impl App {
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
-            #[cfg(all(unix, not(target_os = "macos")))]
-            UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
             UserEvent::Definitions => {
                 self.poll_definitions();
@@ -818,7 +706,6 @@ impl App {
             UserEvent::PluginRequires(done) => {
                 self.receive_plugin_requires(*done);
             }
-            #[cfg(windows)]
             UserEvent::FileDrag(drag) => match drag {
                 crate::windows::FileDrag::Hovered => self.hover_file(),
                 crate::windows::FileDrag::Cancelled => self.end_file_hover(),
@@ -893,29 +780,12 @@ impl App {
                 self.copied_into_tree(copies, failures);
             }
             UserEvent::Reopen => self.reopen_window(),
-            #[cfg(target_os = "macos")]
-            UserEvent::OfferMoveToApplications => self.offer_move_to_applications(),
-            #[cfg(target_os = "macos")]
-            UserEvent::MoveToApplications(accept, never) => {
-                self.answer_move_to_applications(accept, never);
-            }
             // 只有 macOS 发出这两个事件。
-            #[cfg(not(target_os = "macos"))]
             UserEvent::OfferMoveToApplications | UserEvent::MoveToApplications(..) => {}
-            #[cfg(target_os = "macos")]
-            UserEvent::RepositionTrafficLights => {
-                if let Some(lights) = &self.link.traffic_lights
-                    && lights.windowed()
-                {
-                    self.place_traffic_lights();
-                }
-            }
             UserEvent::TrafficLightsMoved => {
                 // 退出全屏时，最后一次大小改变发生在系统结束全屏状态之前，过渡结束时须再次读取。
                 self.sync_fullscreen();
                 self.sync_window_corners();
-                #[cfg(target_os = "macos")]
-                self.finish_hiding();
                 self.relayout();
                 self.request_redraw();
             }
@@ -927,12 +797,6 @@ impl App {
             UserEvent::OpenSettings => {
                 self.show_window();
                 self.open_settings();
-            }
-            #[cfg(target_os = "macos")]
-            UserEvent::NativeText(text) => {
-                if self.takes_text() {
-                    self.on_ime(winit::event::Ime::Commit(text));
-                }
             }
             UserEvent::InstallShellCommand => self.install_shell_command(),
             UserEvent::OpenReleaseNotes => {
@@ -947,21 +811,6 @@ impl App {
                     self.run_menu_command(command);
                 }
             }
-            #[cfg(target_os = "macos")]
-            UserEvent::NativeMenuClosed(id) => {
-                if self.overlays.native_menu == Some(id) {
-                    self.overlays.native_menu = None;
-                    if self.popup().is_none() {
-                        self.overlays.menu_button = None;
-                    }
-                    // 系统跟踪菜单时收走了这次按下的松开：它保持的布局到此结束。
-                    self.end_pane_hold_after_press();
-                    self.request_redraw();
-                }
-            }
-            #[cfg(target_os = "macos")]
-            UserEvent::CommandMenu(tag) => self.run_command_menu(tag),
-            #[cfg(not(target_os = "macos"))]
             UserEvent::CommandMenu(_) => {}
             UserEvent::Delete(paths, permanent) => self.delete_entries(&paths, permanent),
             UserEvent::DeleteTheme(path) => self.delete_theme(&path),

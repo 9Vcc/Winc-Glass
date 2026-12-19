@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::*;
 
-/// 设置页中背景图片不透明度每次调整的量（百分比）。
+/// 设置页中背景图片不透明度和窗口不透明度每次调整的量（百分比）。
 const OPACITY_STEP: f32 = 5.0;
 
 /// 设置页中字重每次调整的量。
@@ -140,6 +140,38 @@ impl App {
         (text, value <= *range.start(), value >= *range.end())
     }
 
+    /// 返回滑块设置 `setting` 当前的比例（0 到 1）和显示文字。
+    pub(crate) fn slider_value(&self, setting: Setting) -> (f32, String) {
+        match setting {
+            Setting::WindowOpacity => {
+                let percent = self.window_opacity_percent();
+                (f32::from(percent) / 100.0, format!("{percent}%"))
+            }
+            _ => (0.0, String::new()),
+        }
+    }
+
+    /// 把滑块设置 `setting` 调到横坐标 `x` 所在的位置并立即生效。
+    ///
+    /// 拖动期间只改内存中的配置，松开鼠标时由 [`App::on_mouse_up`] 写回配置文件。
+    pub(in crate::app) fn settings_slide_to(&mut self, setting: Setting, x: f32) {
+        if setting != Setting::WindowOpacity {
+            return;
+        }
+        let layout = self.settings_layout();
+        let Some(row) = layout.row(setting) else {
+            return;
+        };
+        let fraction = crate::layout::SliderParts::new(row.control).fraction_at(x);
+        let percent = (fraction * 100.0).round() as u8;
+        if percent == self.window_opacity_percent() {
+            return;
+        }
+        self.config.ui_window_opacity = Some(percent);
+        self.refresh_window_palette();
+        self.request_redraw();
+    }
+
     /// 把字号、行高、制表符长度这类数值设置调大（`up` 为 `true`）或调小一档，并写回配置。
     pub(in crate::app) fn settings_adjust(&mut self, setting: Setting, up: bool) {
         match setting {
@@ -185,6 +217,14 @@ impl App {
                     (self.config.ui_background_opacity).unwrap_or(Config::BACKGROUND_OPACITY);
                 let next = current + if up { OPACITY_STEP } else { -OPACITY_STEP };
                 self.config.ui_background_opacity = Some(next.clamp(*range.start(), *range.end()));
+            }
+            Setting::WindowOpacity => {
+                let range = Config::WINDOW_OPACITY_RANGE;
+                let current = f32::from(self.window_opacity_percent());
+                let next = current + if up { OPACITY_STEP } else { -OPACITY_STEP };
+                let percent = next.clamp(*range.start(), *range.end()).round() as u8;
+                self.config.ui_window_opacity = Some(percent);
+                self.refresh_window_palette();
             }
             // 只改字号，无需重新加载字体。
             Setting::TerminalSize => {

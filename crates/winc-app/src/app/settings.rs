@@ -618,6 +618,7 @@ impl App {
             {
                 None
             }
+            SettingsPart::Switch(Setting::WindowBlur) if !self.window_blur_available() => None,
             SettingsPart::Field(setting @ (Setting::PluginValue(..) | Setting::GithubToken))
             | SettingsPart::Action(setting @ Setting::PluginValue(..))
             | SettingsPart::Switch(setting @ Setting::PluginValue(..))
@@ -705,8 +706,6 @@ impl App {
                 0.0
             } else if self.layout.controls_left.w > 0.0 {
                 crate::theme::SETTINGS_HEADER
-            } else if cfg!(target_os = "macos") {
-                crate::theme::SETTINGS_STANDALONE_HEADER
             } else {
                 0.0
             },
@@ -949,11 +948,6 @@ impl App {
             return;
         }
         self.settings.recording = on;
-        // 没有窗口（测试中）时没有菜单栏，也不在主线程上。
-        #[cfg(target_os = "macos")]
-        if self.window.handle.is_some() {
-            crate::macos::suspend_menu_shortcuts(on);
-        }
     }
 
     /// 开始或停止录制按键；开始时清空搜索框。
@@ -1140,7 +1134,9 @@ impl App {
         }
 
         match setting.control() {
-            SettingControl::Stepper => self.settings_adjust(setting, forward),
+            SettingControl::Stepper | SettingControl::Slider => {
+                self.settings_adjust(setting, forward);
+            }
             SettingControl::ThemeList => {
                 let dark = setting == Setting::DarkTheme;
                 let next = step_index(self.theme_slot(dark), self.themes.list(dark).len(), forward);
@@ -1224,6 +1220,7 @@ impl App {
             SettingControl::Preview => {}
             SettingControl::Link => self.settings_open_link(setting),
             SettingControl::Stepper
+            | SettingControl::Slider
             | SettingControl::Themes
             | SettingControl::ThemeList
             | SettingControl::AppIcons => self.settings_step(true),

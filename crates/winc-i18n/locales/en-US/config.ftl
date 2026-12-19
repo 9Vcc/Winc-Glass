@@ -94,6 +94,7 @@ config-label-font-size = font size
 config-label-line-height = line height
 config-label-font-weight = font weight
 config-label-background-opacity = background opacity
+config-label-window-opacity = window opacity
 config-label-zoom = zoom
 config-label-tab-width = tab width
 config-label-vim-scroll-off = lines kept around the cursor

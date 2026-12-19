@@ -28,11 +28,6 @@ impl App {
     /// 只在 macOS 上查询，见 [`under_cursor`](crate::macos::under_cursor)；其他系统只把鼠标移动
     /// 发给光标下最上层的窗口，恒为是。
     pub(crate) fn under_cursor(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        if let Some(window) = &self.window.handle {
-            let log = &self.frame.frame_log;
-            return log.time_query(|| crate::macos::under_cursor(window));
-        }
         true
     }
 
@@ -63,9 +58,6 @@ impl App {
             return;
         };
 
-        #[cfg(target_os = "macos")]
-        crate::macos::title_bar_double_click(window);
-        #[cfg(not(target_os = "macos"))]
         {
             let _ = window;
             self.toggle_maximized();
@@ -101,33 +93,7 @@ impl App {
     /// 全屏；否则先退出全屏，完成后再隐藏（[`App::finish_hiding`]）。
     pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
-        #[cfg(target_os = "macos")]
-        if let Some(window) = (self.window.handle.as_ref()).filter(|w| w.fullscreen().is_some())
-            && (self.link.shared.others() || self.link.traffic_lights.is_some())
-        {
-            if !self.link.shared.others() {
-                window.set_fullscreen(None);
-                self.window.hide_after_fullscreen = true;
-            }
-            return;
-        }
         if let Some(window) = &self.window.handle {
-            window.set_visible(false);
-        }
-    }
-
-    /// 关闭时开始的退出全屏已经完成：隐藏窗口（见 [`App::hide_window`]）。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn finish_hiding(&mut self) {
-        let windowed =
-            (self.link.traffic_lights.as_ref()).is_none_or(crate::macos::TrafficLights::windowed);
-        if !self.window.hide_after_fullscreen || !windowed {
-            return;
-        }
-        self.window.hide_after_fullscreen = false;
-        if self.window.hidden
-            && let Some(window) = &self.window.handle
-        {
             window.set_visible(false);
         }
     }
@@ -169,7 +135,6 @@ impl App {
     pub(super) fn note_minimized(&mut self) -> bool {
         let size = (self.window.handle.as_ref()).map(|window| window.inner_size());
         self.window.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
-        #[cfg(any(target_os = "macos", windows))]
         if self.window.minimized
             && let Some(link) = &mut self.frame.display_link
         {
@@ -250,10 +215,6 @@ impl App {
         self.show_window();
         if let Some(window) = &self.window.handle {
             window.set_minimized(false);
-            #[cfg(all(unix, not(target_os = "macos")))]
-            let activated = (self.opening.activation.take())
-                .is_some_and(|token| crate::wayland::activate(window, token));
-            #[cfg(not(all(unix, not(target_os = "macos"))))]
             let activated = false;
             if !activated {
                 focus_window(window);
@@ -265,11 +226,6 @@ impl App {
     /// 记下新启动的 winc 交来的激活令牌 `token`（见 [`crate::instance::LaunchTokens`]），在下一次
     /// 建系统窗口或切到前台时使用一次。不使用 X11、Wayland 的平台上忽略。
     pub(crate) fn set_activation(&mut self, token: Option<String>) {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            self.opening.activation = token.map(winit::window::ActivationToken::from_raw);
-        }
-        #[cfg(not(all(unix, not(target_os = "macos"))))]
         let _ = token;
     }
 
@@ -327,14 +283,6 @@ impl App {
         }
     }
 
-    /// 窗口是否最大化。
-    pub(crate) fn is_maximized(&self) -> bool {
-        self.window
-            .handle
-            .as_ref()
-            .is_some_and(|window| window.is_maximized())
-    }
-
     /// 窗口是否处于全屏；隐藏的窗口不算。
     pub(crate) fn is_fullscreen(&self) -> bool {
         self.window.fullscreen && !self.window.hidden
@@ -348,7 +296,6 @@ impl App {
     pub(in crate::app) fn sync_fullscreen(&mut self) {
         let window = self.window.handle.as_ref();
         let fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
-        #[cfg(windows)]
         if self.window.fullscreen
             && !fullscreen
             && std::mem::take(&mut self.window.fullscreen_was_maximized)
@@ -363,7 +310,6 @@ impl App {
     pub(crate) fn enter_fullscreen(&mut self) {
         if let Some(window) = &self.window.handle {
             // winit#4756：最大化的无装饰窗口直接全屏时，客户区仍被限制在工作区。
-            #[cfg(windows)]
             if window.is_maximized() {
                 self.window.fullscreen_was_maximized = true;
                 window.set_maximized(false);
@@ -429,10 +375,6 @@ impl App {
             return;
         }
         self.window.hidden = false;
-        #[cfg(target_os = "macos")]
-        {
-            self.window.hide_after_fullscreen = false;
-        }
         // 关着时系统当它看不见；显示之前先画好一帧，不等 `Occluded(false)`。
         self.set_occluded(false);
         self.ensure_open_terminal_tab();
@@ -450,15 +392,7 @@ impl App {
     ///
     /// 切换窗口外观、修改标题或改变窗口大小后 `AppKit` 会把它们恢复到默认位置，因此需要再次
     /// 摆放。
-    pub(super) fn place_traffic_lights(&self) {
-        #[cfg(target_os = "macos")]
-        if let (Some(window), Some(lights)) = (&self.window.handle, &self.link.traffic_lights)
-            && lights.place()
-        {
-            // 每次重绘都会重新计算布局。
-            window.request_redraw();
-        }
-    }
+    pub(super) fn place_traffic_lights(&self) {}
 
     /// 右上角的提示、冲突卡片和输入条所在的区域：平常是编辑区；面板铺满编辑区一栏时是面板
     /// 标签栏以下的内容区域。最大化、还原途中按同一进度在两者之间过渡，不随面板的边移动。
@@ -518,6 +452,9 @@ impl App {
     ///
     /// 同时让渲染器的背景图与配置一致（见 `App::sync_wallpaper`）。
     pub(in crate::app) fn declare_base(&mut self, renderer: &mut cpui_render::Renderer) {
+        // winit 在显示窗口、改变窗口层级或装饰时会重设窗口样式；透明窗口（layered）的样式被
+        // 清掉后由渲染器恢复并重新呈现上一帧（见 `Renderer::window_changed`）。
+        renderer.window_changed();
         self.caches
             .minimap
             .get_mut()
@@ -556,6 +493,26 @@ impl App {
         self.advance_images();
     }
 
+    /// 当前主题和窗口是否应以逐像素透明的窗口呈现：半透明的配色（半透明主题或调低了窗口
+    /// 不透明度），且由应用绘制标题栏（layered 窗口覆盖整个窗口，不能带系统边框）。配置了
+    /// 背景图片时不透明呈现：透明帧不绘制背景图片。
+    pub(in crate::app) fn wants_translucent(&self) -> bool {
+        self.palette.is_translucent() && self.window.controls && !self.config.has_background_image()
+    }
+
+    /// 让渲染器和窗口的透明状态与当前主题、标题栏一致；渲染器不支持透明时记录实际结果。
+    pub(in crate::app) fn sync_transparency(&mut self, renderer: &mut cpui_render::Renderer) {
+        renderer.set_transparent(self.wants_translucent());
+        self.window.translucent = renderer.is_transparent();
+    }
+
+    /// 在 Windows 上按 `WindowState::translucent` 和模糊开关设置或关闭窗口后的亚克力模糊。
+    pub(in crate::app) fn sync_acrylic(&self) {
+        if let Some(window) = &self.window.handle {
+            crate::windows::set_acrylic(window, self.window_blur_on());
+        }
+    }
+
     /// 按各区域在屏幕上的滚动位置（见 `App::begin_scroll_frame`）用 `renderer` 绘制并提交一帧，
     /// 返回是否画成。
     pub(in crate::app) fn draw_scrolled(&mut self, renderer: &mut FrameRenderer) -> bool {
@@ -579,10 +536,6 @@ impl App {
     /// 它释放，而所有窗口共用一个界面线程。收到帧回调后的重绘（`RedrawRequested`）不会遇到这种
     /// 等待。
     pub(in crate::app) fn waits_for_callback(&self) -> bool {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if let Some(window) = &self.window.handle {
-            return crate::wayland::is_wayland(window);
-        }
         false
     }
 
@@ -631,12 +584,6 @@ impl App {
         };
         let started = Instant::now();
         self.declare_base(&mut renderer);
-        // Wayland 上随本帧向合成器请求帧回调：之后的重画在合成器发出帧回调后进行，动画跟随
-        // 合成器的刷新，而不是计时器。本帧在 `renderer.draw` 中绘制并提交，因此在调用它之前请求。
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if let Some(window) = &self.window.handle {
-            window.pre_present_notify();
-        }
         let drawn = self.draw_scrolled(&mut renderer);
         let elapsed = started.elapsed();
         self.frame.renderer = Some(renderer);
@@ -645,11 +592,14 @@ impl App {
             self.retry_frame(started);
             return;
         }
-        #[cfg(windows)]
-        if std::mem::take(&mut self.window.cloaked)
-            && let Some(window) = &self.window.handle
         {
-            crate::windows::set_cloaked(window, false);
+            if std::mem::take(&mut self.window.cloaked) {
+                if let Some(window) = &self.window.handle {
+                    crate::windows::set_cloaked(window, false);
+                }
+                // 窗口显示之后重新设置亚克力背景（隐藏时设置的 accent 可能随窗口显示被清除）。
+                self.sync_acrylic();
+            }
         }
         if self.frame.frame_log.enabled()
             && let Some(window) = &self.window.handle
@@ -666,7 +616,6 @@ impl App {
             then(self);
         }
         // 命中测试区域随本帧的布局更新；两帧之间的落指与抬手由 `on_touch` 另行同步。
-        #[cfg(windows)]
         self.sync_window_input();
 
         // 高亮状态尚未推算完、大文件尚未搜完时，马上绘制下一帧，不按刷新率等：每帧本身有预算
@@ -686,10 +635,6 @@ impl App {
         // 因此不能直接置 `dirty`，否则绘制频率会远高于刷新率。
         self.schedule_frame(started);
         self.update_ime_area();
-        #[cfg(target_os = "macos")]
-        self.publish_selection();
-        #[cfg(target_os = "linux")]
-        self.share_primary_selection();
         self.after_terminal_frame();
         self.frame.presented += 1;
 
@@ -824,10 +769,7 @@ pub(in crate::app) fn frame_interval(window: &Window) -> Duration {
 /// Windows 上不使用 `Window::focus_window`：该方法先模拟按下 Alt 键，会使其他进程转让来的前台
 /// 权限失效（见 `crate::windows::focus_window`）。
 fn focus_window(window: &Window) {
-    #[cfg(windows)]
     crate::windows::focus_window(window);
-    #[cfg(not(windows))]
-    window.focus_window();
 }
 
 /// 窗口持续不可见时的预览位图回收状态。
@@ -847,6 +789,9 @@ pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
+    /// 窗口当前是否以逐像素透明呈现（半透明主题；由渲染器和窗口状态决定，见
+    /// `App::sync_transparency`）。绘制时据此铺窗口底色、修整边角。
+    pub(crate) translucent: bool,
     /// 顶栏两端窗口按钮的排布：各按钮在哪一端、按什么顺序（见 `WindowControls`）。
     ///
     /// 建窗口时按桌面的设置确定（Linux 上见 `crate::gnome`），设置变化时更新。
@@ -873,23 +818,12 @@ pub struct WindowState {
     pub(in crate::app) minimized: bool,
     /// 窗口持续不可见时的预览位图回收状态（见 [`App::unseen_reclaim_tick`]）。
     pub(in crate::app) unseen_reclaim: UnseenReclaim,
-    /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) hide_after_fullscreen: bool,
-    /// 已公开给辅助功能接口的选区（见 `App::publish_selection`）；尚未公开或已撤下时为 `None`。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) published: Option<crate::app::selected::Picked>,
-    /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
-    #[cfg(target_os = "linux")]
-    pub(in crate::app) primary: Option<crate::app::selected::Picked>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
-    #[cfg(windows)]
     pub(in crate::app) cloaked: bool,
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
     /// 为进入全屏临时还原了最大化窗口；退出全屏时取出并清零，以恢复最大化。
-    #[cfg(windows)]
     pub(in crate::app) fullscreen_was_maximized: bool,
     /// 窗口是否置顶（见 `App::toggle_always_on_top`）。
     always_on_top: bool,
@@ -898,7 +832,6 @@ pub struct WindowState {
     /// 由 `App::sync_window_corners` 更新；没有圆角或无法读取时为 0。
     pub(in crate::app) corner_radii: [f32; 4],
     /// 系统是否支持窗口圆角（见 `crate::windows::request_round_corners`），窗口创建时确定。
-    #[cfg(windows)]
     pub(in crate::app) corners_supported: bool,
 }
 
@@ -907,6 +840,7 @@ impl Default for WindowState {
         Self {
             handle: None,
             controls: false,
+            translucent: false,
             buttons: WindowControls::default(),
             focused: true,
             hidden: false,
@@ -917,20 +851,11 @@ impl Default for WindowState {
             occluded: false,
             minimized: false,
             unseen_reclaim: UnseenReclaim::Visible,
-            #[cfg(target_os = "macos")]
-            hide_after_fullscreen: false,
-            #[cfg(target_os = "macos")]
-            published: None,
-            #[cfg(target_os = "linux")]
-            primary: None,
-            #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
-            #[cfg(windows)]
             fullscreen_was_maximized: false,
             always_on_top: false,
             corner_radii: [0.0; 4],
-            #[cfg(windows)]
             corners_supported: false,
         }
     }

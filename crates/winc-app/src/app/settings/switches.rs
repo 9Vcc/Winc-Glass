@@ -18,7 +18,6 @@ impl App {
             Setting::HotExit => self.config.hot_exit != Some(false),
             Setting::CloseWithoutSaving => self.config.close_without_saving == Some(true),
             Setting::ConfirmClose => self.config.confirm_close == Some(true),
-            Setting::QuitOnLastWindowClose => self.config.quit_on_last_window_close == Some(true),
             Setting::CloseWhenEmpty => self.config.close_when_empty == Some(true),
             Setting::RestoreFolder => self.config.restore_folder != Some(false),
             Setting::RecordRecentFolders => self.config.record_recent_folders != Some(false),
@@ -88,6 +87,7 @@ impl App {
             Setting::CheckUpdates => self.config.update_auto_check != Some(false),
             Setting::AiVerifyCertificate => self.config.ai_verify_certificate != Some(false),
             Setting::SystemTitleBar => self.config.ui_native_title_bar == Some(true),
+            Setting::WindowBlur => self.window_blur_available() && self.window_blur_preference(),
             Setting::GitModule => self.git_enabled(),
             Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
             Setting::GitRememberCredentials => self.config.git_remember_credentials != Some(false),
@@ -172,7 +172,6 @@ impl App {
             Setting::HotExit => self.config.hot_exit = Some(on),
             Setting::CloseWithoutSaving => self.config.close_without_saving = Some(on),
             Setting::ConfirmClose => self.config.confirm_close = Some(on),
-            Setting::QuitOnLastWindowClose => self.config.quit_on_last_window_close = Some(on),
             Setting::CloseWhenEmpty => self.config.close_when_empty = Some(on),
             Setting::RestoreFolder => self.config.restore_folder = Some(on),
             Setting::RecordRecentFolders => self.config.record_recent_folders = Some(on),
@@ -264,6 +263,10 @@ impl App {
             Setting::CheckUpdates => self.config.update_auto_check = Some(on),
             Setting::AiVerifyCertificate => self.config.ai_verify_certificate = Some(on),
             Setting::SystemTitleBar => self.config.ui_native_title_bar = Some(on),
+            Setting::WindowBlur => {
+                self.config.ui_window_blur = Some(on);
+                self.refresh_window_palette();
+            }
             Setting::GitModule => self.config.git_enabled = Some(on),
             Setting::GitConfirmPush => self.config.git_confirm_push = Some(on),
             Setting::GitRememberCredentials => {

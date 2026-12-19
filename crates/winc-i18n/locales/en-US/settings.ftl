@@ -294,6 +294,8 @@ settings-split-preview-position-bottom = Bottom
 settings-split-preview-position-top = Top
 settings-check-updates = Check for Updates Automatically
 settings-system-title-bar = System Title Bar
+settings-window-opacity = Opacity
+settings-window-blur = Blur Window
 settings-trim-trailing-whitespace = Trim Trailing Whitespace
 settings-insert-final-newline = Insert Final Newline
 settings-format-on-save = Format
@@ -516,6 +518,8 @@ settings-markdown-image-folder-desc = Relative to the Markdown file’s folder; 
 settings-markdown-image-name-desc = Without extension; { "${filename}" } is the file name, { "${date}" } the paste time
 settings-check-updates-desc = Check on launch and daily, and show new versions in the status bar
 settings-system-title-bar-desc = Let the desktop draw the title bar and window frame
+settings-window-opacity-desc = Adjust the app background opacity
+settings-window-blur-desc = Draw the window over a blurred desktop. Needs an opacity below 100%
 settings-version = Version
 settings-version-line = Version { $version }
 settings-legal = © 2026 Chenyme and DEEIX AI · Licensed under { $license }, without warranty
@@ -665,6 +669,7 @@ settings-theme-name-midnight = Midnight
 settings-theme-name-dusk = Dusk
 settings-theme-name-veil-night = Night Veil
 settings-theme-name-veil-umber = Umber Veil
+settings-theme-name-glass = Glass
 
 ## Shortcuts page.
 

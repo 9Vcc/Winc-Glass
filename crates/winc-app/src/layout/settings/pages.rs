@@ -115,16 +115,13 @@ impl SettingsPage {
         match self {
             SettingsPage::Plugins => listed.plugin_sections(),
             SettingsPage::General => {
-                // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
-                let mut window = vec![
+                // 关闭最后一个窗口总是退出，不列出「随最后一个窗口退出」。
+                let window = vec![
                     S::RestoreWindow,
                     S::OpenFilesInNewWindow,
                     S::CloseWhenEmpty,
                     S::ConfirmClose,
                 ];
-                if cfg!(target_os = "macos") {
-                    window.push(S::QuitOnLastWindowClose);
-                }
                 let mut sections = vec![
                     group(t!("settings-group-language"), vec![S::Language]),
                     group(
@@ -157,13 +154,15 @@ impl SettingsPage {
                 sections
             }
             SettingsPage::Appearance => {
-                let mut interface = vec![S::Zoom, S::StatusBar, S::Animations];
-                if cfg!(any(windows, target_os = "macos")) {
-                    interface.push(S::SmoothScrolling);
-                }
-                if !cfg!(target_os = "macos") {
-                    interface.push(S::SystemTitleBar);
-                }
+                let interface = vec![
+                    S::Zoom,
+                    S::StatusBar,
+                    S::Animations,
+                    S::SmoothScrolling,
+                    S::SystemTitleBar,
+                    S::WindowOpacity,
+                    S::WindowBlur,
+                ];
                 vec![
                     group(t!("settings-group-theme"), {
                         let mut rows = vec![S::Theme, S::ImportTheme];
@@ -361,7 +360,7 @@ impl SettingsPage {
                 ),
             ],
             SettingsPage::Terminal => {
-                let mut behavior = vec![
+                let behavior = vec![
                     S::TerminalCopyOnSelect,
                     S::TerminalRightClick,
                     S::TerminalConfirmClose,
@@ -369,10 +368,6 @@ impl SettingsPage {
                     S::TerminalRestoreOutput,
                     S::TerminalApplicationPriority,
                 ];
-                // 其他平台的 Alt 一律视为 Meta，不列出该项。
-                if cfg!(target_os = "macos") {
-                    behavior.push(S::TerminalOptionAsMeta);
-                }
                 vec![
                     group(
                         t!("settings-group-shell"),
@@ -628,8 +623,7 @@ impl Setting {
             | S::HotExit
             | S::CloseWithoutSaving
             | S::ConfirmClose
-            | S::CloseWhenEmpty
-            | S::QuitOnLastWindowClose => SettingsPage::General,
+            | S::CloseWhenEmpty => SettingsPage::General,
             S::Proxy => SettingsPage::General,
             S::CheckUpdates => SettingsPage::About,
             S::Theme
@@ -639,9 +633,13 @@ impl Setting {
             | S::UiFont
             | S::UiSize
             | S::FontWeight => SettingsPage::Appearance,
-            S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
-                SettingsPage::Appearance
-            }
+            S::Zoom
+            | S::StatusBar
+            | S::Animations
+            | S::SmoothScrolling
+            | S::SystemTitleBar
+            | S::WindowOpacity
+            | S::WindowBlur => SettingsPage::Appearance,
             S::BackgroundImage
             | S::BackgroundFit
             | S::BackgroundOpacity

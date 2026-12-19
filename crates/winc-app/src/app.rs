@@ -19,7 +19,7 @@ pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
 pub(crate) mod scroll;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(test)]
 mod selected;
 mod settings;
 pub(crate) mod setup;
@@ -65,7 +65,6 @@ pub(crate) use input::context_menu::{
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
 pub(crate) use lifecycle::alert::{AlertButton, AlertKey, AlertPart, AlertParts, InAppAlert};
-#[cfg(windows)]
 pub(crate) use lifecycle::appearance::windows_desktop_text_settings;
 use lifecycle::appearance::{
     editor_font_weight, font_specs, forced_theme, terminal_font_weight, ui_font_weight,
@@ -120,9 +119,6 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
-// 只在 macOS 的系统回调（⌘Q 前是否询问）中读写。
-#[cfg(target_os = "macos")]
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
@@ -175,62 +171,46 @@ pub enum UserEvent {
     /// macOS 上按下 ⌘Q（或程序坞中的「退出」）。
     ///
     /// 系统侧的退出已被取消，由事件循环按关闭窗口的规则处理。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     QuitRequested,
     /// 菜单栏的「设置…」（或 ⌘,）被触发；设置已打开时关闭设置。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     OpenSettings,
-    /// macOS 内容视图在按键以外收到的文本提交。
-    #[cfg(target_os = "macos")]
-    NativeText(String),
     /// 菜单栏的「更新日志」被触发。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     OpenReleaseNotes,
     /// 菜单栏的「安装 winc 命令…」被触发。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     InstallShellCommand,
     /// macOS 上全屏过渡中红绿灯的位置发生变化（见 `crate::macos::TrafficLights`），
     /// 需要重新计算布局并重绘。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     TrafficLightsMoved,
-    /// 窗口外观变化后重新摆放红绿灯。
-    #[cfg(target_os = "macos")]
-    RepositionTrafficLights,
     /// 询问是否将应用移到「应用程序」文件夹（见 `crate::macos::install`）；在窗口显示后处理，
     /// 提示框依附于窗口。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     OfferMoveToApplications,
     /// 「移到「应用程序」文件夹」提示框中的选择：是否移动，以及是否勾选「不再询问」。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     MoveToApplications(bool, bool),
-    /// 选择面板无法打开：参数为对应的选择与原因（没有桌面门户时原因为 `None`）。
-    ///
-    /// 仅出现在通过桌面门户选择文件的平台上。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    PickFailed(Pick, Option<String>),
     /// 后台已取回更新日志（整理好的 Markdown）；请求失败或内容格式不符时为 `None`。
     ReleaseNotes(Option<String>),
     /// 后台检查更新发现了新版本（参数为版本号），或状态栏上的更新提示需要收起（`None`）。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     UpdateFound(Option<String>),
     /// 定时检查更新的时刻已到；设置中开启自动检查时执行检查。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     UpdateTick,
     /// 应用内更新的状态发生变化。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     UpdateState(crate::winc::UpdateState),
     /// X11、Wayland 上系统的深浅色外观变了（见 `crate::color_scheme`），或 Windows 上系统设置
     /// 变化后读到了当前的外观。门户通知全部窗口，Windows 只通知收到消息的窗口。
-    #[cfg_attr(
-        not(any(windows, all(unix, not(target_os = "macos")))),
-        allow(dead_code)
-    )]
     SystemThemeChanged(Theme),
     /// 其他程序把文件拖进窗口的进展，由窗口自己的放下目标发出（见 `crate::windows::FileDrop`）。
-    #[cfg(windows)]
     FileDrag(crate::windows::FileDrag),
     /// Linux 上桌面的窗口按钮排布变了，参数是新的排布（见 `crate::gnome`）。
-    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    #[allow(dead_code)]
     WindowControlsChanged(WindowControls),
     /// 后台读取主题目录的开始时刻、主题列表和读取中遇到的问题。
     ThemesLoaded(Instant, Box<(Themes, Vec<String>)>),
@@ -285,13 +265,10 @@ pub enum UserEvent {
     /// 已读取导入主题的扩展清单或配色文件。
     ThemeImportReady,
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     MenuCommand(isize),
-    /// 延后弹出的 macOS 系统菜单（右键菜单或目录菜单）已关闭，参数是弹出时分配的序号。
-    #[cfg(target_os = "macos")]
-    NativeMenuClosed(u64),
     /// 菜单栏的命令菜单中选中一项，参数是菜单项的编号（见 `App::run_command_menu`）。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     CommandMenu(isize),
     /// 删除确认框中确认了删除，参数是要删除的各个路径，以及是否不经废纸篓直接删除。
     Delete(Vec<PathBuf>, bool),
@@ -300,7 +277,7 @@ pub enum UserEvent {
     /// 「要保存修改吗」提示框中的一个按钮被点击。
     SaveChoice(SaveChoice),
     /// 状态栏路径的目录菜单中选中了一个文件。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     FolderItem(PathBuf),
     /// 文件树拖动后确认了「移动」：第一个参数中的各个路径移入第二个参数指定的目录；
     /// 勾选「不再询问」时第三个参数为 `true`。
@@ -339,10 +316,10 @@ pub enum UserEvent {
     /// `winc://` 链接）。
     ///
     /// 处理方式同 [`UserEvent::Launched`]：由应用层决定在哪个窗口打开。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     Opened(Vec<crate::cli::Target>),
     /// 程序坞菜单中选择了「新建窗口」。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     NewWindow,
     /// 提示框中选择切换到已打开参数所指目录的另一个窗口。
     FocusFolder(PathBuf),
@@ -377,7 +354,7 @@ pub enum UserEvent {
     /// 文件树中选中的文件已在后台整理成提示词，待写入剪贴板。
     PromptCopied(Result<winc_editor::Prompt, workspace::PromptCopyError>),
     /// 窗口已关闭时点击了程序坞中的图标（macOS）：重新显示窗口。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     Reopen,
     /// 后台的 `git status` 已返回结果。
     GitStatus,
@@ -474,7 +451,7 @@ pub enum UserEvent {
     /// 提示框中回答了是否为终端加载第一个参数所指的 Python 环境。
     PythonEnvironment(PathBuf, bool),
     /// 需要授权的 `winc` 命令安装或卸载已结束。
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[allow(dead_code)]
     ShellCommandDone(crate::shell_command::Done),
     /// 本机可用 shell 的检测已完成。
     TerminalShells(Vec<terminal::shells::ShellChoice>),
@@ -657,6 +634,8 @@ enum Drag {
     SettingsCard {
         grab: (f32, f32),
     },
+    /// 拖动设置页中的滑块（窗口不透明度）。
+    Slider(Setting),
     /// 拖动在文件中查找的对话框的标题行；`grab` 是按下处相对对话框左上角的位置。
     SearchDialog {
         grab: (f32, f32),
@@ -1239,13 +1218,9 @@ impl App {
         self.pointer.drag != Drag::None
     }
 
-    /// 是否按下主修饰键：macOS 上为 ⌘，其他系统上为 Ctrl（用于单击多选、比较、打开链接）。
+    /// 是否按下主修饰键：Windows 上为 Ctrl（用于单击多选、比较、打开链接）。
     pub(crate) fn command_held(&self) -> bool {
-        if cfg!(target_os = "macos") {
-            self.pointer.modifiers.super_key()
-        } else {
-            self.pointer.modifiers.control_key()
-        }
+        self.pointer.modifiers.control_key()
     }
 
     /// 是否按住了「临时在新窗口打开」的修饰键（`⌘`/`Ctrl` 或 `⌥`/`Alt`）。

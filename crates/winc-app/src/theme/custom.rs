@@ -221,8 +221,13 @@ pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens) -> String {
     let mut tokens = *tokens;
     let hex = |color: Color| {
         let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let (r, g, b) = (byte(color.r), byte(color.g), byte(color.b));
-        format!("\"#{r:02X}{g:02X}{b:02X}\"")
+        let (r, g, b, a) = (byte(color.r), byte(color.g), byte(color.b), byte(color.a));
+        // 半透明的颜色写成八位，重新解析后得到同样的透明度（半透明主题）。
+        if a == u8::MAX {
+            format!("\"#{r:02X}{g:02X}{b:02X}\"")
+        } else {
+            format!("\"#{r:02X}{g:02X}{b:02X}{a:02X}\"")
+        }
     };
     let group = |keys: &[&str], colors: &[Color]| {
         let lines: Vec<String> = (keys.iter().zip(colors))
@@ -337,6 +342,43 @@ fn parse_color(text: &str) -> Option<Color> {
 mod tests {
     use super::*;
     use crate::theme::WINC_DAY;
+
+    #[test]
+    fn translucent_surface_colors_make_a_theme_translucent() {
+        use crate::theme::{GLASS, WINC_NIGHT};
+
+        assert!(GLASS.is_translucent());
+        assert!(!WINC_NIGHT.is_translucent());
+        let custom = r##"{
+            "base": "winc-night",
+            "colors": { "frame": "#0A0C1180", "card": "#15181FCC" }
+        }"##;
+        let (theme, problems) = parse_theme("glass-custom", custom).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(theme.palette.is_translucent());
+        let (plain, _) = parse_theme("plain", r#"{"base": "winc-night"}"#).unwrap();
+        assert!(!plain.palette.is_translucent());
+    }
+
+    #[test]
+    fn window_opacity_thins_frame_and_cards_with_a_floor() {
+        use crate::theme::{GLASS, WINC_NIGHT};
+
+        assert_eq!(WINC_NIGHT.with_window_opacity(1.0, true), WINC_NIGHT);
+        let half = WINC_NIGHT.with_window_opacity(0.5, true);
+        assert!(half.is_translucent());
+        assert!((half.frame_bg.a - 0.5).abs() < 1e-6);
+        assert!((half.editor_bg.a - 0.65).abs() < 1e-6);
+        let clear = WINC_NIGHT.with_window_opacity(0.0, true);
+        assert!((clear.frame_bg.a - 0.0).abs() < 1e-6);
+        assert!((clear.editor_bg.a - 0.30).abs() < 1e-6);
+        let unblurred = WINC_NIGHT.with_window_opacity(0.0, false);
+        assert!((unblurred.editor_bg.a - 0.72).abs() < 1e-6);
+        // 半透明主题自己的卡片底色在降低窗口不透明度时同样变薄，浮层保持不透明。
+        let glass = GLASS.with_window_opacity(0.0, true);
+        assert!((glass.editor_bg.a - 0.30).abs() < 1e-6);
+        assert_eq!(glass.popup_bg, GLASS.popup_bg);
+    }
 
     #[test]
     fn a_new_theme_file_reproduces_its_source_theme() {

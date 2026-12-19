@@ -19,20 +19,12 @@ use crate::layout::{
 };
 
 mod editor;
-#[cfg(unix)]
-mod git;
 mod git_layout;
 mod input;
-#[cfg(unix)]
-mod lsp;
 mod preview;
-#[cfg(unix)]
-mod remote;
 mod selected;
 mod settings;
 mod table;
-#[cfg(unix)]
-mod terminal;
 mod terminal_area;
 mod tiny;
 mod windows;
@@ -517,6 +509,9 @@ fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
         }
         SettingsPart::Decrease(s) => StepperParts::new(layout.row(s).unwrap().control).minus,
         SettingsPart::Increase(s) => StepperParts::new(layout.row(s).unwrap().control).plus,
+        SettingsPart::Slider(s) => {
+            crate::layout::SliderParts::new(layout.row(s).unwrap().control).track
+        }
         SettingsPart::Theme(choice) => {
             let control = layout.row(Setting::Theme).unwrap().control;
             let i = THEME_CHOICES
@@ -587,35 +582,14 @@ fn click_part(app: &mut App, part: SettingsPart) {
     click(app, point);
 }
 
-/// 主修饰键（macOS 上是 ⌘，其他系统上是 Ctrl）按下时的修饰键状态：⌘ 单击、⌘ 悬停用。
+/// 主修饰键（Windows 上是 Ctrl）按下时的修饰键状态：Ctrl 单击、Ctrl 悬停用。
 fn command_modifiers() -> winit::keyboard::ModifiersState {
-    if cfg!(target_os = "macos") {
-        winit::keyboard::ModifiersState::SUPER
-    } else {
-        winit::keyboard::ModifiersState::CONTROL
-    }
+    winit::keyboard::ModifiersState::CONTROL
 }
 
-/// 测试中的界面文字中回收站的叫法（中文）：macOS 上叫「废纸篓」，其他系统叫「回收站」。
+/// 测试中的界面文字中回收站的叫法（中文）：「回收站」。
 fn trash_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "废纸篓"
-    } else {
-        "回收站"
-    }
-}
-
-/// 在 `at` 处双击：第二次按下紧接着第一次，与两次之间过了多久无关。
-///
-/// 第一次单击可能在当前线程上运行 `git` 等外部程序（测试中后台任务就地执行），负载高时耗时
-/// 超过连击的间隔，第二次按下会被当作单击。
-#[cfg(unix)]
-pub(super) fn double_click(app: &mut App, at: (f32, f32)) {
-    click(app, at);
-    if let Some(last) = &mut app.pointer.last_click {
-        last.at = std::time::Instant::now();
-    }
-    click(app, at);
+    "回收站"
 }
 
 /// 在 `(x, y)` 处按下并释放左键。

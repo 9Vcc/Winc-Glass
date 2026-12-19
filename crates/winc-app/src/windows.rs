@@ -3,6 +3,7 @@
 //! 拖过缩放比例不同的显示器时窗口的位置，读剪贴板中的图片，以及文件拖进拖出时的放下目标、鼠标位置、
 //! 鼠标下的窗口和系统拖放。
 
+mod backdrop;
 mod browser;
 // 测试不访问系统剪贴板（`Clipboard` 在测试中用自己保存的内容）。
 #[cfg_attr(test, allow(dead_code))]
@@ -24,6 +25,7 @@ mod taskbar;
 mod theme;
 mod touch;
 
+pub use backdrop::set_acrylic;
 pub(crate) use browser::open_in_browser;
 #[cfg_attr(test, allow(unused_imports))]
 pub(crate) use clipboard::{ClipboardImage, clipboard_has_image, clipboard_image};

@@ -126,6 +126,7 @@ impl App {
             self.cancel_markdown_block_drag();
         }
         let was_scrollbar = matches!(self.pointer.drag, Drag::Scrollbar { .. });
+        let was_slider = matches!(self.pointer.drag, Drag::Slider(_));
         let was_diff_split = matches!(self.pointer.drag, Drag::DiffSplit { .. });
         let was_divider = matches!(
             self.pointer.drag,
@@ -168,6 +169,10 @@ impl App {
         if let Drag::MoveText { at, .. } = text_drag {
             self.release_text_drag(at, dropped);
         }
+        // 拖动滑块期间只在内存中改透明度，松开时一次写回配置。
+        if was_slider {
+            self.save_config();
+        }
         // 拖动分隔条期间不重新断行（`sync_wrap`）；松开后重绘，重绘前的布局按最终宽度断行。
         if was_divider {
             self.request_redraw();
@@ -176,7 +181,7 @@ impl App {
         if was_diff_split {
             self.request_redraw();
         }
-        if was_scrollbar || was_tab || was_block || was_diff_split {
+        if was_scrollbar || was_slider || was_tab || was_block || was_diff_split {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
@@ -312,12 +317,7 @@ impl App {
                     self.scroll.wheel.zoom = 0.0;
                     return false;
                 }
-                // macOS 按滚动速度给出不足一格的量，每个事件按一格计。
-                if cfg!(target_os = "macos") {
-                    y.signum()
-                } else {
-                    y
-                }
+                y
             }
             MouseScrollDelta::PixelDelta(delta) => {
                 if fresh {

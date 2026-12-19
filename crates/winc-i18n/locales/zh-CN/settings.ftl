@@ -294,6 +294,8 @@ settings-split-preview-position-bottom = 下方
 settings-split-preview-position-top = 上方
 settings-check-updates = 自动检查更新
 settings-system-title-bar = 系统标题栏
+settings-window-opacity = 不透明度
+settings-window-blur = 窗口模糊
 settings-trim-trailing-whitespace = 删除行尾空白
 settings-insert-final-newline = 末尾补换行
 settings-format-on-save = 格式化
@@ -516,6 +518,8 @@ settings-markdown-image-folder-desc = 相对于 Markdown 文件所在的目录�
 settings-markdown-image-name-desc = 不含扩展名，可用 { "${filename}" } 代表文件名、{ "${date}" } 代表粘贴时间
 settings-check-updates-desc = 启动时及每天检查一次，有新版本时在状态栏提示
 settings-system-title-bar-desc = 由桌面环境绘制标题栏和窗口边框
+settings-window-opacity-desc = 调整应用背景的不透明度
+settings-window-blur-desc = 在模糊的桌面上绘制窗口。需要不透明度低于 100%
 settings-version = 版本
 settings-version-line = 版本 { $version }
 settings-legal = © 2026 Chenyme 和 DEEIX AI · 以 { $license } 发布，不提供任何担保
@@ -665,6 +669,7 @@ settings-theme-name-midnight = 深夜
 settings-theme-name-dusk = 暮紫
 settings-theme-name-veil-night = 夜幕
 settings-theme-name-veil-umber = 檀幕
+settings-theme-name-glass = 琉璃
 
 ## 快捷键页。
 

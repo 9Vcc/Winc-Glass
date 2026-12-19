@@ -4,6 +4,7 @@
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
 mod custom;
+mod glass;
 mod kinds;
 mod list;
 mod palettes;
@@ -11,6 +12,7 @@ mod veil;
 pub(crate) mod vscode;
 mod winc;
 
+pub use glass::*;
 pub use kinds::*;
 pub use list::*;
 pub use palettes::*;
@@ -614,7 +616,51 @@ impl Palette {
             ansi: t.ansi,
         }
     }
+
+    /// 窗口表面是否有半透明的地方（窗框、卡片或浮层）。
+    ///
+    /// 为真时 Windows 上窗口以逐像素透明呈现，半透明的颜色透出桌面（见
+    /// [`Renderer::set_transparent`](cpui_render::Renderer::set_transparent)）；其余平台上颜色仍然只
+    /// 和下层的不透明底色混合。
+    pub fn is_translucent(&self) -> bool {
+        self.frame_bg.a < 1.0
+            || self.sidebar_bg.a < 1.0
+            || self.editor_bg.a < 1.0
+            || self.popup_bg.a < 1.0
+    }
+
+    /// 按窗口不透明度 `opacity`（0 到 1）和是否模糊 `blurred` 算出窗口实际使用的配色。
+    ///
+    /// 窗框的透明度随 `opacity` 降到零；两张卡片也随 `opacity` 变薄，降到最低时保留一层底色
+    /// （模糊时约为三成，不模糊时约为七成），使桌面透出时文字仍能辨认。浮层、文字和图标不变。
+    /// `opacity` 不小于 1 时原样返回。
+    pub fn with_window_opacity(&self, opacity: f32, blurred: bool) -> Palette {
+        let p = opacity.clamp(0.0, 1.0);
+        if p >= 1.0 {
+            return self.clone();
+        }
+        let floor = if blurred {
+            CLEAR_CARD_ALPHA
+        } else {
+            UNBLURRED_CARD_ALPHA
+        };
+        let card = |color: Color| {
+            let base = color.a;
+            color.alpha(base + (base.min(floor) - base) * (1.0 - p))
+        };
+        Palette {
+            frame_bg: self.frame_bg.alpha(self.frame_bg.a * p),
+            sidebar_bg: card(self.sidebar_bg),
+            editor_bg: card(self.editor_bg),
+            ..self.clone()
+        }
+    }
 }
+
+/// 窗口不透明度降到最低时卡片保留的不透明度：模糊时约三成，叠在亚克力模糊上像磨砂玻璃；
+/// 不模糊时约七成，文字背后仍有足够的底色。
+const CLEAR_CARD_ALPHA: f32 = 0.30;
+const UNBLURRED_CARD_ALPHA: f32 = 0.72;
 
 /// 徽章文字最多占用的显示列数（显示列）。
 ///
@@ -955,8 +1001,6 @@ pub const SETTINGS_NAV_ROW: f32 = SETTINGS_CONTROL_H;
 pub const SETTINGS_NAV_GAP: f32 = 3.0;
 /// 右侧顶部标题行（「设置 › 外观」和关闭按钮）的高度。
 pub const SETTINGS_HEADER: f32 = 52.0;
-/// macOS 独立设置窗口顶部标题带的高度（与系统交通灯水平居中对齐）。
-pub const SETTINGS_STANDALONE_HEADER: f32 = 46.0;
 /// 组与右栏左右边缘的距离；行内的名称和控件再向内缩进 `SETTINGS_INSET`。
 pub const SETTINGS_PAD: f32 = 20.0;
 /// 行内名称和控件相对组边缘的内缩距离。
@@ -997,6 +1041,8 @@ pub const SETTINGS_CONTROL_H: f32 = 28.0;
 /// 点击后弹出菜单的选择控件（工具名、排除的语言）的宽度；比字体名输入框窄，为左侧名称下方的
 /// 说明文字留出更多空间。
 pub const SETTINGS_CHOICE_W: f32 = 150.0;
+/// 滑块控件（窗口不透明度）的宽度：左侧是滑动条，右侧显示百分比。
+pub const SETTINGS_SLIDER_W: f32 = 200.0;
 /// 设置行右侧按钮（「检查更新」）的宽度。
 pub const SETTINGS_BUTTON_W: f32 = 96.0;
 /// 自定义格式化命令输入框的宽度；该设置平时是点击后弹出菜单的选项，选自定义命令时才换成输入框。
@@ -1054,19 +1100,8 @@ pub const KEYS_EDIT_H: f32 = 108.0;
 /// 快速打开面板的宽度（逻辑像素）；列表中要放下「路径 + 文件名」，比查找条宽。
 pub const PICKER_WIDTH: f32 = 560.0;
 
-/// 红绿灯第一个按钮距窗口左边缘的距离（逻辑像素）：卡片左侧的留白加 14，按钮到卡片左边缘的
-/// 距离与到顶栏上下边缘的距离相近。
-pub const TRAFFIC_LIGHT_LEFT: f32 = ISLAND_MARGIN + 14.0;
-/// 红绿灯右端（最后一个按钮的右边缘）距窗口左边缘的距离（逻辑像素）的默认值：macOS 26 的
-/// 按钮边长 14、间距 23，即 `TRAFFIC_LIGHT_LEFT + 23 × 2 + 14`。
-///
-/// 窗口创建后各窗口按系统实际摆放的位置各自更新（见 `crate::macos::TrafficLights::end`），
-/// macOS 15 及更早的间距是 20。非 macOS 没有红绿灯，为 0。
-pub const TRAFFIC_LIGHTS_END: f32 = if cfg!(target_os = "macos") {
-    TRAFFIC_LIGHT_LEFT + 23.0 * 2.0 + 14.0
-} else {
-    0.0
-};
+/// 红绿灯右端距窗口左边缘的距离的默认值；Windows 上没有红绿灯，为 0。
+pub const TRAFFIC_LIGHTS_END: f32 = 0.0;
 /// 窗口左端的窗口按钮与右侧第一个图标之间的距离（逻辑像素，按两者可见的边缘计算）。
 ///
 /// 与顶栏上并排的两个图标之间的距离相同：14 宽的图标在 `BUTTON` 宽的按钮里两侧各留 7，

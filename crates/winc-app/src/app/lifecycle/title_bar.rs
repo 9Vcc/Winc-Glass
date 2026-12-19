@@ -82,21 +82,24 @@ pub(crate) fn resize_cursor(direction: ResizeDirection) -> CursorIcon {
 impl App {
     /// 按配置决定是否由应用绘制标题栏，并相应地打开或关闭系统的边框和标题栏。
     pub(in crate::app) fn sync_title_bar(&mut self) {
-        self.window.controls =
-            !cfg!(target_os = "macos") && self.config.ui_native_title_bar != Some(true);
+        self.window.controls = self.config.ui_native_title_bar != Some(true);
         if let Some(window) = &self.window.handle {
-            #[cfg(windows)]
             if let Some(input) = &self.touch.window_input {
                 input.set_custom_chrome(self.window.controls);
             }
             window.set_decorations(!self.window.controls);
-            #[cfg(windows)]
             crate::windows::keep_shadow(
                 window,
                 self.window.corners_supported,
                 self.window.controls,
             );
         }
+        if let Some(mut renderer) = self.frame.renderer.take() {
+            self.sync_transparency(&mut renderer);
+            renderer.window_changed();
+            self.frame.renderer = Some(renderer);
+        }
+        self.sync_acrylic();
         self.sync_window_corners();
     }
 
@@ -156,10 +159,6 @@ impl App {
     ///
     /// [`TRAFFIC_LIGHTS_END`]: crate::theme::TRAFFIC_LIGHTS_END
     fn traffic_lights_end(&self) -> f32 {
-        #[cfg(target_os = "macos")]
-        if let Some(lights) = &self.link.traffic_lights {
-            return lights.end();
-        }
         crate::theme::TRAFFIC_LIGHTS_END
     }
 
@@ -287,8 +286,6 @@ impl App {
             WindowControl::Minimize => {
                 if let Some(window) = &self.window.handle {
                     window.set_minimized(true);
-                    #[cfg(target_os = "linux")]
-                    self.stop_gifs();
                 }
             }
             WindowControl::Maximize => self.toggle_maximized(),

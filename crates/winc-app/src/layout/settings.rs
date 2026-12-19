@@ -91,8 +91,6 @@ pub enum Setting {
     CloseWithoutSaving,
     /// 关闭窗口或退出前先确认。
     ConfirmClose,
-    /// macOS 上关闭最后一个窗口时退出应用（`editor.quitOnLastWindowClose`）。
-    QuitOnLastWindowClose,
     /// 没有打开目录的窗口关闭最后一个标签后随之关闭（`editor.closeWhenEmpty`）。
     CloseWhenEmpty,
     /// 启动时打开上次退出时打开的目录和标签。
@@ -202,6 +200,10 @@ pub enum Setting {
     BackgroundFit,
     /// 背景图片的不透明度（`ui.backgroundOpacity`）。
     BackgroundOpacity,
+    /// 窗口背景的不透明度（`ui.windowOpacity`）。
+    WindowOpacity,
+    /// 半透明窗口后面是否让系统模糊桌面（`ui.windowBlur`）。
+    WindowBlur,
     /// 文件树把连续的单子目录合并显示为一行。
     CompactFolders,
     /// 文件树的排序方式（`tree.sortOrder`）。

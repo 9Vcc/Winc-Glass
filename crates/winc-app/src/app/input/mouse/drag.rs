@@ -147,6 +147,10 @@ impl App {
                     self.drag_settings_card(x, y, grab);
                     Some(Hover::None)
                 }
+                Drag::Slider(setting) => {
+                    self.settings_slide_to(setting, x);
+                    Some(Hover::None)
+                }
                 _ => None,
             };
             if let Some(hover) = hover {
@@ -616,7 +620,7 @@ impl App {
                 self.request_redraw();
             }
             // 设置卡片在上面设置浮层打开时的分支中拖动；浮层已关闭时不再处理。
-            Drag::None | Drag::SettingsCard { .. } => {}
+            Drag::None | Drag::SettingsCard { .. } | Drag::Slider(_) => {}
         }
     }
 

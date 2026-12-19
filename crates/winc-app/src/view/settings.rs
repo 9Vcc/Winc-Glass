@@ -19,9 +19,9 @@ use crate::app::DialogCache;
 use crate::app::Focus;
 use crate::icons::Direction;
 use crate::layout::{
-    ActionButton, PLUGIN_SETTING_INDENT, ProductParts, Setting, SettingControl, SettingRow,
-    SettingsLayout, SettingsPage, SettingsPart, StepperParts, THEME_CHOICES, settings_thumb,
-    theme_segment,
+    ActionButton, PLUGIN_SETTING_INDENT, ProductParts, SLIDER_KNOB, SLIDER_TRACK_H, Setting,
+    SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart, SliderParts,
+    StepperParts, THEME_CHOICES, settings_thumb, theme_segment,
 };
 use winc_config::ThemeChoice;
 use winc_i18n::t;
@@ -674,6 +674,10 @@ fn draw_row(
             draw_stepper(app, frame, row, clip);
             None
         }
+        SettingControl::Slider => {
+            draw_slider(app, frame, row, clip);
+            None
+        }
         SettingControl::Themes => {
             draw_mode(app, frame, row, clip);
             None
@@ -895,7 +899,6 @@ fn draw_product(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Re
 
 /// 找到新版本 `version` 时的说明：不由应用自己更新的安装写明从哪里取得。
 fn found_text(version: &str) -> String {
-    #[cfg(not(target_os = "macos"))]
     {
         use crate::updates::Delivery;
         match crate::updates::delivery() {
@@ -1256,6 +1259,46 @@ fn draw_stepper(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         app.fonts.ui,
         (x, parts.value),
         &value,
+        p.text,
+        clip,
+    );
+}
+
+/// 绘制滑块（窗口不透明度）：一条细轨道，已滑过的部分用强调色，圆钮停在当前比例，右侧显示
+/// 百分比；悬停时圆钮换成强调色。
+fn draw_slider(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
+    let p = &*app.palette;
+    let parts = SliderParts::new(row.control);
+    let (fraction, text) = app.slider_value(row.setting);
+    let cy = (parts.track.y + parts.track.h / 2.0).round();
+    let r = SLIDER_KNOB / 2.0;
+    let left = parts.track.x + r;
+    let right = (parts.track.right() - r).max(left);
+    let line = Rect::new(
+        left,
+        cy - SLIDER_TRACK_H / 2.0,
+        right - left,
+        SLIDER_TRACK_H,
+    );
+    frame.rect_clipped(line, SLIDER_TRACK_H / 2.0, p.switch_off, clip);
+    let cx = parts.thumb_x(fraction);
+    if cx > left {
+        let filled = Rect::new(left, line.y, cx - left, line.h);
+        frame.rect_clipped(filled, line.h / 2.0, p.accent, clip);
+    }
+    let hovered = app.settings.hover == Some(SettingsPart::Slider(row.setting));
+    let color = if hovered { p.accent } else { p.text };
+    let knob = Rect::new(cx - r, cy - r, SLIDER_KNOB, SLIDER_KNOB);
+    frame.rect_clipped(knob, r, color, clip);
+
+    let w = frame.measure(Font::ui(app.fonts.ui), &text);
+    let x = (parts.value.right() - w).round();
+    caps_label(
+        frame,
+        app,
+        app.fonts.ui,
+        (x, parts.value),
+        &text,
         p.text,
         clip,
     );

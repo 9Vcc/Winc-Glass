@@ -156,46 +156,6 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     draw_contents(app, frame);
-    draw_linux_window_border(app, frame);
-}
-
-/// Linux 自绘无边框窗口在非最大化/非全屏时没有系统边框与阴影，在最外圈绘制 1 像素边框与
-/// 柔和内边对比线，使主窗口与独立设置窗口在浅色/深色背景下都有清晰边界。
-fn draw_linux_window_border(app: &App, frame: &mut Frame<'_>) {
-    if !cfg!(target_os = "linux")
-        || !app.window.controls
-        || app.is_maximized()
-        || app.is_fullscreen()
-    {
-        return;
-    }
-    let w = app.layout.window;
-    if w.w < 2.0 || w.h < 2.0 {
-        return;
-    }
-    let p = &*app.palette;
-    let outer = if app.window.focused {
-        p.border
-    } else {
-        p.border.alpha(0.65)
-    };
-    let inner = if p.dark {
-        Color::hex(0xFFFFFF).alpha(0.06)
-    } else {
-        Color::hex(0x000000).alpha(0.05)
-    };
-    for (rect, color) in [(w.inset(1.0, 1.0), inner), (w, outer)] {
-        if rect.w <= 2.0 || rect.h <= 2.0 {
-            continue;
-        }
-        frame.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), color);
-        frame.rect(Rect::new(rect.x, rect.bottom() - 1.0, rect.w, 1.0), color);
-        frame.rect(Rect::new(rect.x, rect.y + 1.0, 1.0, rect.h - 2.0), color);
-        frame.rect(
-            Rect::new(rect.right() - 1.0, rect.y + 1.0, 1.0, rect.h - 2.0),
-            color,
-        );
-    }
 }
 
 fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
@@ -228,6 +188,9 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     // 上一帧没有绘制或内容已改变的语言提示卡片回到顶部，其中的选区清除。
     app.lsp_tips_settle();
     app.hits.clear();
+    if app.window.translucent {
+        paint_window_backdrop(app, frame);
+    }
     frame.base(&base(app));
     let layout = app.layout;
     app.panels.tree.overflow = tree_overflow(app, frame);
@@ -418,6 +381,19 @@ fn draw_over_settings(app: &mut App, frame: &mut Frame<'_>) {
 fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
     popup_menu::draw(app, frame);
     alert::draw(app, frame);
+}
+
+/// 逐像素透明窗口的窗框底色：整窗铺一层半透明的窗框色，四角随窗口的圆角；卡片、状态栏和边角的
+/// 修整（见 [`round_island`]）随后覆盖其上。不透明窗口由渲染器的底色填满，不调用这里。
+fn paint_window_backdrop(app: &App, frame: &mut Frame<'_>) {
+    let p = &*app.palette;
+    let window = app.layout.window;
+    let corners = app.window_wash_corners();
+    if corners.iter().any(|&r| r > 0.0) {
+        frame.rounded(window, corners, p.frame_bg);
+    } else {
+        frame.rect(window, p.frame_bg);
+    }
 }
 
 /// 把侧栏、编辑区（以及终端面板）的四角改为圆角。

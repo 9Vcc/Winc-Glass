@@ -255,6 +255,22 @@ const UI: &[Field] = &[
     weight_field!(ui_font_weight),
     string_field!("backgroundImage", ui_background_image),
     Field {
+        key: "windowOpacity",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("config-label-window-opacity");
+            let range = Config::WINDOW_OPACITY_RANGE;
+            config.ui_window_opacity = read_number(value, name, range, label, problems)
+                .map(|percent| percent.round() as u8);
+        },
+        write: |config| {
+            config
+                .ui_window_opacity
+                .map(|percent| number(f32::from(percent)))
+        },
+    },
+    bool_field!("windowBlur", ui_window_blur),
+    Field {
         key: "backgroundOpacity",
         hint: Hint::Number,
         read: |config, value, name, problems| {

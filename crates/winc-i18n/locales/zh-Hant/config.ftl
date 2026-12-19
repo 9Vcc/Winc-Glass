@@ -94,6 +94,7 @@ config-label-font-size = 字號
 config-label-line-height = 行高
 config-label-font-weight = 字重
 config-label-background-opacity = 背景透明度
+config-label-window-opacity = 視窗不透明度
 config-label-zoom = 介面縮放
 config-label-tab-width = 製表符長度
 config-label-vim-scroll-off = 游標與視窗邊緣之間保留的行數

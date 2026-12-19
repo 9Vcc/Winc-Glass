@@ -145,6 +145,7 @@ impl App {
             Some(
                 SettingsPart::KeySearch | SettingsPart::PluginSearch | SettingsPart::SearchField,
             ) => CursorIcon::Text,
+            Some(SettingsPart::Slider(_)) => CursorIcon::EwResize,
             Some(
                 SettingsPart::Link(_)
                 | SettingsPart::RequiredInstall(_)
@@ -244,6 +245,11 @@ impl App {
             Some(SettingsPart::Increase(setting)) => {
                 self.settings.selected = setting;
                 self.settings_adjust(setting, true);
+            }
+            Some(SettingsPart::Slider(setting)) => {
+                self.settings.selected = setting;
+                self.settings_slide_to(setting, x);
+                self.pointer.drag = Drag::Slider(setting);
             }
             Some(SettingsPart::Theme(choice)) => {
                 self.settings.selected = crate::layout::Setting::Theme;

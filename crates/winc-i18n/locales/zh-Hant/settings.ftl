@@ -294,6 +294,8 @@ settings-split-preview-position-bottom = 下方
 settings-split-preview-position-top = 上方
 settings-check-updates = 自動檢查更新
 settings-system-title-bar = 系統標題欄
+settings-window-opacity = 不透明度
+settings-window-blur = 視窗模糊
 settings-trim-trailing-whitespace = 刪除行尾空白
 settings-insert-final-newline = 末尾補換行
 settings-format-on-save = 格式化
@@ -516,6 +518,8 @@ settings-markdown-image-folder-desc = 相對於 Markdown 檔案所在的目錄�
 settings-markdown-image-name-desc = 不含副檔名，可用 { "${filename}" } 代表檔名、{ "${date}" } 代表貼上時間
 settings-check-updates-desc = 啟動時及每天檢查一次，有新版本時在狀態列提示
 settings-system-title-bar-desc = 由桌面環境繪製標題欄和視窗邊框
+settings-window-opacity-desc = 調整應用背景的不透明度
+settings-window-blur-desc = 在模糊的桌面上繪製視窗。需要不透明度低於 100%
 settings-version = 版本
 settings-version-line = 版本 { $version }
 settings-legal = © 2026 Chenyme 和 DEEIX AI · 以 { $license } 釋出，不提供任何擔保
@@ -665,6 +669,7 @@ settings-theme-name-midnight = 深夜
 settings-theme-name-dusk = 暮紫
 settings-theme-name-veil-night = 夜幕
 settings-theme-name-veil-umber = 檀幕
+settings-theme-name-glass = 琉璃
 
 ## 快捷鍵頁。
 

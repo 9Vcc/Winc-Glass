@@ -83,6 +83,8 @@ pub enum SettingsPart {
     Decrease(Setting),
     /// 数值的加号。
     Increase(Setting),
+    /// 滑块的滑动条（窗口不透明度）。
+    Slider(Setting),
     /// 一张主题缩略图（连同下方的名称）。
     Theme(ThemeChoice),
     /// 深色（`true`）或浅色主题列表里的一张缩略图（连同下方的名称）。
@@ -158,6 +160,10 @@ impl SettingsLayout {
                     None
                 }
             }
+            SettingControl::Slider => SliderParts::new(row.control)
+                .track
+                .contains(x, y)
+                .then_some(SettingsPart::Slider(row.setting)),
             SettingControl::Themes => (0..THEME_CHOICES.len())
                 .find(|&i| theme_segment(row.control, i).contains(x, y))
                 .map(|i| SettingsPart::Theme(THEME_CHOICES[i].0)),

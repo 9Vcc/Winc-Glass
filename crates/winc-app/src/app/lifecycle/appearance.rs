@@ -8,6 +8,19 @@ pub(super) fn settings_window_min(zoom: f32) -> (f64, f64) {
     ((660.0 * zoom).round(), (480.0 * zoom).round())
 }
 
+/// 返回按窗口不透明度和模糊设置调整后的配色。
+///
+/// 窗口不透明度为 100% 或配置了背景图片时原样返回基础配色；其余情况窗框和卡片按不透明度
+/// 和是否模糊减薄（见 [`Palette::with_window_opacity`]）。
+pub(super) fn window_palette(config: &Config, base: Arc<Palette>) -> Arc<Palette> {
+    let opacity = config.ui_window_opacity.unwrap_or(Config::WINDOW_OPACITY);
+    if opacity >= 100 || config.has_background_image() {
+        return base;
+    }
+    let blurred = config.ui_window_blur != Some(false);
+    Arc::new(base.with_window_opacity(f32::from(opacity) / 100.0, blurred))
+}
+
 impl App {
     /// 返回界面缩放倍数（配置中的 `ui.zoom` 除以 100，未设置时为 1）。
     pub(crate) fn zoom(&self) -> f32 {
@@ -19,10 +32,6 @@ impl App {
         let zoom = self.zoom();
         if let Some(renderer) = &mut self.frame.renderer {
             renderer.set_zoom(zoom);
-        }
-        #[cfg(target_os = "macos")]
-        if let Some(lights) = &self.link.traffic_lights {
-            lights.set_zoom(f64::from(zoom));
         }
         self.measure_fonts();
         self.ime.last_area = None;
@@ -73,12 +82,6 @@ impl App {
     /// 应用主题选择：`Auto` 交由系统决定，`Dark`、`Light` 固定为指定外观。
     pub(in crate::app) fn apply_theme(&mut self, choice: ThemeChoice) {
         self.theme_choice = choice;
-        // macOS 要先解除窗口的固定外观，才能取得系统的外观。
-        #[cfg(target_os = "macos")]
-        if let Some(window) = &self.window.handle {
-            window.set_theme(forced_theme(&choice));
-            self.defer_traffic_lights();
-        }
         let current = if self.palette.dark {
             Theme::Dark
         } else {
@@ -86,52 +89,26 @@ impl App {
         };
         let theme = forced_theme(&choice).or_else(|| self.system_theme());
         // Windows 上窗口和编辑器共用同一次注册表查询的结果。
-        #[cfg(windows)]
         if let Some(window) = &self.window.handle {
             window.set_theme(theme);
         }
         self.set_theme(theme.unwrap_or(current));
     }
 
-    /// 系统当前的外观，取不到时为深色；还没有窗口时返回 `None`。
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
-        let window = self.window.handle.as_ref()?;
-        Some(window.theme().unwrap_or(Theme::Dark))
-    }
-
     /// 注册表中的系统外观，读取失败时为深色。不依赖窗口，建窗口之前也能取得。
-    #[cfg(windows)]
     pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
         Some(crate::windows::system_theme().unwrap_or(Theme::Dark))
     }
 
-    /// 门户报告的系统外观（见 `crate::color_scheme`），取不到时为深色。
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(in crate::app) fn system_theme(&self) -> Option<Theme> {
-        Some(crate::color_scheme::current().unwrap_or(Theme::Dark))
-    }
-
     /// 系统的外观变成了 `theme`：没有固定主题且深浅不同时跟随。
     pub(crate) fn system_theme_changed(&mut self, theme: Theme) {
-        #[cfg(target_os = "macos")]
-        self.defer_traffic_lights();
         if self.palette.dark != (theme == Theme::Dark) && forced_theme(&self.theme_choice).is_none()
         {
             // 窗口的系统外观（标题栏、系统菜单、输入法窗口）一并切换。
-            #[cfg(windows)]
             if let Some(window) = &self.window.handle {
                 window.set_theme(Some(theme));
             }
             self.set_theme(theme);
-        }
-    }
-
-    /// `AppKit` 可能在外观通知返回后重设标题栏高度，下一轮事件再摆放按钮。
-    #[cfg(target_os = "macos")]
-    fn defer_traffic_lights(&self) {
-        if let Some(proxy) = &self.link.proxy {
-            let _ = proxy.send_event(UserEvent::RepositionTrafficLights);
         }
     }
 
@@ -142,7 +119,40 @@ impl App {
 
     /// 深色（`dark`）或浅色外观时用的主题。
     pub(crate) fn theme_palette(&self, dark: bool) -> Arc<Palette> {
-        Arc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette)
+        let base = Arc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette);
+        window_palette(&self.config, base)
+    }
+
+    /// 窗口不透明度（百分比，`ui.windowOpacity`，默认 100）。
+    pub(crate) fn window_opacity_percent(&self) -> u8 {
+        self.config
+            .ui_window_opacity
+            .unwrap_or(Config::WINDOW_OPACITY)
+    }
+
+    /// 窗口模糊的偏好（`ui.windowBlur`，默认开）；窗口是否真的模糊还取决于是否半透明、
+    /// 是否配置了背景图片等（见 [`App::sync_acrylic`]）。
+    pub(crate) fn window_blur_preference(&self) -> bool {
+        self.config.ui_window_blur != Some(false)
+    }
+
+    /// 半透明窗口的模糊能否开启：窗口当前能以逐像素透明呈现（见 [`App::wants_translucent`]），
+    /// 且没有背景图片。
+    pub(crate) fn window_blur_available(&self) -> bool {
+        self.wants_translucent()
+    }
+
+    /// 窗口模糊此刻是否开启。
+    pub(crate) fn window_blur_on(&self) -> bool {
+        self.window.translucent
+            && self.window_blur_preference()
+            && !self.config.has_background_image()
+    }
+
+    /// 按当前主题、窗口不透明度和模糊设置重新计算配色并应用到窗口。
+    pub(in crate::app) fn refresh_window_palette(&mut self) {
+        let palette = self.theme_palette(self.palette.dark);
+        self.set_theme_palette(palette);
     }
 
     /// 终端内容区使用的配色：按 `terminal.theme` 跟随窗口主题，或固定使用已选的浅色/深色主题。
@@ -162,21 +172,14 @@ impl App {
 
     fn set_theme_palette(&mut self, palette: Arc<Palette>) {
         self.palette = palette;
-        // 系统标题栏的深浅。
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if let Some(window) = &self.window.handle {
-            let theme = if self.palette.dark {
-                Theme::Dark
-            } else {
-                Theme::Light
-            };
-            window.set_theme(Some(theme));
-        }
         self.terminal_theme_changed();
 
-        if let Some(renderer) = &mut self.frame.renderer {
+        if let Some(mut renderer) = self.frame.renderer.take() {
             renderer.set_background(self.palette.frame_bg);
+            self.sync_transparency(&mut renderer);
+            self.frame.renderer = Some(renderer);
         }
+        self.sync_acrylic();
 
         self.request_redraw();
     }
@@ -248,13 +251,11 @@ impl App {
 /// 创建字体系统并在 Windows 上同步系统的 `ClearType` 抗锯齿设置。
 pub(crate) fn new_font_system(set: &FontSet) -> Result<FontSystem, cpui_render::Error> {
     let fonts = FontSystem::new(set)?;
-    #[cfg(windows)]
     fonts.set_desktop_settings(crate::windows::desktop_text_settings());
     Ok(fonts)
 }
 
 /// 按 Windows 字体平滑设置构造渲染层的桌面文字抗锯齿参数。
-#[cfg(any(windows, test))]
 pub(crate) fn windows_desktop_text_settings(
     smoothing: bool,
     cleartype: bool,
@@ -348,21 +349,9 @@ pub(crate) fn font_set(config: &Config) -> FontSet {
     fonts
 }
 
-/// 返回排在编辑区字体之后、系统等宽字体之前的首选等宽字体，在 macOS 的用户与系统字体目录中
-/// 按文件名查找。
-///
-/// 用固定的文件路径，不存在的文件由渲染层跳过；按名字查找在没有安装时要遍历全部字体。
+/// 返回排在编辑区字体之后、系统等宽字体之前的首选等宽字体；Windows 上不使用额外字体。
 fn preferred_mono() -> Vec<FontSpec> {
-    if !cfg!(target_os = "macos") {
-        return Vec::new();
-    }
-    let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Fonts"));
-    let dirs = home.into_iter().chain([PathBuf::from("/Library/Fonts")]);
-    dirs.flat_map(|dir| {
-        ["JetBrainsMono-Regular.ttf", "JetBrainsMono[wght].ttf"]
-            .map(|file| FontSpec::Path(dir.join(file)))
-    })
-    .collect()
+    Vec::new()
 }
 
 /// 把配置中以逗号分隔的字体名或字体文件路径转成 `FontSpec` 的列表，按书写顺序。

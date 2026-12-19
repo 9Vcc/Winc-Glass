@@ -133,7 +133,7 @@ impl BuiltIn {
 
     /// 返回外观为 `dark` 的内置主题中卡片底色与 `card` 最接近的一个。
     ///
-    /// 为背景图设计的「幕」系列不参与比较。没有给出底色时返回该外观的默认主题。
+    /// 为背景图设计的「幕」系列和半透明的「琉璃」不参与比较。没有给出底色时返回该外观的默认主题。
     pub(super) fn closest(dark: bool, card: Option<Color>) -> &'static Self {
         let Some(card) = card else {
             return Self::default_for(dark);
@@ -144,7 +144,11 @@ impl BuiltIn {
         };
         BUILT_INS
             .iter()
-            .filter(|theme| theme.tokens.dark == dark && !theme.id.starts_with("veil-"))
+            .filter(|theme| {
+                theme.tokens.dark == dark
+                    && !theme.id.starts_with("veil-")
+                    && theme.tokens.card.a >= 1.0
+            })
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
             .unwrap_or_else(|| Self::default_for(dark))
     }
@@ -159,7 +163,7 @@ impl BuiltIn {
     }
 }
 
-static BUILT_INS: [BuiltIn; 16] = [
+static BUILT_INS: [BuiltIn; 17] = [
     BuiltIn::new("winc-day", WINC_DAY_TOKENS, None, &WINC_DAY, || {
         t!("settings-theme-name-winc-day")
     }),
@@ -208,6 +212,9 @@ static BUILT_INS: [BuiltIn; 16] = [
     BuiltIn::new("veil-umber", VEIL_UMBER_TOKENS, None, &VEIL_UMBER, || {
         t!("settings-theme-name-veil-umber")
     }),
+    BuiltIn::new("glass", GLASS_TOKENS, None, &GLASS, || {
+        t!("settings-theme-name-glass")
+    }),
 ];
 
 /// 浅色和深色主题的有序列表，每组的首项为默认主题。
@@ -220,7 +227,7 @@ pub struct Themes {
 }
 
 impl Themes {
-    /// 构建内置主题列表。每组先列出 Winc 系列，最后列出为背景图设计的「幕」系列。
+    /// 构建内置主题列表。每组先列出 Winc 系列，最后列出「幕」系列和半透明的「琉璃」。
     pub fn built_in() -> Self {
         let mut themes = Self {
             light: Vec::new(),

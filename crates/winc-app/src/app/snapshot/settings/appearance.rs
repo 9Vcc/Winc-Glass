@@ -248,3 +248,64 @@ fn choosing_an_app_icon_is_saved_and_the_default_leaves_the_config() {
     assert_eq!(saved(), None);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// 窗口不透明度滑块：按下与拖动按鼠标位置调整配置和配色；拖动期间即生效，松开后写回配置。
+/// 打开模糊开关的偏好默认开启，关闭后卡片底色变厚；不透明度回到 100% 时窗口恢复不透明，
+/// 模糊开关不再可用。
+#[test]
+fn window_opacity_slider_and_blur_switch_apply_to_any_theme() {
+    use crate::app::Drag;
+
+    let (mut app, _root) = theme_app("window-opacity");
+    app.window.controls = true;
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+    // 把窗口不透明度一行滚到可见处。
+    let layout = app.settings_layout();
+    let row = layout.row(Setting::WindowOpacity).unwrap().row;
+    let scroll = row.y - layout.body.y + app.settings.scroll;
+    app.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
+    paint(&mut app);
+
+    let layout = app.settings_layout();
+    let row = layout.row(Setting::WindowOpacity).unwrap();
+    let parts = crate::layout::SliderParts::new(row.control);
+    let y = row.control.y + row.control.h / 2.0;
+    let x40 = parts.thumb_x(0.4);
+    assert_eq!(
+        app.settings_part_at(x40, y),
+        Some(SettingsPart::Slider(Setting::WindowOpacity))
+    );
+    app.on_mouse_move(x40, y);
+    app.on_mouse_down(MouseButton::Left);
+    assert_eq!(app.pointer.drag, Drag::Slider(Setting::WindowOpacity));
+    assert_eq!(app.config.ui_window_opacity, Some(40));
+    assert!(app.palette.is_translucent());
+    assert!((app.palette.frame_bg.a - 0.4).abs() < 1e-3);
+
+    let x80 = parts.thumb_x(0.8);
+    app.on_mouse_move(x80, y);
+    assert_eq!(app.config.ui_window_opacity, Some(80));
+    assert!((app.palette.frame_bg.a - 0.8).abs() < 1e-3);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.pointer.drag, Drag::None);
+    assert!(app.settings.changed.contains(&Setting::WindowOpacity));
+
+    // 窗口半透明且由应用绘制标题栏时模糊可用；关掉模糊后卡片保留更多底色。
+    assert!(app.window_blur_available());
+    assert!(app.switch_on(Setting::WindowBlur));
+    assert!(app.window_blur_on());
+    let blurred = app.palette.editor_bg.a;
+    app.settings_toggle(Setting::WindowBlur);
+    assert_eq!(app.config.ui_window_blur, Some(false));
+    assert!(!app.switch_on(Setting::WindowBlur));
+    assert!(!app.window_blur_on());
+    assert!(app.palette.editor_bg.a > blurred);
+
+    // 回到 100%：配色恢复不透明，模糊开关不可用，显示为关。
+    app.settings_reset(Setting::WindowOpacity);
+    assert!(!app.palette.is_translucent());
+    assert!(!app.window_blur_available());
+    assert!(!app.switch_on(Setting::WindowBlur));
+}

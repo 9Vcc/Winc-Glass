@@ -15,14 +15,19 @@ impl App {
     pub(in crate::app) fn sync_window_corners(&mut self) {
         self.window.corner_radii = match &self.window.handle {
             Some(_) if self.window.fullscreen => [0.0; 4],
-            #[cfg(windows)]
             Some(window) => {
                 [crate::windows::corner_radius(window, self.window.corners_supported); 4]
             }
-            #[cfg(target_os = "macos")]
-            Some(window) => crate::macos::window_corner_radii(window),
             _ => [0.0; 4],
         };
+    }
+
+    /// 返回窗口四角的圆角半径（排版用的逻辑像素，已按界面缩放折算），供逐像素透明窗口铺底色用。
+    ///
+    /// 顺序同 `WindowState::corner_radii`：左上、右上、右下、左下。
+    pub(crate) fn window_wash_corners(&self) -> [f32; 4] {
+        let zoom = self.zoom();
+        self.window.corner_radii.map(|r| r / zoom)
     }
 
     /// 返回卡片 `card` 四角的圆角半径（逻辑像素，顺序为左上、右上、右下、左下）。

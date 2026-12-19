@@ -248,6 +248,7 @@ impl App {
             }
             SettingControl::Switch => self.switch_on(setting).to_string(),
             SettingControl::Stepper => self.setting_value(setting).0,
+            SettingControl::Slider => self.slider_value(setting).1,
             SettingControl::Choice => self.choice_text(setting).0,
             SettingControl::Themes => {
                 format!("{:?}", self.config.theme.unwrap_or(ThemeChoice::Auto))
@@ -350,13 +351,9 @@ pub(crate) enum ProxyMode {
 }
 
 impl ProxyMode {
-    /// 菜单列出的方式。只有 macOS 和 Windows 能读到系统设置中的代理，其他平台上「系统」与
-    /// 「环境变量」效果相同，不单独列出。
-    pub(crate) const LISTED: &[ProxyMode] = if cfg!(any(target_os = "macos", windows)) {
-        &[ProxyMode::System, ProxyMode::Environment, ProxyMode::Custom]
-    } else {
-        &[ProxyMode::Environment, ProxyMode::Custom]
-    };
+    /// 菜单列出的方式：Windows 上可读取系统代理设置。
+    pub(crate) const LISTED: &[ProxyMode] =
+        &[ProxyMode::System, ProxyMode::Environment, ProxyMode::Custom];
 
     /// 配置中没有这两项时的方式，即菜单的第一项。
     pub(crate) const DEFAULT: ProxyMode = ProxyMode::LISTED[0];

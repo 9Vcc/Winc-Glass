@@ -97,6 +97,12 @@ pub struct Config {
     pub ui_background_opacity: Option<f32>,
     /// 背景图片的显示方式，默认为填充。
     pub ui_background_fit: Option<BackgroundFit>,
+    /// 窗口背景的不透明度（百分比），默认为 100（不透明）。低于 100 时窗口改为逐像素透明
+    /// 呈现，窗框和卡片随之下调透明度，主题原有的半透明颜色也按比例减薄。可用范围见
+    /// [`Config::WINDOW_OPACITY_RANGE`]。
+    pub ui_window_opacity: Option<u8>,
+    /// 半透明窗口后面是否让系统模糊桌面（`ui.windowBlur`），默认为是。
+    pub ui_window_blur: Option<bool>,
     /// 是否用系统的标题栏（配置中的 `"titleBarStyle": "native"`）。
     ///
     /// 写成 `"custom"` 或没写时，窗口按钮在 winc 的顶栏中绘制。只影响 macOS 以外的平台。
@@ -1051,6 +1057,12 @@ impl Config {
     pub const BACKGROUND_OPACITY_RANGE: std::ops::RangeInclusive<f32> = 0.0..=100.0;
     /// 背景图片不透明度的默认值（百分比）。
     pub const BACKGROUND_OPACITY: f32 = 15.0;
+    /// 窗口不透明度的合法范围（百分比）：100 时不透明，0 时窗框全透明、卡片只留一层底色。
+    ///
+    /// 超出范围的值在读入时忽略并报告，小数取整。
+    pub const WINDOW_OPACITY_RANGE: std::ops::RangeInclusive<f32> = 0.0..=100.0;
+    /// 窗口不透明度的默认值（百分比）。
+    pub const WINDOW_OPACITY: u8 = 100;
     /// 制表符长度的合法范围（空格数）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。
@@ -1098,6 +1110,13 @@ impl Config {
     ///
     /// 上限 21 是 WCAG 对比度的最大值，即黑底白字之比。
     pub const CONTRAST_RANGE: std::ops::RangeInclusive<f32> = 0.0..=21.0;
+
+    /// 是否设置了窗口背景图片（`ui.backgroundImage` 非空）。
+    pub fn has_background_image(&self) -> bool {
+        self.ui_background_image
+            .as_deref()
+            .is_some_and(|path| !path.trim().is_empty())
+    }
 
     /// 读取用户级配置，返回配置和读取过程中发现的问题（可能有多条）。
     ///

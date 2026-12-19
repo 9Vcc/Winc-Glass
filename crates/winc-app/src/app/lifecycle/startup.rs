@@ -52,7 +52,10 @@ impl App {
         let theme_choice = config.theme.unwrap_or(ThemeChoice::Auto);
         let dark = forced_theme(&theme_choice) != Some(Theme::Light);
         let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
-        let palette = Arc::clone(&themes.list(dark)[slot].palette);
+        let palette = super::appearance::window_palette(
+            &config,
+            Arc::clone(&themes.list(dark)[slot].palette),
+        );
 
         let mut app = Self {
             editor,
@@ -191,10 +194,6 @@ impl App {
                 picker: Default::default(),
                 context_menu: None,
                 menu_button: None,
-                #[cfg(target_os = "macos")]
-                native_menu: None,
-                #[cfg(target_os = "macos")]
-                next_native_menu: 0,
                 tooltip: Default::default(),
                 color_picker: None,
                 swatch_hits: Default::default(),
@@ -264,7 +263,6 @@ impl App {
                 renderer: None,
                 fonts: font_system,
                 next_frame: None,
-                #[cfg(any(target_os = "macos", windows))]
                 display_link: None,
                 frame_interval: Duration::from_micros(16_667),
                 bench,
@@ -275,8 +273,6 @@ impl App {
             },
             link: crate::app::lifecycle::AppLink {
                 proxy,
-                #[cfg(target_os = "macos")]
-                traffic_lights: None,
                 key: None,
                 shared: Default::default(),
             },
@@ -285,10 +281,6 @@ impl App {
                 parent_bounds: None,
                 fullscreen: false,
                 terminal: false,
-                #[cfg(all(unix, not(target_os = "macos")))]
-                activation: None,
-                #[cfg(all(unix, not(target_os = "macos")))]
-                handoff: None,
             },
         };
         if app.config.vim_enabled == Some(true) {
@@ -311,7 +303,6 @@ impl App {
     pub(super) fn install_system_hooks(&mut self) {
         // 其他平台：以 AppImage 运行或由安装包安装时由应用自行更新（`updates.rs`），
         // 结果同样交给应用层。
-        #[cfg(not(target_os = "macos"))]
         if let Some(proxy) = self
             .link
             .proxy
@@ -334,82 +325,6 @@ impl App {
         // 系统中的最近目录（程序坞菜单、任务栏跳转列表）独立保存：启动时按当前的最近列表核对
         // 一次，之后随列表变化重写。
         self.sync_system_recents();
-        #[cfg(target_os = "macos")]
-        // 以下回调属于整个应用（菜单栏、程序坞、`⌘Q`），交由当前窗口处理。
-        if let Some(proxy) = self
-            .link
-            .proxy
-            .as_ref()
-            .map(crate::winc::WindowProxy::active)
-        {
-            let settings = proxy.clone();
-            crate::macos::add_settings_menu(move || {
-                let _ = settings.send_event(UserEvent::OpenSettings);
-            });
-            // 只有以应用包运行时才有要安装的命令（见 `shell_command::placement`）。
-            if crate::shell_command::placement().is_some() {
-                let install = proxy.clone();
-                crate::macos::add_install_command_menu(move || {
-                    let _ = install.send_event(UserEvent::InstallShellCommand);
-                });
-            }
-
-            let notes = proxy.clone();
-            crate::macos::add_release_notes_menu(move || {
-                let _ = notes.send_event(UserEvent::OpenReleaseNotes);
-            });
-
-            // 菜单在事件回调中弹出，选中结果不能在该回调内直接处理，因此转成用户事件。
-            let menu = proxy.clone();
-            crate::macos::on_menu_command(move |tag| {
-                let _ = menu.send_event(UserEvent::MenuCommand(tag));
-            });
-            // 菜单栏的命令菜单在应用层处理完事件后建立（见 `App::sync_command_menus`）。
-            let commands = proxy.clone();
-            crate::macos::on_command_menus(move |tag| {
-                let _ = commands.send_event(UserEvent::CommandMenu(tag));
-            });
-            let folder = proxy.clone();
-            crate::macos::on_folder_menu(status::breadcrumb::macos_folder_items, move |path| {
-                let _ = folder.send_event(UserEvent::FolderItem(path));
-            });
-
-            let windows = proxy.clone();
-            crate::macos::add_window_menus(move || {
-                let _ = windows.send_event(UserEvent::NewWindow);
-            });
-
-            let reopen = proxy.clone();
-            crate::macos::on_reopen(move || {
-                let _ = reopen.send_event(UserEvent::Reopen);
-            });
-
-            // 应用内更新：后台检查的结果和定时检查都交给应用层（`Winc`），各窗口一起提示。
-            let found = proxy.clone();
-            let state = proxy.clone();
-            let tick = proxy.clone();
-            crate::macos::start_updates(
-                move |version| {
-                    let _ = found.send_event(UserEvent::UpdateFound(version));
-                },
-                move |update| {
-                    let _ = state.send_event(UserEvent::UpdateState(update));
-                },
-                move || {
-                    let _ = tick.send_event(UserEvent::UpdateTick);
-                },
-            );
-
-            let ask = Arc::clone(&self.ask_on_quit);
-            crate::macos::intercept_quit(move || {
-                if !ask.load(Ordering::Relaxed) {
-                    return true;
-                }
-
-                let _ = proxy.send_event(UserEvent::QuitRequested);
-                false
-            });
-        }
     }
 }
 

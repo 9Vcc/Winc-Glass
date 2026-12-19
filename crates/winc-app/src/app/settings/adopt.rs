@@ -27,6 +27,9 @@ impl App {
                 || old.terminal_font_weight != new.terminal_font_weight);
         let theme = (old.theme != new.theme || old.dark_theme != new.dark_theme)
             || old.light_theme != new.light_theme;
+        let window_palette = (old.ui_window_opacity != new.ui_window_opacity
+            || old.ui_window_blur != new.ui_window_blur)
+            || old.ui_background_image != new.ui_background_image;
         let tab_width = (old.tab_width != new.tab_width)
             .then_some(new.tab_width)
             .flatten();
@@ -59,10 +62,6 @@ impl App {
         let staging_view = old.git_staging_area != new.git_staging_area;
         let combined_view = old.git_combined_diff != new.git_combined_diff;
         let language = old.language != new.language;
-        #[cfg(target_os = "macos")]
-        if language && self.window.handle.is_some() {
-            crate::macos::sync_apple_languages(new.language.unwrap_or_default());
-        }
         // 窗口字体同步。
         let glyph_language =
             language && crate::set_locale(new.language.unwrap_or_default().resolve());
@@ -132,6 +131,8 @@ impl App {
         }
         if theme {
             self.apply_theme(self.config.theme.unwrap_or(ThemeChoice::Auto));
+        } else if window_palette {
+            self.refresh_window_palette();
         } else if terminal {
             self.terminal_theme_changed();
         }
@@ -283,11 +284,6 @@ impl App {
     /// 以及含有旧文字的快照。
     pub(in crate::app) fn settings_locale_changed(&mut self) {
         self.sync_terminal_labels();
-        #[cfg(target_os = "macos")]
-        if self.window.handle.is_some() {
-            crate::macos::relocalize_app_menu();
-            crate::macos::relocalize_window_menus();
-        }
         if self.plugins_enabled() {
             self.relocalize_plugins();
             self.refresh_community_view();

@@ -119,6 +119,7 @@ impl Setting {
             | Setting::GitScanDepth
             | Setting::LspInitializeTimeout
             | Setting::AiTimeout => SettingControl::Stepper,
+            Setting::WindowOpacity => SettingControl::Slider,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
             Setting::AppIcon => SettingControl::AppIcons,
@@ -126,7 +127,6 @@ impl Setting {
             | Setting::HotExit
             | Setting::CloseWithoutSaving
             | Setting::ConfirmClose
-            | Setting::QuitOnLastWindowClose
             | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
             | Setting::RecordRecentFolders
@@ -191,6 +191,7 @@ impl Setting {
             | Setting::LatexFocus
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
+            | Setting::WindowBlur
             | Setting::CheckUpdates
             | Setting::AiVerifyCertificate
             | Setting::TrimTrailingWhitespace
@@ -361,6 +362,8 @@ pub enum SettingControl {
     Font,
     /// 加减数值。
     Stepper,
+    /// 横向滑动的滑块，右侧显示百分比（窗口不透明度）。
+    Slider,
     /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
     Themes,
     /// 一排主题缩略图，在名称下面。
@@ -516,6 +519,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         SettingControl::Button => (SETTINGS_BUTTON_W, SETTINGS_CONTROL_H),
         SettingControl::Switch => (SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
         SettingControl::Stepper => (SETTINGS_STEP_W * 2.0 + SETTINGS_VALUE_W, SETTINGS_CONTROL_H),
+        SettingControl::Slider => (SETTINGS_SLIDER_W, SETTINGS_CONTROL_H),
         // 没有名称（组标题就是名称），缩略图排满整行。
         SettingControl::ThemeList => {
             return row.inset(SETTINGS_INSET, THEME_GRID_PAD);
@@ -577,6 +581,60 @@ impl StepperParts {
         StepperParts { minus, value, plus }
     }
 }
+
+/// 滑块右侧百分比文字的宽度（逻辑像素）。
+const SLIDER_VALUE_W: f32 = 44.0;
+/// 滑块滑动条与右侧百分比之间的距离（逻辑像素）。
+const SLIDER_GAP: f32 = 10.0;
+/// 滑块圆钮的直径（逻辑像素）。
+pub const SLIDER_KNOB: f32 = 12.0;
+/// 滑块滑动条的高度（逻辑像素）。
+const SLIDER_LINE: f32 = 4.0;
+
+/// 滑块控件：左侧是滑动条，右侧是百分比文字。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderParts {
+    /// 滑动条及其命中区域（横向为整段可滑动范围，纵向与行控件等高）。
+    pub track: Rect,
+    /// 右侧百分比的区域。
+    pub value: Rect,
+}
+
+impl SliderParts {
+    /// 根据控件的矩形 `control` 计算滑动条和百分比的区域。
+    pub fn new(control: Rect) -> SliderParts {
+        let value_w = SLIDER_VALUE_W.min(control.w);
+        let value = Rect::new(control.right() - value_w, control.y, value_w, control.h);
+        let track_w = (control.w - value_w - SLIDER_GAP).max(0.0);
+        let track = Rect::new(control.x, control.y, track_w, control.h);
+        SliderParts { track, value }
+    }
+
+    /// 圆钮中心离滑动条两端的距离：圆钮不超出滑动条。
+    fn inset() -> f32 {
+        SLIDER_KNOB / 2.0
+    }
+
+    /// 比例 `fraction`（0 到 1）对应的圆钮中心横坐标。
+    pub fn thumb_x(&self, fraction: f32) -> f32 {
+        let left = self.track.x + Self::inset();
+        let right = (self.track.right() - Self::inset()).max(left);
+        left + (right - left) * fraction.clamp(0.0, 1.0)
+    }
+
+    /// 横坐标 `x` 在滑动条上的比例（0 到 1）。
+    pub fn fraction_at(&self, x: f32) -> f32 {
+        let left = self.track.x + Self::inset();
+        let travel = self.track.w - SLIDER_KNOB;
+        if travel <= 0.0 {
+            return 0.0;
+        }
+        ((x - left) / travel).clamp(0.0, 1.0)
+    }
+}
+
+/// 滑块滑动条的高度（逻辑像素）。
+pub const SLIDER_TRACK_H: f32 = SLIDER_LINE;
 
 /// 主题缩略图每排几张。
 ///

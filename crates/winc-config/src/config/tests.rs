@@ -22,6 +22,21 @@ fn auto_save_reads_its_values_and_the_old_switch() {
     assert!(!problems.is_empty());
 }
 
+/// `ui.windowOpacity` 取整数百分比，`ui.windowBlur` 取布尔值；越界或类型不对时报告并忽略。
+#[test]
+fn window_opacity_and_blur_read_numbers_and_flags() {
+    let (config, problems) = Config::parse(r#"{"ui":{"windowOpacity":60.4,"windowBlur":false}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.ui_window_opacity, Some(60));
+    assert_eq!(config.ui_window_blur, Some(false));
+    assert_eq!(Config::parse(&config.to_json()).0, config);
+    for value in ["-1", "101", r#""60""#] {
+        let (config, problems) = Config::parse(&format!(r#"{{"ui":{{"windowOpacity":{value}}}}}"#));
+        assert_eq!(config.ui_window_opacity, None);
+        assert!(!problems.is_empty(), "{value}");
+    }
+}
+
 /// `appIcon` 读各个款式的写法，不认识的报告并忽略。
 #[test]
 fn app_icon_reads_its_keys_and_reports_unknown_ones() {
@@ -289,56 +304,6 @@ fn configs_are_read_as_jsonc_and_comments_are_kept_aside_when_writing() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(project.format_on_save, Some(true));
 
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 无凭据时保持原有权限，写出可能含凭据的最终配置时使用私有权限。
-#[cfg(unix)]
-#[test]
-fn a_config_with_credentials_is_private() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = std::env::temp_dir().join(format!("winc-config-key-{}", std::process::id()));
-    let path = dir.join("config.json");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(&path, "{}").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-
-    let plain = Config {
-        tab_width: Some(2),
-        ..Config::default()
-    };
-    plain.save_to(&path, &Config::default()).unwrap();
-    assert_eq!(mode(&path), 0o644);
-    let keyed = Config {
-        ai_api_key: Some("sk-test".into()),
-        ..plain.clone()
-    };
-    keyed.save_to(&path, &plain).unwrap();
-    assert_eq!(mode(&path), 0o600);
-    // 代理地址可能带着用户名和密码。
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let proxied = Config {
-        network_proxy: Some("http://u:p@proxy.example:8080".into()),
-        ..plain.clone()
-    };
-    proxied.save_to(&path, &plain).unwrap();
-    assert_eq!(mode(&path), 0o600);
-
-    // 编辑设置期间，磁盘上新加入的服务器环境变量仍须受保护。
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    std::fs::write(
-        &path,
-        r#"{"lsp":{"commands":{"rust":{"command":"fake-ls","env":{"FIXTURE":"value"}}}}}"#,
-    )
-    .unwrap();
-    let mut edited = plain.clone();
-    edited.tab_width = Some(4);
-    let saved = edited.save_to(&path, &plain).unwrap();
-    assert_eq!(saved.config.lsp_commands["rust"][0].env[0].1, "value");
-    assert_eq!(mode(&path), 0o600);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
