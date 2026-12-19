@@ -164,6 +164,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} GEMSPEC code
   !insertmacro ${Action} GEOJSON json
   !insertmacro ${Action} GEOM code
+  !insertmacro ${Action} GITIGNORE text
   !insertmacro ${Action} GLEAM code
   !insertmacro ${Action} GLSL code
   !insertmacro ${Action} GO go
@@ -221,6 +222,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} LIQUID markup
   !insertmacro ${Action} LISP code
   !insertmacro ${Action} LL code
+  !insertmacro ${Action} LOCK text
   !insertmacro ${Action} LOG text
   !insertmacro ${Action} LPR code
   !insertmacro ${Action} LSP code
