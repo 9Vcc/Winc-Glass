@@ -933,8 +933,7 @@ pub fn diff_menu(right: bool, on_hunk: bool, blame: bool) -> Vec<MenuEntry> {
 }
 
 /// 返回项目名菜单的菜单项：最近的目录（不含当前目录；按住 `⌥` 时是「在新窗口中打开」），未列全
-/// 时末尾是「更多…」，之后是「新建窗口」「打开目录…」「关闭目录」；有 WSL 发行版时另有「打开
-/// WSL 目录」子菜单。
+/// 时末尾是「更多…」，之后是「新建窗口」「打开目录…」「关闭目录」。
 ///
 /// `recent`、`current` 为最近列表的长度和当前目录的位置，`opened` 表示是否已打开目录。`hosts` 为
 /// `ssh` 配置中的主机数，远程模块关闭时为 `None`；有主机时「连接到 SSH 主机」是按主机列出的子
@@ -943,7 +942,6 @@ pub fn project_menu(
     recent: usize,
     current: Option<usize>,
     opened: bool,
-    distros: usize,
     hosts: Option<usize>,
     connected: bool,
 ) -> Vec<MenuEntry> {
@@ -967,13 +965,6 @@ pub fn project_menu(
     }
     menu.push(Item(MenuCommand::NewWindow, true));
     menu.push(Item(MenuCommand::OpenFolder, true));
-    if distros > 0 {
-        let items = (0..distros).map(|i| Item(MenuCommand::OpenWslFolder(i), true));
-        menu.push(Submenu(
-            t!("cmd-open-wsl-folder").to_owned(),
-            items.collect(),
-        ));
-    }
     match hosts {
         None => {}
         Some(0) => menu.push(Item(MenuCommand::RemoteConnect, true)),

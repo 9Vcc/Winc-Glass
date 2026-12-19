@@ -85,7 +85,6 @@ pub(super) fn spawn(
         return Err(RunError::Cancelled);
     }
     let pipes = pipe::PipeStop::new().map_err(RunError::Spawn)?;
-    crate::wsl::drop_unset(command);
     let (mut child, job) =
         winc_backend::local::ProcessJob::spawn(command).map_err(RunError::Spawn)?;
     let group = Arc::new(Group {

@@ -160,7 +160,7 @@ impl App {
         let terminal = command.command.terminal && self.terminal_enabled();
         let kind = self.plugin_command_shell(command, &folder);
         let secrets = secrets::secret_env(command);
-        if (kind == ShellKind::Wsl || winc_backend::locate(&folder).is_some())
+        if winc_backend::locate(&folder).is_some()
             && let Some(name) = secrets.iter().find(|name| !shell_name(name))
         {
             let message = t!("settings-plugin-command-unsafe", name = *name);
@@ -170,7 +170,7 @@ impl App {
         let terminal = terminal && (secrets.is_empty() || winc_backend::locate(&folder).is_none());
         if !command.broad
             && command.command.shell
-            && matches!(kind, ShellKind::Posix | ShellKind::Fish | ShellKind::Wsl)
+            && matches!(kind, ShellKind::Posix | ShellKind::Fish)
             && let Some(program) = winc_config::plugin::plain_program(&command.command.run.command)
             && program.contains('\\')
         {
@@ -180,7 +180,8 @@ impl App {
             );
             return Err(Halt::Failed(message.to_owned()));
         }
-        let home = (winc_backend::locate(&folder).is_none() && kind != ShellKind::Wsl)
+        let home = winc_backend::locate(&folder)
+            .is_none()
             .then(std::env::home_dir)
             .flatten()
             .and_then(|home| home.to_str().map(str::to_owned));
@@ -224,8 +225,8 @@ impl App {
             Some(_) => None,
             None => command.arguments(reference, inputs),
         };
-        // 直接启动的程序：本机且不在 WSL 中的后台命令不经 shell 启动，其余写成 shell 中的一个词。
-        let local = !terminal && kind != ShellKind::Wsl && winc_backend::locate(&folder).is_none();
+        // 直接启动的程序：本机的后台命令不经 shell 启动，其余写成 shell 中的一个词。
+        let local = !terminal && winc_backend::locate(&folder).is_none();
         let spawned = !command.command.shell && local;
         let resolved = variables::resolve(
             (&command.command.run, command.command.shell, spawned),
@@ -432,8 +433,8 @@ pub(in crate::app) enum Halt {
 /// 返回在后台运行已展开的插件命令 `entry` 的进程和交给它的标准输入，输入的内容为 `input`。
 /// `program` 是直接启动的程序，没有时经后台命令所用的 shell 启动。
 ///
-/// 命令在 WSL 发行版或 POSIX 远程主机上运行时，命令行经 [`watched_line`] 包装，标准输入按它的
-/// 约定写出并保持打开。
+/// 命令在 POSIX 远程主机上运行时，命令行经 [`watched_line`] 包装，标准输入按它的约定写出并
+/// 保持打开。
 pub(in crate::app) fn background_process(
     tools: &winc_editor::shell::Shell,
     entry: &RunEntry,
@@ -470,10 +471,9 @@ pub(in crate::app) fn background_process(
         process.current_dir(bytes_path(&launch.cwd));
     }
     let remote = winc_backend::locate(&run_working_directory(&entry.config, &entry.folder));
-    let watched = match &remote {
-        Some(at) => remote_shell(at) != ShellKind::PowerShell,
-        None => launch_kind(&launch, true) == ShellKind::Wsl,
-    };
+    let watched = remote
+        .as_ref()
+        .is_some_and(|at| remote_shell(at) != ShellKind::PowerShell);
     // 远程主机的启动脚本先从标准输入读取机密值，其后才是命令的输入。
     let mut bytes = remote.map_or_else(Vec::new, |at| {
         secret_input(&entry.config, &secrets, remote_shell(&at))
@@ -583,15 +583,10 @@ impl<'a> PluginCommandContext<'a> {
             (Need::HostArch, &|| {
                 !command.needs_host_arch || program_arch(self.folder).is_some()
             }),
-            // 插件目录是本机的路径：插件目录与命令都在本机，命令也不经 `wsl.exe` 在发行版内运行。
+            // 插件目录是本机的路径：插件目录与命令都在本机。
             (Need::Local, &|| {
                 command.plugin_dir.as_deref().is_none_or(|dir| {
-                    on_this_machine(dir)
-                        && self.folder.is_none_or(on_this_machine)
-                        && self
-                            .app
-                            .plugin_command_shell(command, &command_folder(self.folder))
-                            != ShellKind::Wsl
+                    on_this_machine(dir) && self.folder.is_none_or(on_this_machine)
                 })
             }),
             (Need::Platform, &|| {
@@ -787,19 +782,14 @@ impl App {
 
 impl App {
     /// 返回 `command` 作用于 `target` 时运行的主机，以及在那里开始查找项目目录的目录：文件所在
-    /// 的目录，没有文件时为命令的基准目录。命令经 WSL 的 shell 在本机目录中运行时无法确定发行版，
-    /// 返回 `None`。
+    /// 的目录，没有文件时为命令的基准目录。
     pub(in crate::app) fn plugin_command_host(
         &self,
-        command: &PluginCommand,
+        _command: &PluginCommand,
         target: PluginTarget<'_>,
     ) -> Option<(winc_editor::format::ToolPlace, PathBuf)> {
         let at = self.plugin_command_context_at(target);
         let folder = command_folder(at.folder);
-        if on_this_machine(&folder) && self.plugin_command_shell(command, &folder) == ShellKind::Wsl
-        {
-            return None;
-        }
         let dir = at.file_dir().map_or(folder, Path::to_path_buf);
         Some((winc_editor::format::ToolPlace::of(&dir), dir))
     }
@@ -823,17 +813,13 @@ fn command_folder(folder: Option<&Path>) -> PathBuf {
         .unwrap_or_default()
 }
 
-/// 目录 `folder` 中的命令是否在本机运行，而不是在远程主机或 WSL 发行版中运行。
+/// 目录 `folder` 中的命令是否在本机运行，而不是在远程主机上运行。
 fn on_this_machine(folder: &Path) -> bool {
-    winc_backend::locate(folder).is_none() && winc_editor::wsl::locate_here(folder).is_none()
+    winc_backend::locate(folder).is_none()
 }
 
 fn same_host(path: &Path, folder: &Path) -> bool {
-    match (winc_backend::locate(path), winc_backend::locate(folder)) {
-        (Some(file), Some(folder)) => file.target == folder.target,
-        (None, None) => winc_editor::wsl::same_system(path, folder),
-        _ => false,
-    }
+    winc_editor::host::same_system(path, folder)
 }
 
 /// 把 `output.path` 展开后位于命令目录 `folder` 之内的绝对路径换成相对于该目录、以 `/` 分隔的
@@ -863,9 +849,6 @@ fn native_path(path: &Path) -> Option<String> {
             return winc_backend::host_path::windows_text(&at.path);
         }
         return String::from_utf8(at.path).ok();
-    }
-    if let Some(at) = winc_editor::wsl::locate_here(path) {
-        return Some(at.path);
     }
     path.to_str().map(str::to_owned)
 }
@@ -1009,7 +992,7 @@ fn quoted(text: &str, kind: ShellKind) -> String {
     }
 }
 
-/// 在 WSL 与 POSIX 远程主机上运行插件命令时，保存命令行的环境变量。
+/// 在 POSIX 远程主机上运行插件命令时，保存命令行的环境变量。
 pub(super) const RUN_LINE: &str = "WINC_RUN_LINE";
 
 /// 交给登录 shell 的一行：取出 [`RUN_LINE`] 中的命令行交给 `/bin/sh` 执行。只有单引号字符串和
@@ -1020,7 +1003,7 @@ pub(super) const LOGIN_RUN: &str =
 /// 返回后台运行时交给 `/bin/sh` 的一行：守着标准输入运行命令行 `line`。
 ///
 /// 标准输入的第一行是输入的字节数，读出这么多字节交给命令。之后本机一端不再写入，但保持标准
-/// 输入打开直到运行结束，所以读到标准输入结束说明本机的 `ssh` 或 `wsl.exe` 已经不在（被停止，
+/// 输入打开直到运行结束，所以读到标准输入结束说明本机的 `ssh` 已经不在（被停止，
 /// 或 Winc 已退出）。没有终端时远端收不到挂断信号，这时若这一行的 shell 仍在运行，守候的进程
 /// 就终止整个进程组，命令连同它启动的子进程一起结束。守候的进程在后台运行，不占用标准输出和
 /// 标准错误，命令自行结束时不耽误这一行结束和连接关闭。

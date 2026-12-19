@@ -551,7 +551,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
 !insertmacro WaitForWinc "un."
 
 ; These files belong to processes that exit shortly after winc does, so they can still be open:
-; winc-watch inside a WSL distribution, OpenConsole.exe and conpty.dll with a closing terminal.
+; OpenConsole.exe and conpty.dll with a closing terminal.
 ; Waits up to 5 s; a file that stays open keeps the old copy until the next update.
 !macro InstallRetrying NAME
   !define /redef RETRY ${__COUNTER__}
@@ -594,7 +594,6 @@ Section "Winc" SEC_MAIN
   AllowSkipFiles on
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
-  !insertmacro InstallRetrying "winc-watch"
   ; Earlier versions installed the remote servers here; winc now downloads the one a host needs.
   Delete "$INSTDIR\winc-server-Linux-x86_64"
   Delete "$INSTDIR\winc-server-Linux-aarch64"
@@ -711,7 +710,6 @@ Section "Uninstall"
   Delete "$INSTDIR\winc-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
-  !insertmacro DeleteRetrying "winc-watch"
   Delete "$INSTDIR\winc.ico"
   Delete "$INSTDIR\winc-installation"
   Delete "$INSTDIR\LICENSE"

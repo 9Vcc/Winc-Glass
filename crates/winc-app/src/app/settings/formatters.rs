@@ -333,7 +333,7 @@ impl App {
             .has_at(&self.settings.tool_plans.place, name)
     }
 
-    /// 工具在 WSL 发行版或远端主机上运行，且那里的查找已经结束：此后仍不知道是否安装的工具
+    /// 工具在远端主机上运行，且那里的查找已经结束：此后仍不知道是否安装的工具
     /// 是查询失败，显示「安装状态未知」；查找期间与本机一样显示为正在查找。
     pub(in crate::app) fn tool_lookup_ended(&self) -> bool {
         let plans = &self.settings.tool_plans;

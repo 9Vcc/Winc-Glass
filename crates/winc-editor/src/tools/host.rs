@@ -1,8 +1,7 @@
-//! 路径所在的主机：本机、Windows 上的某个 WSL 发行版，或经 SSH 连接的远端主机。
+//! 路径所在的主机：本机，或经 SSH 连接的远端主机。
 //!
 //! 在路径所在的主机上运行的程序（`git` 等）使用该主机上的路径写法，输出的也是该主机上的路径。
-//! 本模块在两种写法之间换算，调用方不区分主机的种类。WSL 的换算见 [`crate::wsl`]，远端主机
-//! 的换算见 `winc_backend`。
+//! 本模块在两种写法之间换算，调用方不区分主机的种类。远端主机的换算见 `winc_backend`。
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +19,7 @@ pub fn resolve(root: &Path, text: &str) -> PathBuf {
             return winc_backend::virtual_path(&remote.target, &wire);
         }
     }
-    crate::wsl::resolve(root, text)
+    root.join(text)
 }
 
 /// 返回把 `path` 传给在 `root` 所在主机上运行的程序时使用的写法。
@@ -35,11 +34,27 @@ pub fn arg(root: &Path, path: &Path) -> String {
                 .flatten();
             windows.unwrap_or_else(|| String::from_utf8_lossy(&remote.path).into_owned())
         }
-        _ => crate::wsl::git_arg(root, path),
+        _ => path.to_string_lossy().into_owned(),
     }
 }
 
-/// 在 Unix 主机（含 WSL 发行版）上按 `PATH` 查找参数中各程序的 `sh` 脚本，参数从 `$1` 起。
+/// 返回本机当前用户的主目录。
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(PathBuf::from)
+}
+
+/// `a` 与 `b` 是否位于同一主机：同一台远端主机，或者都在本机。
+#[must_use]
+pub fn same_system(a: &Path, b: &Path) -> bool {
+    match (winc_backend::locate(a), winc_backend::locate(b)) {
+        (Some(a), Some(b)) => a.target == b.target,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// 在 Unix 远端主机上按 `PATH` 查找参数中各程序的 `sh` 脚本，参数从 `$1` 起。
 ///
 /// 每个程序输出一行：[`FOUND`] 加上 `command -v` 的结果，找不到时为空。一个进程查完一批，
 /// 不必为每个程序各启动一次 shell。

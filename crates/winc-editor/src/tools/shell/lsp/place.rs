@@ -1,12 +1,11 @@
-//! 语言服务器运行在项目所在的主机上：本机、WSL 发行版，或经连接的远端主机。
+//! 语言服务器运行在项目所在的主机上：本机，或经连接的远端主机。
 //!
 //! 服务器只认得它所在主机上的路径，发给它的 URI 按那台主机的写法生成（[`lsp_uri`]），它给出的
-//! URI 换算回本程序的路径（[`lsp_path`]）。发行版和远端的程序按用户登录 shell 的 `PATH` 查找，
-//! 服务器在发行版内经 `wsl.exe` 运行，在远端经连接运行、标准输入保持打开（[`Shell::lsp_launch`]）。
+//! URI 换算回本程序的路径（[`lsp_path`]）。远端的程序按用户登录 shell 的 `PATH` 查找，
+//! 服务器在远端经连接运行、标准输入保持打开（[`Shell::lsp_launch`]）。
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use winc_backend::host_path;
@@ -17,15 +16,13 @@ use winc_lsp::{Control, Exit, Launch, Spawned};
 use super::{
     Error, ErrorKind, LspCheck, Resolved, Shell, VersionCheck, names_a_path, split_command,
 };
-use crate::tools::{remote_env, wsl};
+use crate::tools::remote_env;
 
 /// 语言服务器所在的主机。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LspPlace {
     /// 本机。
     Local,
-    /// WSL 发行版中的位置。
-    Wsl(wsl::Location),
     /// 经连接的远端主机上的位置。
     Remote(winc_backend::Location),
 }
@@ -33,17 +30,14 @@ pub enum LspPlace {
 impl LspPlace {
     /// 返回路径 `path` 所在的主机。
     pub fn of(path: &Path) -> Self {
-        if let Some(at) = winc_backend::locate(path) {
-            Self::Remote(at)
-        } else if let Some(at) = wsl::locate_here(path) {
-            Self::Wsl(at)
-        } else {
-            Self::Local
+        match winc_backend::locate(path) {
+            Some(at) => Self::Remote(at),
+            None => Self::Local,
         }
     }
 
-    /// 是否由客户端监视文件：只在本机。发行版和远端的文件经文件共享或连接访问，变化通知不一定
-    /// 送达，由服务器在它所在的主机上自己监视。
+    /// 是否由客户端监视文件：只在本机。远端的文件经连接访问，变化通知不一定送达，由服务器在
+    /// 它所在的主机上自己监视。
     pub fn watches(&self) -> bool {
         matches!(self, Self::Local)
     }
@@ -57,15 +51,6 @@ impl LspPlace {
     pub(super) fn program_name(&self, name: String) -> Option<String> {
         let (path, absolute) = match self {
             Self::Local => (names_a_path(&name, true), Path::new(&name).is_absolute()),
-            Self::Wsl(at) => {
-                let tool = wsl::locate_here(Path::new(&name));
-                if let Some(tool) = tool.filter(|tool| tool.distro.eq_ignore_ascii_case(&at.distro))
-                {
-                    return Some(tool.path);
-                }
-                let absolute = name.starts_with('/') || name.starts_with("~/");
-                (names_a_path(&name, true), absolute)
-            }
             Self::Remote(at) => {
                 let windows = remote_env::on_windows(&at.target);
                 let absolute = name.starts_with('/')
@@ -80,15 +65,11 @@ impl LspPlace {
         (!path || absolute).then_some(name)
     }
 
-    /// 返回这台主机上用户的主目录（那台主机上的写法），无法查询时返回 `None`。发行版和远端主机
+    /// 返回这台主机上用户的主目录（那台主机上的写法），无法查询时返回 `None`。远端主机
     /// 第一次查询要等待应答，在后台线程上调用。`root` 是位于这台主机上的项目根目录。
     fn home(&self, root: &Path) -> Option<PathBuf> {
         match self {
             Self::Local => super::local_home(),
-            Self::Wsl(_) => {
-                let home = wsl::home_dir(root)?;
-                wsl::locate_here(&home).map(|at| PathBuf::from(at.path))
-            }
             Self::Remote(_) => {
                 let home = winc_backend::locate(&remote_env::home_dir(root)?)?;
                 String::from_utf8(home.path).ok().map(PathBuf::from)
@@ -96,11 +77,10 @@ impl LspPlace {
         }
     }
 
-    /// 返回该位置在所在主机上的写法：本机为路径本身，发行版和远端为以 `/` 开头的路径。
+    /// 返回该位置在所在主机上的写法：本机为路径本身，远端为以 `/` 开头的路径。
     fn native(&self, path: &Path) -> Vec<u8> {
         match self {
             Self::Local => path.as_os_str().as_encoded_bytes().to_vec(),
-            Self::Wsl(at) => at.path.as_bytes().to_vec(),
             Self::Remote(at) => at.path.clone(),
         }
     }
@@ -118,10 +98,6 @@ pub fn lsp_uri(path: &Path) -> Option<String> {
 pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
     match LspPlace::of(root) {
         LspPlace::Local => winc_lsp::file_path(uri),
-        LspPlace::Wsl(at) => {
-            let path = String::from_utf8(winc_lsp::uri_path(uri)?).ok()?;
-            Some(wsl::from_distro(&at.distro, PathBuf::from(path)))
-        }
         LspPlace::Remote(at) => {
             let path = winc_lsp::uri_path(uri)?;
             Some(winc_backend::virtual_path(&at.target, &path))
@@ -134,7 +110,6 @@ pub fn lsp_path(root: &Path, uri: &str) -> Option<PathBuf> {
 pub fn lsp_local_path(root: &Path, native: &Path) -> PathBuf {
     match LspPlace::of(root) {
         LspPlace::Local => native.to_path_buf(),
-        LspPlace::Wsl(at) => wsl::from_distro(&at.distro, native.to_path_buf()),
         LspPlace::Remote(at) => {
             let bytes = native.as_os_str().as_encoded_bytes();
             winc_backend::virtual_path(&at.target, bytes)
@@ -151,7 +126,7 @@ impl Shell {
     /// 解析项目根目录 `root` 所在主机上 `language` 的服务器命令：`configured` 为配置的命令，`None`
     /// 时按内置顺序查找参与自动选择的服务器。返回程序在那台主机上的路径和参数。
     ///
-    /// 本机按格式化工具的登录环境查找（见 [`Shell::lsp_command`]）；发行版和远端按用户登录 shell
+    /// 本机按格式化工具的登录环境查找（见 [`Shell::lsp_command`]）；远端按用户登录 shell
     /// 的 `PATH` 查找。要等待查询，应在后台线程调用。
     ///
     /// # Errors
@@ -219,10 +194,9 @@ impl Shell {
     /// 准备在项目根目录 `root` 所在主机上运行服务器 `program`（那台主机上的路径）及参数 `args`，
     /// 加上环境变量 `env`。
     ///
-    /// 本机为以格式化工具的登录环境运行的命令；发行版内经 `wsl.exe` 运行；远端经连接运行，标准
-    /// 输入保持打开，`PATH` 取用户登录 shell 的，再加上用户为那台主机设置的变量（见
-    /// [`remote_env::tool_env`]）。`env` 在这些之后设置，同名时以它为准。要等待远端应答，应在
-    /// 后台线程调用。
+    /// 本机为以格式化工具的登录环境运行的命令；远端经连接运行，标准输入保持打开，`PATH` 取用户
+    /// 登录 shell 的，再加上用户为那台主机设置的变量（见 [`remote_env::tool_env`]）。`env` 在这些
+    /// 之后设置，同名时以它为准。要等待远端应答，应在后台线程调用。
     ///
     /// # Errors
     ///
@@ -238,18 +212,6 @@ impl Shell {
             LspPlace::Local => {
                 let mut command = self.command(program);
                 command.args(args).envs(env.iter().map(|(k, v)| (k, v)));
-                Ok(Launch::Command(command))
-            }
-            LspPlace::Wsl(at) => {
-                let mut command = Command::new("wsl.exe");
-                let path = wsl::login_path(&at.distro);
-                wsl::enter_login(&mut command, &at.distro, &at.path, path.as_deref());
-                // 发行版内的变量经 `env` 设置：本机进程的环境变量不会传进发行版。
-                if !env.is_empty() {
-                    command.arg("env");
-                    command.args(env.iter().map(|(k, v)| format!("{k}={v}")));
-                }
-                command.arg(program).args(args);
                 Ok(Launch::Command(command))
             }
             LspPlace::Remote(_) => {
@@ -276,7 +238,6 @@ fn local_bin_program(
     let place = LspPlace::of(root);
     let windows = match &place {
         LspPlace::Local => true,
-        LspPlace::Wsl(_) => false,
         LspPlace::Remote(at) => remote_env::on_windows(&at.target),
     };
     let home = configured.contains('~').then(|| place.home(root)).flatten();
@@ -291,7 +252,6 @@ fn local_bin_program(
     let found = crate::tools::format::find_in_bins(&name, root, bins, windows)?;
     let program = match place {
         LspPlace::Local => found,
-        LspPlace::Wsl(_) => PathBuf::from(wsl::locate_here(&found)?.path),
         LspPlace::Remote(_) => {
             let wire = winc_backend::locate(&found)?.path;
             match windows {
@@ -303,7 +263,7 @@ fn local_bin_program(
     Some((program, args))
 }
 
-/// 在发行版或远端主机 `place`（项目根目录 `root` 所在）上解析 `language` 的服务器命令，含义同
+/// 在远端主机 `place`（项目根目录 `root` 所在）上解析 `language` 的服务器命令，含义同
 /// [`Shell::lsp_program`]。命令中开头的 `~/` 按那台主机上用户的主目录展开。
 ///
 /// 那台主机无法查询（连接中断、超时，或取不到主目录）时返回 `Ok(None)`。要等待查询，应在后台
@@ -372,10 +332,6 @@ fn resolve_at(
         None
     } else {
         match place {
-            LspPlace::Wsl(at) => {
-                let path = wsl::login_path(&at.distro);
-                wsl::find_programs(&at.distro, path.as_deref(), &names)
-            }
             LspPlace::Remote(at) => remote_env::find_programs(&at.target, &names),
             LspPlace::Local => None,
         }
@@ -400,7 +356,7 @@ fn resolve_at(
         .ok_or_else(|| place.missing(&names.join(", ")))
 }
 
-/// 检查发行版或远端主机 `place`（项目根目录 `root` 所在）上 `language` 的服务器命令，见
+/// 检查远端主机 `place`（项目根目录 `root` 所在）上 `language` 的服务器命令，见
 /// [`Shell::check_lsp`]。
 ///
 /// 程序在那台主机上查找。配置的命令写明绝对路径时，另外检查那里的程序存在并可以运行。那台主机
@@ -464,11 +420,6 @@ impl LspPlace {
     pub(super) fn missing(&self, servers: &str) -> Error {
         let reason = match self {
             Self::Local => t!("lsp-missing-local", servers = servers),
-            Self::Wsl(at) => t!(
-                "lsp-missing-wsl",
-                servers = servers,
-                distro = at.distro.as_str()
-            ),
             Self::Remote(at) => t!(
                 "lsp-missing-ssh",
                 servers = servers,

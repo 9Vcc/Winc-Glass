@@ -24,8 +24,6 @@ pub enum Pick {
     OpenFolder,
     /// 只能选择目录，从参数指定的目录开始。
     FolderOf(PathBuf),
-    /// 选择目录，初始位置是参数指定的 WSL 发行版的根目录。
-    WslFolder(String),
     /// 把文档另存为，参数为要保存的文档。
     SaveAs(DocumentId),
     /// 新建工作树对话框「位置」右端的目录按钮：选工作树放在哪个目录下面。
@@ -116,7 +114,6 @@ impl App {
             Pick::PluginInputSaveFile { dir, name, .. } => (name.to_string(), dir.clone()),
             Pick::Open
             | Pick::OpenFolder
-            | Pick::WslFolder(_)
             | Pick::WorktreeFolder
             | Pick::AddFolder
             | Pick::BackgroundImage
@@ -140,7 +137,6 @@ impl App {
                     t!("cmd-open-folder")
                 }
                 Pick::AddFolder => t!("cmd-add-folder"),
-                Pick::WslFolder(_) => t!("cmd-open-wsl-folder"),
                 Pick::SaveAs(_) => t!("cmd-save-as"),
                 Pick::SaveProject => t!("cmd-save-project-as"),
                 Pick::ExportSettings => t!("cmd-export-settings"),
@@ -197,13 +193,6 @@ impl App {
             let dispatched = crate::windows::run_file_dialog(move || {
                 // 最先构造 `DialogOwner`，确保即便后续准备目录阶段提前退出或 panic，也会经 `Drop` 恢复主窗口。
                 let owner = main.and_then(crate::windows::DialogOwner::new);
-                // 从发行版内用户的主目录开始，查不到时从根目录开始。查询可能要等发行版启动，
-                // 不在界面线程上进行。
-                if let Pick::WslFolder(distro) = &kind {
-                    let root = winc_editor::wsl::distro_root(distro);
-                    let home = winc_editor::wsl::home_dir(&root);
-                    dialog = dialog.set_directory(home.unwrap_or(root));
-                }
                 if let Some(owner) = &owner {
                     dialog = dialog.set_parent(owner);
                 }
@@ -221,7 +210,6 @@ impl App {
                     | Pick::PluginFolder
                     | Pick::DevelopmentPluginFolder
                     | Pick::FolderOf(_)
-                    | Pick::WslFolder(_)
                     | Pick::WorktreeFolder
                     | Pick::AddFolder
                     | Pick::Download(_)
@@ -252,7 +240,6 @@ impl App {
             Pick::Open
             | Pick::OpenFolder
             | Pick::FolderOf(_)
-            | Pick::WslFolder(_)
             | Pick::WorktreeFolder
             | Pick::AddFolder
             | Pick::BackgroundImage
@@ -276,7 +263,7 @@ impl App {
 
         match kind {
             Pick::Open => self.open_picked_file(&path),
-            Pick::OpenFolder | Pick::FolderOf(_) | Pick::WslFolder(_) => self.open_path(&path),
+            Pick::OpenFolder | Pick::FolderOf(_) => self.open_path(&path),
             Pick::WorktreeFolder => self.worktree_folder_picked(path),
             Pick::AddFolder => self.add_folder(&path),
             Pick::BackgroundImage => self.set_background_image(Some(path)),

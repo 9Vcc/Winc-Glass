@@ -326,8 +326,6 @@ pub enum MenuCommand {
     /// 标签菜单：把标签连同未保存的修改移到新窗口。
     MoveToNewWindow,
     OpenFolder,
-    /// 项目菜单：打开 WSL 发行版中的目录。
-    OpenWslFolder(usize),
     /// 项目菜单：连接到 SSH 主机，输入主机和目录。
     RemoteConnect,
     /// 项目菜单的 SSH 子菜单：连接 `ssh` 配置中的第几个主机（见 `remote::hosts`）。

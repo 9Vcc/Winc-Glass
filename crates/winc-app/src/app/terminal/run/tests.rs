@@ -31,29 +31,10 @@ fn hostile_arguments_stay_one_argument_in_each_shell() {
     assert_eq!(cmd(r"C:\out dir\"), r#""C:\out dir\\""#);
     assert_eq!(cmd(r#"a\"b"#), r#""a\\""b""#);
     assert_eq!(cmd(r"a\b"), r#""a\b""#);
-    for kind in [ShellKind::Posix, ShellKind::Wsl, ShellKind::Fish] {
+    for kind in [ShellKind::Posix, ShellKind::Fish] {
         assert_eq!(quote("=foo.txt", kind), "'=foo.txt'");
     }
     assert_eq!(quote(r"\'(id)#.md", ShellKind::Fish), r"'\\\'(id)#.md'");
-}
-
-/// WSL 中插件的命令行经环境变量交给 `/bin/sh`，登录 shell 只解释固定的一行。后台运行时命令行
-/// 守着标准输入，本机一端不在时结束。
-#[test]
-fn wsl_plugin_lines_reach_the_login_shell_only_through_the_environment() {
-    let hostile = RunConfig {
-        command: "tool".into(),
-        args: vec![r"\'(id)#.md".into()],
-        cwd: None,
-        env: vec![("A".into(), "1".into())],
-        ..config()
-    };
-    let root = Path::new(r"\\wsl.localhost\Ubuntu\home\me\project");
-    let (launch, _) = run_launch_mode(&hostile, root, None, true, Vec::new(), false, Some(&[]));
-    let args = texts(&launch.args);
-    let tool = format!("tool {}", quote(r"\'(id)#.md", ShellKind::Posix));
-    let line = format!("{}={}", plugin::RUN_LINE, plugin::watched_line(&tool));
-    assert_eq!(args[args.len() - 3..], [plugin::LOGIN_RUN, "A=1", &line]);
 }
 
 /// 名字写成绝对路径、上级目录的配置，许可的键仍在配置文件的路径下面，不会是别的目录的键。

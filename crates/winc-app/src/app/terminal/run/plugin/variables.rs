@@ -480,7 +480,6 @@ mod tests {
         let line = "cc ${setting:opt} ${input:off} ${file:path}";
         for (kind, expected) in [
             (ShellKind::Posix, r"cc '-O2' 'it'\''s x'  '/a b/c.c'"),
-            (ShellKind::Wsl, r"cc '-O2' 'it'\''s x'  '/a b/c.c'"),
             (ShellKind::Fish, r"cc '-O2' 'it\'s x'  '/a b/c.c'"),
             (ShellKind::Nu, r#"cc "-O2" "it's x"  "/a b/c.c""#),
             (ShellKind::PowerShell, "cc '-O2' 'it''s x'  '/a b/c.c'"),
@@ -515,10 +514,9 @@ mod tests {
             cwd: None,
             env: Vec::new(),
         };
-        // 直接启动、写成 WSL 或 SSH 中 shell 的一个词，以及经 shell 运行时，展开的各项都是参数。
+        // 直接启动、写成 SSH 中 shell 的一个词，以及经 shell 运行时，展开的各项都是参数。
         for (shell, spawned, kind) in [
             (false, true, ShellKind::Posix),
-            (false, false, ShellKind::Wsl),
             (false, false, ShellKind::PowerShell),
             (true, false, ShellKind::PowerShell),
         ] {
@@ -575,7 +573,6 @@ mod tests {
         let get = |_: Reference<'_>| None;
         let kinds = [
             ShellKind::Posix,
-            ShellKind::Wsl,
             ShellKind::Fish,
             ShellKind::Nu,
             ShellKind::PowerShell,
@@ -662,7 +659,6 @@ mod tests {
         let line = "cc ${setting:warn} ${input:none} a.c";
         for (kind, expected) in [
             (ShellKind::Posix, "cc '-Wall' '$(id) x'  a.c"),
-            (ShellKind::Wsl, "cc '-Wall' '$(id) x'  a.c"),
             (ShellKind::Fish, "cc '-Wall' '$(id) x'  a.c"),
             (ShellKind::Nu, r#"cc "-Wall" "$(id) x"  a.c"#),
             (ShellKind::PowerShell, "cc '-Wall' '$(id) x'  a.c"),
@@ -682,7 +678,6 @@ mod tests {
         };
         for (shell, spawned, kind) in [
             (false, true, ShellKind::Posix),
-            (false, false, ShellKind::Wsl),
             (false, true, ShellKind::Cmd),
             (true, false, ShellKind::PowerShell),
         ] {

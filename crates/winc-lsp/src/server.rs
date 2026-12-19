@@ -414,7 +414,7 @@ pub fn file_uri(path: &Path) -> Option<String> {
 
 /// 将另一台主机上以 `/` 开头的绝对路径（原始字节）转为文件 URI，编码规则同 [`file_uri`]。
 ///
-/// 用于在 WSL 发行版或经连接的远端主机上运行的服务器：路径是那台主机上的写法，Windows 主机的
+/// 用于经连接的远端主机上运行的服务器：路径是那台主机上的写法，Windows 主机的
 /// 路径写作 `/C:/…`。不以 `/` 开头时返回 `None`。
 pub fn path_uri(path: &[u8]) -> Option<String> {
     if path.first() != Some(&b'/') {

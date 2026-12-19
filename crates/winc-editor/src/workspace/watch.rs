@@ -4,10 +4,8 @@
 //! 文件树、⌘P 的文件表和已打开的文档据此按路径各自更新，不必重新遍历整个目录。收集在 `notify`
 //! 自己的线程上进行，第一条变化到达时唤醒界面线程一次，界面线程稍后用 [`Watcher::take`] 一次取走
 //! 全部变化，因此密集改动只处理一次。
-//!
-//! Windows 上 WSL 发行版中的目录由发行版内的程序监视（`distro`）：经文件共享的通知不一定送达。
 
-mod distro;
+mod remote;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -119,8 +117,8 @@ impl Pending {
 enum Inner {
     /// 本机的系统监视器。
     System(RecommendedWatcher),
-    /// WSL 发行版内的监视程序。
-    Distro(distro::Helper),
+    /// 远端主机上的监视程序。
+    Remote(remote::Helper),
 }
 
 /// 目录监视器：后台线程累积变化，界面线程一次取走。
@@ -144,8 +142,7 @@ fn is_wide(link: &Path, real: &Path, home: Option<&Path>) -> bool {
 impl Watcher {
     /// 开始递归监视 `root` 及其所有子目录。
     ///
-    /// 有变化时在后台线程上调用 `wake`，同一批变化只调用一次。`root` 位于 WSL 发行版中时优先使用
-    /// 发行版内的监视程序；程序不存在或无法启动时使用系统监视器，[`Watcher::reliable`] 为假。
+    /// 有变化时在后台线程上调用 `wake`，同一批变化只调用一次。
     ///
     /// # Errors
     ///
@@ -164,26 +161,16 @@ impl Watcher {
             let pending = Arc::new(Mutex::new(Pending::default()));
             let (shared, base) = (Arc::clone(&pending), root.to_path_buf());
             let record = move |report| {
-                if distro::apply(&shared, &base, report) {
+                if remote::apply(&shared, &base, report) {
                     wake();
                 }
             };
-            let helper = distro::Helper::remote(running, to_local, record);
+            let helper = remote::Helper::remote(running, to_local, record);
             return Ok(Watcher {
                 root: root.to_path_buf(),
                 pending,
-                inner: Inner::Distro(helper.map_err(notify::Error::io)?),
+                inner: Inner::Remote(helper.map_err(notify::Error::io)?),
             });
-        }
-        if let Some(place) = crate::wsl::locate_here(root)
-            && let Some(helper) = crate::wsl::watch_helper()
-        {
-            let command = crate::wsl::watch_command(&place, &helper);
-            let notify = Arc::clone(&wake);
-            let to_local = move |path: &str| place.windows_path(path);
-            if let Ok(watcher) = Watcher::in_distro(root, command, to_local, move || notify()) {
-                return Ok(watcher);
-            }
         }
         let pending = Arc::new(Mutex::new(Pending::default()));
         let shared = Arc::clone(&pending);
@@ -194,7 +181,7 @@ impl Watcher {
         let real = real.filter(|real| real != root);
         // 监视真实路径：不跟随链接时，监视链接本身收不到它指向的目录中的变化。
         let watched = real.clone().unwrap_or_else(|| root.to_path_buf());
-        let home = crate::wsl::home_dir(root);
+        let home = crate::host::home_dir();
         let home = home.and_then(|home| winc_config::files::canonicalize(home).ok());
         let wide = (real.as_deref()).is_some_and(|real| is_wide(root, real, home.as_deref()));
         let mode = match wide {
@@ -239,42 +226,19 @@ impl Watcher {
         })
     }
 
-    /// 由 `command` 启动的监视程序监视 `root`；报告的路径经 `to_local` 转换为本机路径。
-    fn in_distro(
-        root: &Path,
-        command: std::process::Command,
-        to_local: impl Fn(&str) -> PathBuf + Send + 'static,
-        wake: impl Fn() + Send + 'static,
-    ) -> std::io::Result<Watcher> {
-        let pending = Arc::new(Mutex::new(Pending::default()));
-        let shared = Arc::clone(&pending);
-        let base = root.to_path_buf();
-        let record = move |report| {
-            if distro::apply(&shared, &base, report) {
-                wake();
-            }
-        };
-        Ok(Watcher {
-            root: root.to_path_buf(),
-            pending,
-            inner: Inner::Distro(distro::Helper::spawn(command, to_local, record)?),
-        })
-    }
-
     /// 变化通知是否可靠：为假时调用方应在窗口获得焦点时自行重新检查。
     ///
-    /// 经文件共享监视 WSL 发行版中的目录时通知不一定送达；发行版内的监视程序开始监视之前和退出之后
-    /// 都没有通知。
+    /// 远端主机上的监视程序开始监视之前和退出之后都没有通知。
     pub fn reliable(&self) -> bool {
         match &self.inner {
-            Inner::System(_) => crate::wsl::locate_here(&self.root).is_none(),
-            Inner::Distro(helper) => helper.live(),
+            Inner::System(_) => true,
+            Inner::Remote(helper) => helper.live(),
         }
     }
 
-    /// 发行版内的监视程序是否监视过后退出了（如发行版被关闭）：发行版恢复后可以重新启动监视。
+    /// 远端主机上的监视程序是否监视过后退出了（如连接中断）：连接恢复后可以重新启动监视。
     pub fn exited(&self) -> bool {
-        matches!(&self.inner, Inner::Distro(helper) if helper.exited())
+        matches!(&self.inner, Inner::Remote(helper) if helper.exited())
     }
 
     /// 是否刚超出系统允许的监视数量；同一次只返回一次 `true`。
@@ -308,15 +272,7 @@ impl Watcher {
                     pending.git_dir = None;
                 }
             }
-            Inner::Distro(helper) => {
-                let linux = |dir: &Path| crate::wsl::locate_here(dir).map(|place| place.path);
-                if let Some(old) = old.as_deref().and_then(linux) {
-                    helper.unwatch(&old);
-                }
-                if let Some(dir) = dir.and_then(linux) {
-                    helper.watch(&dir);
-                }
-            }
+            Inner::Remote(_) => {}
         }
     }
 

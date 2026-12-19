@@ -177,7 +177,7 @@ pub(crate) struct TermTab {
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
     pub output: Option<String>,
-    /// 启动此终端时连接的 SSH 主机；本机、WSL 和任务终端为 `None`。
+    /// 启动此终端时连接的 SSH 主机；本机和任务终端为 `None`。
     pub(crate) remote_target: Option<winc_backend::Target>,
     /// 标签上是否显示主机：终端的主机不是打开的目录所在的主机。
     host_shown: bool,

@@ -1,26 +1,18 @@
-//! 在文件所在的机器上运行的监视程序：启动、接收它报告的变化，以及另外监视公共 Git 目录。
+//! 远端主机上由服务进程运行的监视程序：读取它报告的变化，以及另外监视公共 Git 目录。
 //!
-//! WSL 发行版内是程序 `winc-watch`，标准输入结束时自行退出，因此 winc 异常退出时不会留下
-//! 进程。远端主机上由服务进程运行同样的监视，经连接读取它的输出，连接断开时由服务进程结束。
+//! 远端主机上由服务进程运行监视程序，经连接读取它的输出，连接断开时由服务进程结束。
 //! 消息格式见 `winc_watch` 的说明。
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
 
 use super::Pending;
 
-/// 正常退出的最长等待时间（秒），超过时强制结束。
-///
-/// 程序读到标准输入结束后立即退出，这段时间用于 `wsl.exe` 转发。未经实测；等待在后台线程上进行，
-/// 取值只决定异常情况下强制结束的时机。
-const EXIT_GRACE: Duration = Duration::from_secs(2);
-/// 等待退出时检查的间隔（毫秒）。
-const EXIT_POLL: Duration = Duration::from_millis(20);
+/// 远端主机上的监视：释放时经它结束。
+use winc_backend::remote::{Running, Stopper};
 
 /// 已启动，尚未开始监视。
 const STARTING: u8 = 0;
@@ -28,66 +20,34 @@ const STARTING: u8 = 0;
 const LIVE: u8 = 1;
 /// 监视过，之后退出了；或已由 [`Helper`] 释放。
 const EXITED: u8 = 2;
-/// 未开始监视就退出了（发行版配置不允许运行等），重试也不会成功。
+/// 未开始监视就退出了，重试也不会成功。
 const FAILED: u8 = 3;
 /// 超出系统允许的监视数量，重试也不会成功。
 const LIMITED: u8 = 4;
 
-/// 运行中的监视程序。释放时结束它。
+/// 运行中的远端监视程序。释放时结束它。
 pub(super) struct Helper {
-    child: Option<Child>,
-    stdin: Option<ChildStdin>,
     /// 远端主机上的监视：释放时经它结束。
-    remote: Option<winc_backend::remote::Stopper>,
+    remote: Option<Stopper>,
     state: Arc<AtomicU8>,
 }
 
 impl Helper {
-    /// 运行 `command`，在后台线程上把报告的路径（经 `to_local` 转换）交给 `record`。
+    /// 读取远端主机上的监视 `running` 的输出，把报告的路径（经 `to_local` 转换）交给 `record`。
     ///
-    /// `command` 只需设置程序和参数。程序开始监视时要求重新扫描一次，弥补打开目录到开始监视之间的
-    /// 变化；监视之后意外结束时同样要求一次。
-    ///
-    /// # Errors
-    ///
-    /// `command` 无法启动时返回错误。
-    pub(super) fn spawn(
-        mut command: Command,
-        to_local: impl Fn(&str) -> PathBuf + Send + 'static,
-        record: impl Fn(Report) + Send + 'static,
-    ) -> io::Result<Helper> {
-        // Windows 上图形程序启动命令行程序时默认弹出控制台窗口：`CREATE_NO_WINDOW`（0x0800_0000）
-        // 可避免这一点。
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdin = child.stdin.take().expect("stdin 是管道");
-        let stdout = child.stdout.take().expect("stdout 是管道");
-        Ok(Helper {
-            child: Some(child),
-            stdin: Some(stdin),
-            remote: None,
-            state: read(stdout, to_local, record)?,
-        })
-    }
-
-    /// 读取远端主机上的监视 `running` 的输出，其余同 [`Helper::spawn`]。不能另外监视其他目录。
+    /// 程序开始监视时要求重新扫描一次，弥补打开目录到开始监视之间的变化；监视之后意外结束时
+    /// 同样要求一次。
     ///
     /// # Errors
     ///
     /// 无法创建读取的线程时返回错误。
     pub(super) fn remote(
-        running: winc_backend::remote::Running,
+        running: Running,
         to_local: impl Fn(&str) -> PathBuf + Send + 'static,
         record: impl Fn(Report) + Send + 'static,
     ) -> io::Result<Helper> {
         let stopper = running.stopper();
         Ok(Helper {
-            child: None,
-            stdin: None,
             remote: Some(stopper),
             state: read(running, to_local, record)?,
         })
@@ -98,56 +58,19 @@ impl Helper {
         self.state.load(Ordering::Relaxed) == LIVE
     }
 
-    /// 程序是否在监视过之后退出了：发行版恢复后重新启动可能成功。
+    /// 程序是否在监视过之后退出了：连接恢复后重新启动可能成功。
     pub(super) fn exited(&self) -> bool {
         self.state.load(Ordering::Relaxed) == EXITED
-    }
-
-    /// 让程序另外监视发行版内的目录 `path`。
-    pub(super) fn watch(&mut self, path: &str) {
-        self.send(b'W', path);
-    }
-
-    /// 让程序不再监视发行版内的目录 `path`。
-    pub(super) fn unwatch(&mut self, path: &str) {
-        self.send(b'U', path);
-    }
-
-    /// 发送一条命令；程序已退出时什么也不做，退出由读线程发现。
-    fn send(&mut self, kind: u8, path: &str) {
-        let Some(stdin) = &mut self.stdin else {
-            return;
-        };
-        let mut message = vec![kind];
-        message.extend_from_slice(path.as_bytes());
-        message.push(0);
-        let _ = stdin.write_all(&message).and_then(|()| stdin.flush());
     }
 }
 
 impl Drop for Helper {
-    /// 关闭标准输入让程序自行退出，超时后才强制结束：结束 `wsl.exe` 不一定能结束发行版内的进程。
     /// 远端主机上的监视由服务进程结束。
     fn drop(&mut self) {
         self.state.store(EXITED, Ordering::Relaxed);
         if let Some(remote) = self.remote.take() {
             remote.stop();
         }
-        drop(self.stdin.take());
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        thread::spawn(move || {
-            let deadline = Instant::now() + EXIT_GRACE;
-            while Instant::now() < deadline {
-                if !matches!(child.try_wait(), Ok(None)) {
-                    return;
-                }
-                thread::sleep(EXIT_POLL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-        });
     }
 }
 

@@ -22,7 +22,7 @@ body:
         - Preview
         - Git
         - Terminal
-        - SSH remote / WSL
+        - SSH remote
         - Interface / themes
         - Settings / shortcuts
         - Command line
@@ -54,7 +54,7 @@ body:
         In winc, open Settings → About and click the version number to copy this information,
         then paste it here. If winc cannot start, enter the version (`winc --version`), the system
         version and, on Linux, the desktop environment and whether it uses Wayland or X11. For SSH
-        remote or WSL problems, also name the system of the remote host or the distribution.
+        remote problems, also name the system of the remote host.
       placeholder: |
         Winc 0.1.970 (arm64)
         macOS 15.1 (24B83)

@@ -20,7 +20,7 @@ impl App {
     /// 显示服务器请求的文档，返回是否已显示。
     ///
     /// 交给外部程序的只接受 http 和 https 网址。文件 URI 按服务器根目录所在的主机换算为本程序的
-    /// 路径（远端主机和 WSL 中的文件得到对应的虚拟路径），选区按该服务器协商的位置编码换算。
+    /// 路径（远端主机上的文件得到对应的虚拟路径），选区按该服务器协商的位置编码换算。
     fn show_lsp_document(&mut self, wake: u64, request: ShowDocument) -> bool {
         if request.external {
             return web_url(&request.uri) && crate::system::open_url(&request.uri).is_ok();

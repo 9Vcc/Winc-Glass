@@ -156,8 +156,8 @@ fn hook_name(name: &str) -> bool {
 /// 从 `home` 算起，`git` 同样按仓库所在系统中用户的主目录展开。系统和用户自己的配置里写的
 /// 绝对路径是用户自己的钩子目录，不属于仓库，返回 `None`。
 ///
-/// 路径按仓库所在系统的写法解析：`/` 开头的是绝对路径（Windows 上同样如此，远端主机和 WSL
-/// 发行版里的路径都是这种写法）；远端主机上的路径换算为同一主机上的虚拟路径。
+/// 路径按仓库所在系统的写法解析：`/` 开头的是绝对路径（远端主机上的路径都是这种写法）；
+/// 远端主机上的路径换算为同一主机上的虚拟路径。
 pub(super) fn hooks_dir(
     stdout: &[u8],
     root: &Path,
@@ -221,8 +221,8 @@ pub(super) fn worktree_config(local: &[u8]) -> bool {
 
 /// Windows 上的 `git` 不检查可执行位，钩子目录中的文件都会运行。
 ///
-/// WSL 发行版中的仓库由发行版内的 `git` 运行钩子，不可执行的文件不会运行。Windows 无法读取
-/// 这类文件的可执行位，因此同样计入：结果最多多出一次信任确认，不会遗漏实际运行的钩子。
+/// Windows 无法读取钩子文件的可执行位，因此名称符合的文件同样计入：结果最多多出一次信任
+/// 确认，不会遗漏实际运行的钩子。
 fn executable(_: &winc_backend::fs::Metadata) -> bool {
     true
 }
@@ -286,7 +286,7 @@ impl Git {
         let (common, stdout) = crate::background::both(winc_backend::is_remote(root), common, run);
         let stdout = stdout?;
         let hooks = common.map(|d| d.join("hooks"));
-        let home = crate::wsl::home_dir(root);
+        let home = crate::host::home_dir();
         let risks = Arc::new(parse_risks(
             &stdout,
             root,

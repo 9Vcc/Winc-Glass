@@ -16,7 +16,7 @@ impl App {
             .find(|pane| pane.id == id)
     }
 
-    /// 终端 `id`（可以是拆分出的）启动时连接的 SSH 主机；本机、WSL 的终端为 `None`。
+    /// 终端 `id`（可以是拆分出的）启动时连接的 SSH 主机；本机终端为 `None`。
     ///
     /// 取来源终端的连接，不取活动终端或工作区：两者可能在另一台主机上。
     pub(super) fn terminal_remote_target(&self, id: u16) -> Option<winc_backend::Target> {

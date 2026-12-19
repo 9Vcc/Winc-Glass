@@ -103,7 +103,6 @@ impl Args {
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     let mut parsed = Args::default();
     let mut options = true;
-    let mut distro = None;
     let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         if options {
@@ -158,15 +157,6 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     parsed.launcher = true;
                     continue;
                 }
-                // WSL 中的启动脚本传入发行版名称，不列入用法说明。
-                Some("--wsl") => {
-                    let Some(name) = args.next() else {
-                        let message = t!("cmd-cli-wsl-needs-name");
-                        return Err(format!("{message}\n\n{}", usage()));
-                    };
-                    distro = Some(name.to_string_lossy().into_owned());
-                    continue;
-                }
                 Some("-") => {
                     parsed.stdin = true;
                     continue;
@@ -209,19 +199,6 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             target.pos = following_position(&target.path, &mut args);
         }
         parsed.targets.push(target);
-    }
-    if let Some(distro) = &distro {
-        let local = parsed.targets.iter_mut();
-        for target in local.filter(|t| !winc_backend::is_remote(&t.path)) {
-            let path = std::mem::take(&mut target.path);
-            target.path = winc_editor::wsl::from_distro(distro, path);
-        }
-        let diffs = (parsed.diffs.iter_mut()).flat_map(|d| [&mut d.left, &mut d.right]);
-        let merges = (parsed.merges.iter_mut())
-            .flat_map(|m| [&mut m.ours, &mut m.theirs, &mut m.base, &mut m.result]);
-        for path in diffs.chain(merges) {
-            *path = winc_editor::wsl::from_distro(distro, std::mem::take(path));
-        }
     }
     if parsed.add {
         if parsed.one_off() || !parsed.diffs.is_empty() || !parsed.merges.is_empty() {

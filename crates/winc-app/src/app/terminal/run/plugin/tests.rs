@@ -291,17 +291,17 @@ fn secret_values_stay_out_of_launch_arguments() {
         ],
     };
     let hidden = |args: &[Vec<u8>]| !args.iter().any(|a| a.windows(6).any(|w| w == b"s3cret"));
-    let root = Path::new("/p");
+    let root = Path::new(r"C:\p");
     let (launch, env) = run_launch_mode(
         &run,
         root,
-        Some("wsl.exe"),
+        Some("powershell.exe"),
         true,
-        vec![(b"WSLENV".to_vec(), b"OLD/p".to_vec())],
+        Vec::new(),
         true,
         Some(&["TOKEN"]),
     );
-    assert!(hidden(&launch.args) && launch.args.contains(&b"MODE=fast".to_vec()));
+    assert!(hidden(&launch.args));
+    assert!(env.contains(&(b"MODE".to_vec(), b"fast".to_vec())));
     assert!(env.contains(&(b"TOKEN".to_vec(), secret.as_bytes().to_vec())));
-    assert!(env.contains(&(b"WSLENV".to_vec(), b"OLD/p:TOKEN/u".to_vec())));
 }

@@ -76,13 +76,6 @@ pub(crate) fn print_script() -> String {
     format!("printf '{MARKER}'; command env -0; printf '{MARKER}'")
 }
 
-/// 返回 [`print_script`] 的输出 `output` 中 `PATH` 的值；没有可用的环境时返回 `None`。
-pub(crate) fn path_in(output: &[u8]) -> Option<String> {
-    let vars = parse(output)?;
-    let (_, path) = vars.into_iter().find(|(name, _)| name == "PATH")?;
-    path.into_string().ok()
-}
-
 /// 返回 `env -0` 输出中两个标记之间的环境变量；缺少标记，或环境中没有 `PATH` 时返回 `None`。
 ///
 /// 条目以 NUL 分隔，因此值中可以含换行；名字为空或在 [`SKIP`] 中的条目被丢弃。

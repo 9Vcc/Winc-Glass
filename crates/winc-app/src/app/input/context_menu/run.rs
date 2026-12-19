@@ -283,11 +283,6 @@ impl App {
                 MenuCommand::OpenProject => self.pick(Pick::OpenProject),
                 MenuCommand::OpenGroup(i) => self.open_group(i),
                 MenuCommand::GroupFolder(i, j) => self.open_group_folder(i, j),
-                MenuCommand::OpenWslFolder(i) => {
-                    if let Some(distro) = crate::system::wsl_distributions().get(i) {
-                        self.pick(Pick::WslFolder(distro.clone()));
-                    }
-                }
                 MenuCommand::RemoteConnect | MenuCommand::RemoteOther => self.open_remote_picker(),
                 MenuCommand::RemoteDisconnect => self.remote_disconnect(),
                 MenuCommand::RemoteHost(i) => {

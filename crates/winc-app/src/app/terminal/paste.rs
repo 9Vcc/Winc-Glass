@@ -1,7 +1,7 @@
 //! 粘贴到终端：把剪贴板里的内容变成程序读得到的文字。
 //!
 //! 终端与程序之间只有字节流，无法传递剪贴板里的图片和复制的文件。各个命令行程序读取剪贴板图片
-//! 的按键各不相同，程序在远端主机或 WSL 中时也读不到本机的剪贴板，但都接受粘贴进来的文件路径。
+//! 的按键各不相同，程序在远端主机上时也读不到本机的剪贴板，但都接受粘贴进来的文件路径。
 //! 因此文字原样粘贴，图片和文件换成程序所在的文件系统中的路径再粘贴。
 //!
 //! | 程序所在的位置 | 复制的文件 | 只有图片 |
@@ -21,8 +21,7 @@ enum Destination {
     Local,
     /// 远端主机：文件需要先传到该主机。
     Remote(Target),
-    /// 无法访问本机的文件：标签在 WSL 中，或在标签里又 `ssh` 到了其他主机（Windows 上当前目录
-    /// 是 Unix 路径）。
+    /// 无法访问本机的文件：在标签里又 `ssh` 到了其他主机（Windows 上当前目录是 Unix 路径）。
     Unreachable,
 }
 
@@ -33,8 +32,7 @@ impl Destination {
         if let Some(at) = winc_backend::locate(&path) {
             return Destination::Remote(at.target);
         }
-        let nested = cwd.starts_with(b"/");
-        if nested || winc_editor::wsl::locate(&path).is_some() {
+        if cwd.starts_with(b"/") {
             return Destination::Unreachable;
         }
         Destination::Local

@@ -3,7 +3,7 @@
 //! MSYS2 的运行时会把原生 Windows 进程传来的命令行参数按 shell 规则再展开一遍：`@{upstream}`
 //! 变成 `@upstream`，`stash@{0}` 变成 `stash@0`。`MSYS` 中的 `noglob` 关掉这一步。MinGW 原生的
 //! `git` 不经过这个运行时，不设置：变量会传给它拉起的 `sh.exe`，改变 `GIT_SEQUENCE_EDITOR` 的
-//! 引号解析。远端和 WSL 中的 `git` 不读本机的环境，也不设置。
+//! 引号解析。远端主机上的 `git` 不读本机的环境，也不设置。
 
 #![allow(
     clippy::disallowed_methods,

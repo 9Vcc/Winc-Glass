@@ -1,22 +1,19 @@
-//! 在文件所在的机器上监视目录，把变化经标准输出报告给 winc。
+//! 在远端主机上监视目录，把变化经标准输出报告给 winc。
 //!
-//! 用于 winc 自己监视不到的目录：Windows 通过文件共享访问 WSL 发行版中的目录，变化通知不一定
-//! 送达；远端主机上的目录则根本不在本机。在发行版内由程序 `winc-watch <目录>` 运行，在远端
-//! 主机上由服务进程运行（见 [`run`]）。用 inotify 递归监视目录，不写任何文件。
+//! 远端主机上的目录不在本机，由服务进程在那台主机上监视（见 [`run`]）。用 inotify 递归监视目录，
+//! 不写任何文件。
 //!
 //! 消息以 NUL 结尾，第一个字节是类型，路径按原样的字节传输：
 //!
 //! ```text
-//! 标准输出：  S            开始监视
-//!            P<路径>       路径发生变化
-//!            R            通知丢失或监视出错，需要重新扫描；两次之间至少间隔 `RESCAN_INTERVAL`
-//!            E            超出系统允许的监视数量，随后退出
-//! 标准输入：  W<路径>       另外监视该目录
-//!            U<路径>       不再监视该目录
+//! S            开始监视
+//! P<路径>       路径发生变化
+//! R            通知丢失或监视出错，需要重新扫描；两次之间至少间隔 `RESCAN_INTERVAL`
+//! E            超出系统允许的监视数量，随后退出
 //! ```
 
-use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, Write};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,17 +46,15 @@ struct Throttle {
     scheduled: bool,
 }
 
-/// 监视 `root` 并把变化写到标准输出。
+/// 监视 `root` 并把变化写到标准输出，一直监视到进程被结束。
 ///
-/// `commands` 为真时从标准输入读取命令，标准输入结束时返回（发行版内的用法：winc 退出时随之
-/// 退出）。为假时不读标准输入，一直监视到进程被结束（远端主机上的用法：标准输入在启动时就已
-/// 关闭，由服务进程在连接断开或不再需要时结束本进程）。
+/// 由服务进程在连接断开或不再需要时结束本进程。
 ///
 /// # Errors
 ///
 /// 无法创建监视器或无法监视 `root` 时返回 `notify::Error`；超出系统允许的监视数量时先报告
 /// `E` 再返回错误。
-pub fn run(root: &Path, commands: bool) -> notify::Result<()> {
+pub fn run(root: &Path) -> notify::Result<()> {
     let throttle = Arc::new(Mutex::new(Throttle::default()));
     // 不跟随符号链接：文件树不展开链接到的目录，监视它们只会多占监视名额。
     let config = notify::Config::default().with_follow_symlinks(false);
@@ -79,34 +74,10 @@ pub fn run(root: &Path, commands: bool) -> notify::Result<()> {
         return Err(error);
     }
     send(b"S\0");
-    if !commands {
-        // 监视在 `notify` 自己的线程上进行；这里只需保持 `watcher` 存活。
-        loop {
-            std::thread::park();
-        }
-    }
-
-    let mut input = io::stdin().lock();
-    let mut line = Vec::new();
+    // 监视在 `notify` 自己的线程上进行；这里只需保持 `watcher` 存活。
+    let _watcher = watcher;
     loop {
-        line.clear();
-        match input.read_until(0, &mut line) {
-            Ok(0) | Err(_) => return Ok(()),
-            Ok(_) => {}
-        }
-        // 没有结尾 NUL 的是被截断的命令。
-        let Some((kind, path)) = line.strip_suffix(&[0]).and_then(<[u8]>::split_first) else {
-            continue;
-        };
-        let Some(path) = path_from_bytes(path) else {
-            continue;
-        };
-        // 附加目录是可选的：监视失败时打开的目录仍然有效。
-        let _ = match kind {
-            b'W' => watcher.watch(&path, RecursiveMode::Recursive),
-            b'U' => watcher.unwatch(&path),
-            _ => Ok(()),
-        };
+        std::thread::park();
     }
 }
 
@@ -187,11 +158,6 @@ fn send(message: &[u8]) {
 /// 是 UTF-8），Windows 上盘符作为第一段。
 fn path_bytes(path: &Path) -> Vec<u8> {
     winc_backend::host_path::wire(path)
-}
-
-/// 把消息中的字节换成路径；不是绝对路径或无法换算时返回 `None`。
-fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
-    winc_backend::host_path::native(bytes).ok()
 }
 
 #[cfg(test)]

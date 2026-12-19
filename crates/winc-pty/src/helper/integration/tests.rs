@@ -1,29 +1,6 @@
-//! `integration` 的测试：写入脚本时统一换行符、识别进入默认 shell 的 `wsl.exe`、`WSLENV` 的合并，
-//! 以及发行版内的启动脚本（以同名脚本代替 `wslpath` 和 shell）。
+//! `integration` 的测试：远端 shell 注入时替换随机数记号。
 
 use super::*;
-
-fn args(list: &[&str]) -> Vec<Vec<u8>> {
-    list.iter().map(|arg| arg.as_bytes().to_vec()).collect()
-}
-
-#[test]
-fn only_plain_entry_into_the_default_shell_is_injected() {
-    let wsl = br"C:\Windows\System32\wsl.exe";
-    assert!(opens_default_wsl_shell(wsl, &[]));
-    assert!(opens_default_wsl_shell(
-        wsl,
-        &args(&["-d", "Ubuntu", "--cd", "/home/me"])
-    ));
-    assert!(opens_default_wsl_shell(
-        b"WSL.EXE",
-        &args(&["--user", "me"])
-    ));
-    assert!(!opens_default_wsl_shell(wsl, &args(&["--exec", "htop"])));
-    assert!(!opens_default_wsl_shell(wsl, &args(&["-d"])));
-    assert!(!opens_default_wsl_shell(wsl, &args(&["--", "ls"])));
-    assert!(!opens_default_wsl_shell(b"cmd.exe", &[]));
-}
 
 #[test]
 fn a_remote_shell_gets_a_fresh_nonce_in_its_command() {

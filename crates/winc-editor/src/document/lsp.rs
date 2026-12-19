@@ -121,7 +121,7 @@ impl Attached {
 }
 
 impl Document {
-    /// 此文档是否可以交给语言服务器：有绝对路径（本机、WSL 发行版或远端主机上的文件）的可编辑
+    /// 此文档是否可以交给语言服务器：有绝对路径（本机或远端主机上的文件）的可编辑
     /// 文本。
     pub fn supports_lsp(&self) -> bool {
         self.path.as_deref().is_some_and(Path::is_absolute)

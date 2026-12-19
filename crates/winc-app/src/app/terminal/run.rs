@@ -186,8 +186,6 @@ enum ShellKind {
     Nu,
     PowerShell,
     Cmd,
-    /// `wsl.exe`：命令在发行版内由用户的 shell 执行。
-    Wsl,
 }
 
 /// 按程序名判断 shell 的类别，不认识的按 POSIX shell 处理。
@@ -197,7 +195,6 @@ fn shell_kind(program: &[u8]) -> ShellKind {
     match name.strip_suffix(".exe").unwrap_or(name) {
         "pwsh" | "powershell" => ShellKind::PowerShell,
         "cmd" => ShellKind::Cmd,
-        "wsl" => ShellKind::Wsl,
         "fish" => ShellKind::Fish,
         "nu" => ShellKind::Nu,
         _ => ShellKind::Posix,
@@ -218,7 +215,7 @@ fn quote(arg: &str, kind: ShellKind) -> String {
         return arg.to_owned();
     }
     match kind {
-        ShellKind::Posix | ShellKind::Wsl => format!("'{}'", arg.replace('\'', r"'\''")),
+        ShellKind::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
         ShellKind::Fish => format!("'{}'", fish_single(arg)),
         ShellKind::Nu => format!("\"{}\"", nu_double(arg)),
         ShellKind::PowerShell => format!("'{}'", powershell_single(arg)),
@@ -312,9 +309,9 @@ fn banner(config: &RunConfig, kind: ShellKind) -> Vec<u8> {
 
 /// 返回运行 `config` 的启动方式和完整的环境变量；`env` 是继承的环境。
 ///
-/// 命令由用户的 shell 执行，和在终端里输入一样可以使用别名、管道和配置文件设置的 `PATH`。环境变量
-/// 不经 `wsl.exe` 传递，在发行版内的命令行中设置。`root` 在远端主机上时命令在那台主机上运行，
-/// 环境变量也在那里设置（见 [`remote::remote_run`]），`env` 原样交给本机的 `ssh`。
+/// 命令由用户的 shell 执行，和在终端里输入一样可以使用别名、管道和配置文件设置的 `PATH`。
+/// `root` 在远端主机上时命令在那台主机上运行，环境变量也在那里设置（见
+/// [`remote::remote_run`]），`env` 原样交给本机的 `ssh`。
 #[cfg(test)]
 fn run_launch(
     config: &RunConfig,
@@ -328,7 +325,7 @@ fn run_launch(
 
 /// 返回运行 `config` 的启动方式和完整的环境变量。`terminal` 为假时 POSIX shell 以 `-c` 运行，
 /// 不读取登录脚本，环境由调用方给出。`plugin` 在运行插件命令时给出取机密值的环境变量名：它们
-/// 经 `WSLENV` 传入发行版，在远程主机上由标准输入给出，见 [`plugin::secret_input`]。
+/// 在远程主机上由标准输入给出，见 [`plugin::secret_input`]。
 fn run_launch_mode(
     config: &RunConfig,
     root: &Path,
@@ -358,10 +355,9 @@ fn run_launch_mode(
             env,
         );
     }
-    let secrets = plugin.unwrap_or_default();
     let plugin = plugin.is_some();
     let dir = os_bytes(dir.as_os_str());
-    // 默认 shell 是本机的命令：目录在 WSL 发行版中时命令在发行版内运行。
+    // 默认 shell 是本机的命令。
     let shell = shell.filter(|_| default_shell_applies(&dir, windows));
     let mut launch = launch(shell, dir, windows, Integration::Off);
     let kind = launch_kind(&launch, windows);
@@ -385,36 +381,6 @@ fn run_launch_mode(
             format!("\"{line}\""),
         ],
         ShellKind::Cmd => vec!["/C".into(), line],
-        ShellKind::Wsl => {
-            let script = if terminal {
-                r#"command=$1; shift; exec env -- "$@" "${SHELL:-/bin/sh}" -lic "$command""#
-            } else {
-                r#"command=$1; shift; exec env -- "$@" "${SHELL:-/bin/sh}" -lc "$command""#
-            };
-            // 插件的命令行按 POSIX shell 的规则写出，交给 `/bin/sh` 执行，登录 shell 只解释固定的
-            // 一行，提供登录环境。
-            let (command, line) = if plugin {
-                let line = match terminal {
-                    true => line,
-                    false => plugin::watched_line(&line),
-                };
-                let line = format!("{}={line}", plugin::RUN_LINE);
-                (plugin::LOGIN_RUN.to_owned(), Some(line))
-            } else {
-                (line, None)
-            };
-            ["--exec", "sh", "-c", script, "sh"]
-                .into_iter()
-                .map(str::to_owned)
-                .chain([command])
-                .chain(
-                    (config.env.iter())
-                        .filter(|(key, _)| !secrets.contains(&key.as_str()))
-                        .map(|(key, value)| format!("{key}={value}")),
-                )
-                .chain(line)
-                .collect()
-        }
     };
     launch.args.extend(args.into_iter().map(String::into_bytes));
     if plugin && windows && kind == ShellKind::Cmd {
@@ -429,8 +395,7 @@ fn run_launch_mode(
         env.retain(|(old, _)| !old.eq_ignore_ascii_case(key));
         env.push((key.to_vec(), b"1".to_vec()));
     }
-    let forwarded = |key: &str| kind != ShellKind::Wsl || secrets.contains(&key);
-    for (key, value) in config.env.iter().filter(|(key, _)| forwarded(key)) {
+    for (key, value) in &config.env {
         env.retain(|(old, _)| {
             if windows {
                 !old.eq_ignore_ascii_case(key.as_bytes())
@@ -440,29 +405,7 @@ fn run_launch_mode(
         });
         env.push((key.clone().into_bytes(), value.clone().into_bytes()));
     }
-    if kind == ShellKind::Wsl && !secrets.is_empty() {
-        share_with_wsl(&mut env, secrets);
-    }
     (launch, env)
-}
-
-/// 在 `WSLENV` 中列出 `names`，使 `wsl.exe` 把这些变量传入发行版。`env` 中没有 `WSLENV` 时沿用
-/// 本进程的值。
-fn share_with_wsl(env: &mut Env, names: &[&str]) {
-    let at = (env.iter()).position(|(key, _)| key.eq_ignore_ascii_case(b"WSLENV"));
-    let mut list = match at {
-        Some(at) => env.remove(at).1,
-        None => std::env::var("WSLENV").unwrap_or_default().into_bytes(),
-    };
-    for name in names {
-        if !list.is_empty() {
-            list.push(b':');
-        }
-        list.extend_from_slice(name.as_bytes());
-        // `u`：只在从 Windows 进入发行版时传递。
-        list.extend_from_slice(b"/u");
-    }
-    env.push((b"WSLENV".to_vec(), list));
 }
 
 fn run_working_directory(config: &RunConfig, root: &Path) -> PathBuf {
@@ -753,7 +696,7 @@ impl App {
         // 运行配置不经过交互式 shell 的集成脚本，不涉及 Python 环境的加载。
         let prompt = self.config.terminal_prompt != Some(false);
         let env = environment(prompt, &super::python::TermPython::Found, false);
-        // 安装时使用默认 shell，避免本机命令被转到配置的 WSL 发行版。
+        // 安装时使用默认 shell。
         let shell = self
             .config
             .terminal_shell

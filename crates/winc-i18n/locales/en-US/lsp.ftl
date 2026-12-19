@@ -90,7 +90,6 @@ lsp-rename-unavailable = The language server can’t rename the symbol at this p
 lsp-edit-failed = Could not apply the edits from the language server
 
 lsp-missing-local = Not found on this machine’s login PATH · { $servers }
-lsp-missing-wsl = Not found in WSL distribution “{ $distro }” · { $servers }
 lsp-missing-ssh = Not found on SSH host “{ $host }” · { $servers }
 lsp-status-crashed = { $server } · Stopped
 lsp-crashed = “{ $server }” stopped unexpectedly

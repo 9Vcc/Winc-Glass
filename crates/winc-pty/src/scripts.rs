@@ -24,8 +24,8 @@ pub const PYTHON: &[(&str, &str)] = &[
     ("python.fish", include_str!("../shell/python.fish")),
 ];
 /// 按用户的登录 shell 设置环境变量和参数、启动它并注入上面各脚本的脚本；第一个参数是脚本所在
-/// 的目录。用于 WSL 发行版和远端主机。
-pub const LAUNCH: &[(&str, &str)] = &[("wsl.sh", include_str!("../shell/wsl.sh"))];
+/// 的目录。用于远端主机。
+pub const LAUNCH: &[(&str, &str)] = &[("launch.sh", include_str!("../shell/launch.sh"))];
 /// Bash 和 Zsh 共用的远端打开命令。
 const REMOTE_OPEN: &[(&str, &str)] = &[("winc-open.sh", include_str!("../shell/winc-open.sh"))];
 
@@ -51,18 +51,18 @@ pub const REMOTE_NONCE: &str = "@WINC_NONCE@";
 /// shell、远端打开开关和随机数。随机数必须放在最后，以免辅助进程误替换目录或程序名中的相同记号。
 const REMOTE_START: &str = concat!(
     r#"[ -n "$4" ] && export SHELL=$4; d=$1; "#,
-    r#"[ -r "$d/wsl.sh" ] && "#,
+    r#"[ -r "$d/launch.sh" ] && "#,
     r#"{ [ "$2" = 0 ] && export WINC_PROMPT=0; "#,
     r#"case $3 in 0) export WINC_PYTHON=0 ;; 1) ;; "#,
     r#""~"*) export WINC_PYTHON_ENV="$HOME${3#"~"}" ;; *) export WINC_PYTHON_ENV="$3" ;; esac; "#,
-    r#"WINC_NONCE=$6 WINC_REMOTE_OPEN=$5 exec sh "$d/wsl.sh" "$d"; }; "#,
+    r#"WINC_NONCE=$6 WINC_REMOTE_OPEN=$5 exec sh "$d/launch.sh" "$d"; }; "#,
     r#"exec "${SHELL:-/bin/sh}" -l"#,
 );
 
 /// 返回脚本 `content` 写出去的内容：换行符统一为 LF，已是 LF 时不复制。
 ///
 /// `include_str!` 内嵌的是检出时的字节，Windows 上 `core.autocrlf=true` 时检出为 CRLF，而读
-/// 这些脚本的 shell（WSL、远端主机上的 `sh`、dash）把回车当作词的一部分，`case … in` 会解析
+/// 这些脚本的 shell（远端主机上的 `sh`、dash）把回车当作词的一部分，`case … in` 会解析
 /// 失败。仓库的 `.gitattributes` 已让这些脚本总以 LF 检出，这里兜住规则之前的检出。
 pub fn unix_lines(content: &str) -> Cow<'_, str> {
     match content.contains('\r') {
@@ -123,7 +123,7 @@ mod tests {
                 .ends_with(r"' winc '/it'\''s/@WINC_NONCE@' 1 '0' '/it'\''s/fish' 0 @WINC_NONCE@")
         );
         let names: Vec<_> = remote().map(|(name, _)| name).collect();
-        assert!(names.contains(&"wsl.sh") && names.contains(&"zsh/.zshenv"));
+        assert!(names.contains(&"launch.sh") && names.contains(&"zsh/.zshenv"));
         assert!(names.contains(&"winc-open.sh"));
         assert_eq!(names.len(), 8);
     }

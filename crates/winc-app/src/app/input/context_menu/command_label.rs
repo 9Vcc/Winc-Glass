@@ -400,9 +400,6 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
             .get(i)
             .map_or("", |&choice| crate::layout::background_fit_label(choice)),
         MenuCommand::OpenFolder => t!("cmd-open-folder"),
-        MenuCommand::OpenWslFolder(i) => crate::system::wsl_distributions()
-            .get(i)
-            .map_or("", String::as_str),
         MenuCommand::RemoteConnect => t!("workspace-remote-menu"),
         MenuCommand::RemoteHost(i) => (crate::app::remote::hosts().get(i))
             .copied()

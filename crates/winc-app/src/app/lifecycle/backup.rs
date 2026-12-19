@@ -905,8 +905,7 @@ impl App {
             Some(path)
                 if backed_up
                     || winc_backend::is_remote(path)
-                    || winc_backend::fs::is_file(path)
-                    || !winc_editor::wsl::reachable(path) =>
+                    || winc_backend::fs::is_file(path) =>
             {
                 Some(Tab::File(path.clone()))
             }

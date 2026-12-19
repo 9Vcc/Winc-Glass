@@ -66,7 +66,6 @@ pub const ACTIONS: &[Action] = {
         ReloadFromDisk,
         OpenFile,
         OpenFolder,
-        OpenWslFolder,
         OpenProject,
         AddFolder,
         SaveProjectAs,

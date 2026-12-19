@@ -8,7 +8,7 @@
 
 #![allow(
     clippy::disallowed_methods,
-    reason = "只访问本机：写入的是本机的文件，远端和 WSL 中的文件不以管理员身份保存"
+    reason = "只访问本机：写入的是本机的文件，远端主机中的文件不以管理员身份保存"
 )]
 
 use std::ffi::OsString;
@@ -67,12 +67,11 @@ fn write_in_place(copy: &Path, target: &Path) -> io::Result<()> {
 
 /// 保存 `path` 失败、原因为 `error` 时能否以管理员身份重试：是本机的文件，且是系统拒绝了写入。
 ///
-/// 文档只读等 winc 自己的拒绝不算；远端主机上和 WSL 发行版中的文件不经本机的管理员权限。
+/// 文档只读等 winc 自己的拒绝不算；远端主机上的文件不经本机的管理员权限。
 pub fn can_retry(path: &Path, error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::PermissionDenied
         && error.raw_os_error().is_some()
         && !winc_backend::is_remote(path)
-        && winc_editor::wsl::locate(path).is_none()
 }
 
 /// 新建一个只有当前用户能访问的临时目录，用来放交给写入进程的内容。

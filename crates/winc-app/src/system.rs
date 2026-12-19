@@ -94,111 +94,6 @@ pub fn open_url(url: &str) -> io::Result<()> {
     open_with_default_app(Path::new(url))
 }
 
-/// 已注册的 WSL 发行版名称，默认发行版在最前，其余按注册表中的顺序；未安装 WSL 时为空。
-///
-/// 读取注册表不启动 `wsl.exe`，也不会启动发行版。进程内只读取一次，因此可以在菜单中调用。
-pub fn wsl_distributions() -> &'static [String] {
-    static DISTROS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    DISTROS.get_or_init(read_wsl_distributions)
-}
-
-/// 从注册表读取当前用户的 WSL 发行版（排列同 [`wsl_distributions`]），略过 Docker Desktop 的
-/// 内部发行版：其中没有用户的项目。
-///
-/// 不启动 `wsl.exe`：未安装 WSL 的系统上，启动它会弹出安装提示。
-#[allow(unsafe_code)] // 读取注册表只能调用系统接口
-pub(crate) fn read_wsl_distributions() -> Vec<String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW,
-        RegOpenKeyExW,
-    };
-
-    /// 注册表项名称的缓冲区长度（UTF-16 码元，含结尾的 NUL），由注册表的限制决定：名称最长 255 个
-    /// 字符。
-    const KEY_NAME: usize = 256;
-    /// 字符串值的缓冲区长度（UTF-16 码元，含结尾的 NUL），与 `KEY_NAME` 相同；更长的值读取失败后
-    /// 略过。
-    const VALUE_NAME: usize = 256;
-
-    let wide = |text: &str| -> Vec<u16> {
-        std::ffi::OsStr::new(text)
-            .encode_wide()
-            .chain([0])
-            .collect()
-    };
-    let lxss = wide(r"Software\Microsoft\Windows\CurrentVersion\Lxss");
-    let value = wide("DistributionName");
-    let mut key: HKEY = std::ptr::null_mut();
-    // SAFETY: 路径是以 NUL 结尾的 UTF-16，`key` 是有效的输出位置。
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, lxss.as_ptr(), 0, KEY_READ, &mut key) }
-        != ERROR_SUCCESS
-    {
-        return Vec::new();
-    }
-    // 读取 `subkey`（空指针为 `key` 本身）下名为 `value` 的字符串值。
-    let string = |subkey: *const u16, value: &[u16]| -> Option<String> {
-        let mut text = [0u16; VALUE_NAME];
-        let mut bytes = (VALUE_NAME * 2) as u32;
-        // SAFETY: `key` 已打开；`subkey` 为空或以 NUL 结尾，`value` 以 NUL 结尾；`text` 和
-        // `bytes` 描述同一个缓冲区。
-        let status = unsafe {
-            RegGetValueW(
-                key,
-                subkey,
-                value.as_ptr(),
-                RRF_RT_REG_SZ,
-                std::ptr::null_mut(),
-                text.as_mut_ptr().cast(),
-                &mut bytes,
-            )
-        };
-        // `bytes` 含结尾的 NUL。
-        let len = (bytes as usize / 2).saturating_sub(1);
-        (status == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&text[..len]))
-    };
-    // 默认发行版记录的是它的子键名。
-    let default = string(std::ptr::null(), &wide("DefaultDistribution"));
-    let mut distros = Vec::new();
-    for index in 0.. {
-        let mut name = [0u16; KEY_NAME];
-        let mut name_len = KEY_NAME as u32;
-        // SAFETY: `key` 已打开；`name` 和 `name_len` 描述同一个缓冲区；其余可选参数为空。
-        let status = unsafe {
-            RegEnumKeyExW(
-                key,
-                index,
-                name.as_mut_ptr(),
-                &mut name_len,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        if status != ERROR_SUCCESS {
-            break;
-        }
-        // `name` 由上面的调用写成以 NUL 结尾。
-        let Some(distro) = string(name.as_ptr(), &value) else {
-            continue;
-        };
-        if distro.starts_with("docker-desktop") {
-            continue;
-        }
-        let id = String::from_utf16_lossy(&name[..name_len as usize]);
-        if default.as_deref() == Some(id.as_str()) {
-            distros.insert(0, distro);
-        } else {
-            distros.push(distro);
-        }
-    }
-    // SAFETY: `key` 已打开，之后不再使用。
-    unsafe { RegCloseKey(key) };
-    distros
-}
-
 /// 把文件或目录移到废纸篓（回收站）：Windows 上交给系统。
 ///
 /// # Errors
@@ -207,7 +102,6 @@ pub(crate) fn read_wsl_distributions() -> Vec<String> {
 pub fn move_to_trash(path: &Path) -> io::Result<()> {
     // 回收站在本机，只接受本机路径。
     winc_backend::ensure_local(path)?;
-    // WSL 发行版中的路径是网络路径，没有回收站：直接删除，不交给系统再询问一次。
     if has_no_trash(path) {
         return winc_backend::fs::remove_all(path);
     }
@@ -276,10 +170,9 @@ pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
     crate::windows::reveal_in_file_manager(path)
 }
 
-/// `path` 所在的位置是否没有废纸篓，删除后无法恢复：远端主机上的路径，以及 WSL 发行版中的
-/// 路径。
+/// `path` 所在的位置是否没有废纸篓，删除后无法恢复：远端主机上的路径。
 pub fn has_no_trash(path: &Path) -> bool {
-    winc_backend::is_remote(path) || winc_editor::wsl::locate(path).is_some()
+    winc_backend::is_remote(path)
 }
 
 /// 在外部终端中打开 `dir`。
@@ -305,17 +198,8 @@ pub fn open_terminal(dir: &Path, app: Option<&str>) -> io::Result<()> {
 }
 
 /// 返回 Windows 上打开终端时交给 `start` 的程序和参数，以及启动时的工作目录。
-///
-/// `dir` 位于 WSL 发行版中且没有指定终端程序时，启动 `wsl.exe` 进入那个发行版和目录：`cmd.exe`
-/// 不能以发行版的网络路径作为当前目录，会退回到 Windows 的目录。其余情况在 `dir` 下启动 `app`。
 fn windows_terminal<'a>(dir: &'a Path, app: Option<&str>) -> (Vec<String>, Option<&'a Path>) {
-    match winc_editor::wsl::locate(dir).filter(|_| app.is_none()) {
-        Some(place) => {
-            let args = ["wsl.exe", "-d", &place.distro, "--cd", &place.path];
-            (args.map(str::to_owned).into(), None)
-        }
-        None => (vec![app.unwrap_or("cmd.exe").to_owned()], Some(dir)),
-    }
+    (vec![app.unwrap_or("cmd.exe").to_owned()], Some(dir))
 }
 
 /// 启动子进程，并在后台线程中等待其结束，避免留下僵尸进程。

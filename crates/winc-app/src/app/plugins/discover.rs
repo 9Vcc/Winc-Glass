@@ -149,7 +149,7 @@ fn parse_listing(output: &[u8]) -> Vec<(String, Option<String>)> {
 
 impl DiscoverMenu {
     /// 按已有的结果重新排出菜单各项：「自动」、静态选项、不在其中的当前值、找到的各项，然后是
-    /// 查找的状态与「浏览…」。本机的选择面板选不到 WSL 与远端主机上的路径，项目在这些位置时
+    /// 查找的状态与「浏览…」。本机的选择面板选不到远端主机上的路径，项目在这些位置时
     /// 不列出「浏览…」。
     fn arrange(&mut self) {
         let spec = &self.spec;
@@ -592,7 +592,7 @@ impl App {
         }
     }
 
-    /// 本机的选择面板选中的路径能否作为值：项目在本机或没有打开项目时可以，在 WSL 或远端主机上
+    /// 本机的选择面板选中的路径能否作为值：项目在本机或没有打开项目时可以，在远端主机上
     /// 时本机的路径在那里不存在。
     pub(in crate::app) fn local_paths_apply(&self) -> bool {
         (self.editor.root()).is_none_or(|root| ToolPlace::of(root) == ToolPlace::Local)
@@ -645,7 +645,7 @@ impl App {
         self.pick(pick);
     }
 
-    /// 返回把当前项目中找到的路径写短时用到的项目目录与主目录。WSL 与远端主机的主目录取自最近
+    /// 返回把当前项目中找到的路径写短时用到的项目目录与主目录。远端主机的主目录取自最近
     /// 一次查找，还没有查找过时不写短主目录中的路径。
     pub(crate) fn discover_places(&self) -> Places {
         let root = self.editor.root();

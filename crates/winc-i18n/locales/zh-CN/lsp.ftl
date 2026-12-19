@@ -81,7 +81,6 @@ lsp-rename-unavailable = 语言服务器无法重命名此位置的符号
 lsp-edit-failed = 无法应用语言服务器返回的修改
 
 lsp-missing-local = 在本机登录环境的 PATH 中未找到 { $servers }
-lsp-missing-wsl = 在 WSL 发行版「{ $distro }」中未找到 { $servers }
 lsp-missing-ssh = 在 SSH 主机「{ $host }」上未找到 { $servers }
 lsp-status-crashed = { $server } · 已停止
 lsp-crashed = 「{ $server }」意外退出

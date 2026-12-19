@@ -60,19 +60,6 @@ fn merges_take_four_files_and_open_the_result() {
     assert!(mixed.contains("ssh://"), "{mixed}");
 }
 
-#[test]
-fn wsl_resolves_absolute_paths_inside_the_distribution() {
-    let parsed =
-        parse(["--wsl", "Ubuntu", "/home/me/a.rs:3:2", "b.rs"].map(OsString::from)).unwrap();
-    let place = winc_editor::wsl::locate(&parsed.targets[0].path).unwrap();
-    assert_eq!(
-        (place.distro.as_str(), place.path.as_str()),
-        ("Ubuntu", "/home/me/a.rs")
-    );
-    assert_eq!(parsed.targets[0].pos, position(Some(2), Some(1)));
-    assert_eq!(parsed.targets[1].path, PathBuf::from("b.rs"));
-}
-
 /// `winc://file/<绝对路径>[:行[:列]]` 链接：百分号编码解码，忽略查询和片段，Windows 盘符路径去掉
 /// 开头的斜杠；没有盘符的 Windows 路径、编码不完整的链接报错，不当作文件名。
 #[test]

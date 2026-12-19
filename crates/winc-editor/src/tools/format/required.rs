@@ -83,7 +83,6 @@ fn file_at(place: &ToolPlace, (dir, base): (&Path, &Path), text: &str) -> Option
     };
     let home: PathBuf = match place {
         ToolPlace::Local => std::env::home_dir()?,
-        ToolPlace::Wsl(_) => crate::wsl::home_dir(dir)?,
         ToolPlace::Remote(_) => crate::remote_env::home_dir(dir)?,
     };
     match winc_backend::fs::metadata(winc_backend::join(&home, rest)) {

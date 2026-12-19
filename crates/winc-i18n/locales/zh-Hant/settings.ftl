@@ -613,7 +613,7 @@ settings-terminal-prompt-desc = 替換預設提示符，顯示目錄、Git 分�
 settings-terminal-mark-errors-desc = 命令失敗時，在輸出指向的程式碼行上標出錯誤和警告
 settings-terminal-git-editor-desc = git 需要填寫提交資訊等內容時在編輯區的分頁中開啟，關閉分頁後繼續；對新終端機生效
 settings-terminal-shell-integration-desc = { $platform ->
-    [windows] 按命令分塊顯示 WSL 輸出，自動載入 Python 環境
+    [windows] 按命令分塊顯示輸出，自動載入 Python 環境
    *[other] 按命令分塊顯示輸出，自動載入 Python 環境
 }
 settings-terminal-application-priority-desc = 快捷鍵優先交給終端機程式，終端機管理和複製、貼上除外

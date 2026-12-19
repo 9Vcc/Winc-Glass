@@ -17,12 +17,7 @@ use crate::app::{AlertButton, App, UserEvent};
 
 /// 返回工作树路径的显示文本，发行版路径使用斜杠。
 pub(crate) fn worktree_display_path(path: &Path, root: Option<&Path>) -> String {
-    let text = winc_editor::display_path(path, root);
-    if winc_editor::wsl::locate_here(path).is_some() {
-        text.replace('\\', "/")
-    } else {
-        text
-    }
+    winc_editor::display_path(path, root)
 }
 
 /// 返回工作树位置中分支名称占位符之前的目录。
@@ -136,7 +131,7 @@ pub(crate) fn worktree_name(worktree: &Worktree) -> String {
 }
 
 impl App {
-    /// 返回传给当前仓库 `git` 的目录参数：仓库位于 WSL 发行版中时使用发行版内的路径。
+    /// 返回传给当前仓库 `git` 的目录参数。
     pub(in crate::app) fn git_path_arg(&self, path: &Path) -> String {
         let root = self.git.root.as_deref().unwrap_or(path);
         winc_editor::host::arg(root, path)

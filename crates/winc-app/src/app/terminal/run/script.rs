@@ -108,7 +108,7 @@ fn script_kind(path: &Path, (windows, direct): (bool, bool)) -> Option<Script> {
 }
 
 /// 返回运行 `script` 的命令，脚本的路径作为参数跟在后面；`kind` 是执行这一行的 shell，决定命令
-/// 提示符怎样调用。命令在 WSL 发行版内执行时为 `None`。
+/// 提示符怎样调用。
 ///
 /// `.ps1` 交给 PowerShell 并忽略执行策略（默认的策略不允许运行脚本）。
 fn script_command(
@@ -117,9 +117,6 @@ fn script_command(
     windows: bool,
     python: impl FnOnce() -> Python,
 ) -> Option<Cow<'static, str>> {
-    if kind == ShellKind::Wsl {
-        return None;
-    }
     Some(match script {
         Script::Batch => match kind {
             ShellKind::Cmd => "call",
@@ -262,13 +259,6 @@ impl App {
             return false;
         }
         let windows = true;
-        // WSL 发行版中的文件交给发行版内的 shell，不支持运行；先按开头排除，免得每帧分配。
-        let unc = path
-            .to_str()
-            .is_some_and(|p| p.starts_with(r"\\") || p.starts_with("//"));
-        if windows && unc && winc_editor::wsl::locate(path).is_some() {
-            return false;
-        }
         let text = doc.text().rope();
         let shebang =
             text.is_some_and(|t| t.len_chars() >= 2 && t.char(0) == '#' && t.char(1) == '!');

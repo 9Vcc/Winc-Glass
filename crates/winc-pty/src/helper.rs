@@ -475,13 +475,8 @@ impl Helper {
         if integration.is_some() && banner.is_empty() {
             python::activate(cwd, &path, &args, &mut env);
         }
-        let nonce =
-            integration.and_then(|dir| integration::inject_wsl(&dir, &path, &mut args, &mut env));
         // 远端主机上的 shell：脚本已在那台主机上，这里只生成随机数。
-        let nonce = nonce.or_else(|| integration::inject_remote(&path, &mut args));
-        if integration::is_wsl(&path) {
-            integration::forward_to_wsl(&mut env);
-        }
+        let nonce = integration::inject_remote(&path, &mut args);
         let name = program.rsplit(|&b| b == b'/').next().unwrap_or(&program);
         let argv0 = if login {
             [b"-", name].concat()

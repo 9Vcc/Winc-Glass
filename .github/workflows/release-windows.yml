@@ -36,7 +36,6 @@ jobs:
       ARCH: ${{ inputs.arch }}
       PLATFORM: windows-${{ inputs.arch }}
       TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
-      WATCH_TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
     defaults:
       run:
         shell: bash
@@ -148,15 +147,6 @@ jobs:
         run: |
           cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           cargo xtask icons "target/$TARGET/release/bundle/icons"
-      # The file watcher runs inside WSL distributions. It is static and has no C code, so the
-      # linker bundled with Rust is enough to build it on Windows.
-      - name: Compile WSL file watcher
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-        run: |
-          rustup target add "$WATCH_TARGET"
-          cargo build --release --locked --target "$WATCH_TARGET" -p winc-watch
       - name: Fetch console host
         shell: pwsh
         run: ./release/windows/conpty.ps1 -Destination "target/$env:TARGET/release" -Target $env:TARGET

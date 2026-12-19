@@ -34,16 +34,7 @@ impl App {
             Setting::CopyPathSeparator
         });
         let lines: Vec<String> = if relative {
-            paths
-                .iter()
-                .filter_map(|p| {
-                    let path = self.relative_path(p)?;
-                    // 默认的分隔符下，WSL 发行版中的路径与发行版内的写法一致，用 `/`。
-                    let wsl = separator == winc_config::PathSeparator::Auto
-                        && winc_editor::wsl::locate_here(p).is_some();
-                    Some(if wsl { path.replace('\\', "/") } else { path })
-                })
-                .collect()
+            paths.iter().filter_map(|p| self.relative_path(p)).collect()
         } else {
             paths.iter().map(|p| path_to_copy(p)).collect()
         };
@@ -263,7 +254,7 @@ impl App {
             return;
         }
 
-        // 远端主机上和 WSL 发行版中的文件同样不经过废纸篓。
+        // 远端主机上的文件不经过废纸篓。
         let permanent = permanent || crate::system::has_no_trash(&paths[0]);
         if self.window.handle.is_some() {
             let (message, detail, button) = self.delete_prompt(&paths, permanent);
@@ -452,11 +443,7 @@ impl App {
     }
 }
 
-/// 返回复制路径时给出的文字：WSL 发行版中的路径给出发行版内的写法（`/home/…`），拿到那个
-/// 发行版的终端里可以直接使用；其余路径照所在系统的写法。
+/// 返回复制路径时给出的文字。
 fn path_to_copy(path: &Path) -> String {
-    match winc_editor::wsl::locate_here(path) {
-        Some(place) => place.path,
-        None => winc_backend::native_lossy(path).into_owned(),
-    }
+    winc_backend::native_lossy(path).into_owned()
 }

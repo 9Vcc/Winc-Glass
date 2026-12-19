@@ -1,7 +1,7 @@
 //! Windows 原生交互式 shell 的 Python 环境：启动前将环境的程序目录加入环境变量。
 //!
 //! 加载用户为项目选择的环境（`WINC_PYTHON_ENV`，虚拟环境或 conda 环境），没有选择时探测启动目录
-//! 中的 `.venv`、`venv`；不读取激活脚本，不影响 WSL、SSH 或运行配置。
+//! 中的 `.venv`、`venv`；不读取激活脚本，不影响 SSH 或运行配置。
 
 use std::path::{Path, PathBuf};
 

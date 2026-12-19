@@ -10,7 +10,7 @@ use super::keys::PLATFORM_NAMES;
 pub enum Platform {
     /// macOS。
     Macos = 1,
-    /// Linux（含 WSL）。
+    /// Linux。
     Linux = 2,
     /// Windows。
     Windows = 4,

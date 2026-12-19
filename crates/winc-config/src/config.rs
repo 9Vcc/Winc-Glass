@@ -404,8 +404,8 @@ pub struct Config {
     ///
     /// 可用范围见 [`Config::CONTRAST_RANGE`]，默认 3。
     pub terminal_minimum_contrast: Option<f32>,
-    /// 终端运行的程序和参数，以空白分隔（如 `wsl.exe -d Ubuntu`）。未设置时运行系统默认的 shell；
-    /// 打开的目录位于 WSL 发行版中时进入对应的发行版。
+    /// 终端运行的程序和参数，以空白分隔（如 `pwsh.exe -NoLogo`）。未设置时运行系统默认的
+    /// shell。
     pub terminal_shell: Option<String>,
     /// 没有打开目录时新终端的启动目录：绝对路径，或以 `~` 开头、相对于用户主目录的路径。未设置、
     /// 写法不符或目录不存在时从用户主目录启动。打开了目录时新终端从该目录启动。
@@ -508,7 +508,7 @@ pub struct Config {
     pub repository_scan_depth: Option<usize>,
     /// 新建工作树的存放目录，按仓库分开：`<目录>/<仓库名>/<分支名>`。
     ///
-    /// 开头的 `~/` 指仓库所在系统（本机或 WSL 发行版）中用户的主目录，相对路径相对于主工作树。
+    /// 开头的 `~/` 指仓库所在主机（本机或远端主机）中用户的主目录，相对路径相对于主工作树。
     /// 未设置，或者该目录与仓库不在同一系统中时，存放在仓库旁边的 `<仓库名>.worktrees` 中。
     pub git_worktree_root: Option<String>,
     /// `git` 程序：完整路径，或在 `PATH` 里查找的程序名；未设置时在 `PATH` 里找 `git`。只用于
@@ -769,7 +769,7 @@ impl TreeSortOrder {
 /// 复制路径时用的分隔符。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PathSeparator {
-    /// 保持路径原有的分隔符：本机路径用系统的写法，远端和 WSL 路径用 `/`。
+    /// 保持路径原有的分隔符：本机路径用系统的写法，远端路径用 `/`。
     #[default]
     Auto,
     /// 全部写成 `/`。

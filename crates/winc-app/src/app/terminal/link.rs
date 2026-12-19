@@ -74,8 +74,7 @@ fn file_url(url: &str) -> Option<(PathBuf, Option<TargetPos>)> {
 /// `file://` 地址中的路径与位置指向的文件。
 ///
 /// 地址中的 Windows 盘符路径写作 `/C:/…`。打开的目录在远端主机上时，这正是那台主机上路径的
-/// 写法，交给 [`reported_path`] 换算；否则在 Windows 上是本机路径，去掉开头的斜杠，不再当作
-/// WSL 发行版中的路径。
+/// 写法，交给 [`reported_path`] 换算；否则在 Windows 上是本机路径，去掉开头的斜杠。
 fn file_url_target(
     root: Option<&Path>,
     (path, pos): (PathBuf, Option<TargetPos>),

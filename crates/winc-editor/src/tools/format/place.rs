@@ -1,6 +1,6 @@
-//! 格式化工具运行的位置（本机、WSL 发行版或远端主机），以及在那里查找工具的结果。
+//! 格式化工具运行的位置（本机或远端主机），以及在那里查找工具的结果。
 //!
-//! 设置页不等待查询：WSL 发行版和远端主机上的工具在后台按位置成批查找
+//! 设置页不等待查询：远端主机上的工具在后台按位置成批查找
 //! （[`Formatter::probe_tools`]），设置页按已有的结果显示（[`Formatter::has_at`]），每次打开
 //! 设置重新查找。
 
@@ -19,8 +19,6 @@ pub enum ToolPlace {
     /// 本机。
     #[default]
     Local,
-    /// WSL 发行版，参数为发行版名称。
-    Wsl(String),
     /// 经 SSH 连接的远端主机。
     Remote(Target),
 }
@@ -28,22 +26,16 @@ pub enum ToolPlace {
 impl ToolPlace {
     /// 返回格式化 `file` 时工具运行的位置；只看路径，不访问磁盘。
     pub fn of(file: &Path) -> Self {
-        if let Some(at) = winc_backend::locate(file) {
-            return Self::Remote(at.target);
-        }
-        match crate::wsl::locate_here(file) {
-            Some(at) => Self::Wsl(at.distro),
+        match winc_backend::locate(file) {
+            Some(at) => Self::Remote(at.target),
             None => Self::Local,
         }
     }
 
-    /// 是否与 `other` 是同一位置：发行版名称不区分大小写。
+    /// 是否与 `other` 是同一位置。
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Wsl(a), Self::Wsl(b)) => a.eq_ignore_ascii_case(b),
-            _ => self == other,
-        }
+        self == other
     }
 
     /// 是否为 Windows 远端主机：命令中的路径按 Windows 写法解释。
@@ -53,7 +45,7 @@ impl ToolPlace {
 
     /// 项目中的程序名和目录是否使用 Windows 规则。
     pub(super) fn windows_programs(&self) -> bool {
-        self.windows() || matches!(self, Self::Local) && true
+        self.windows() || matches!(self, Self::Local)
     }
 
     /// 把命令中写成路径的程序 `name` 解释为要运行的程序：该位置上的绝对路径原样使用，相对路径
@@ -62,9 +54,6 @@ impl ToolPlace {
         let windows = exact || self.windows();
         let absolute = match self {
             Self::Local => (windows || name.contains('/')) && Path::new(name).is_absolute(),
-            Self::Wsl(_) => {
-                name.starts_with('/') || crate::wsl::locate_here(Path::new(name)).is_some()
-            }
             Self::Remote(_) => {
                 name.starts_with('/') || windows && host_path::from_windows_text(name).is_some()
             }
@@ -78,7 +67,7 @@ impl ToolPlace {
         let path = match self {
             Self::Remote(_) if windows => winc_backend::join(base, &name.replace('\\', "/")),
             Self::Remote(_) => winc_backend::join(base, name),
-            _ => base.join(name),
+            Self::Local => base.join(name),
         };
         Some(Program::Project {
             path,
@@ -109,27 +98,12 @@ impl ToolPlace {
     /// [`ToolPlace::locate_path`]。
     fn check_path(
         &self,
-        file: &Path,
+        _file: &Path,
         path: &Path,
         accept: impl Fn(&Metadata) -> bool,
     ) -> Option<Option<PathBuf>> {
         let (access, native) = match self {
             Self::Local => (path.to_path_buf(), path.to_path_buf()),
-            Self::Wsl(distro) => {
-                let at = crate::wsl::locate_here(file)?;
-                if let Some(tool) = crate::wsl::locate_here(path) {
-                    if !tool.distro.eq_ignore_ascii_case(distro) {
-                        return Some(None);
-                    }
-                    (path.to_path_buf(), PathBuf::from(tool.path))
-                } else {
-                    let text = path.to_str()?;
-                    if !text.starts_with('/') {
-                        return Some(None);
-                    }
-                    (at.windows_path(text), path.to_path_buf())
-                }
-            }
             Self::Remote(target) => {
                 let windows = winc_backend::remote::host(target)?.is_windows();
                 let wire = if let Some(at) = winc_backend::locate(path) {
@@ -165,7 +139,7 @@ impl ToolPlace {
 /// 确认找不到。
 type Found = Option<Option<PathBuf>>;
 
-/// 本轮在 WSL 发行版和远端主机上查找程序的结果；打开一次设置为一轮。
+/// 本轮在远端主机上查找程序的结果；打开一次设置为一轮。
 #[derive(Debug, Default)]
 pub(super) struct Probes {
     /// 轮次：每次丢弃结果时加 1，此前发出的查询送回的结果作废。
@@ -215,7 +189,7 @@ impl Formatter {
     }
 
     /// 丢弃查到的结果（见 [`Formatter::forget_tools`]），并让 `place` 重新取得查找程序所用的
-    /// `PATH`：本机重新运行登录 shell，WSL 发行版和远端主机忘记记下的登录 `PATH`。用于安装
+    /// `PATH`：本机重新运行登录 shell，远端主机忘记记下的登录 `PATH`。用于安装
     /// 程序之后。
     ///
     /// 本机要运行登录 shell，其他位置在下一次查找时才查询，应在后台线程调用。Windows 远端主机
@@ -224,7 +198,6 @@ impl Formatter {
         self.forget_tools();
         match place {
             ToolPlace::Local => self.0.shell.refresh(),
-            ToolPlace::Wsl(distro) => crate::wsl::forget_login_path(distro),
             ToolPlace::Remote(target) => crate::remote_env::forget_login_path(target),
         }
     }
@@ -291,7 +264,7 @@ impl Formatter {
     }
 
     /// 在 `place` 依次查找程序 `names`，返回各自的路径：本机在 `PATH` 中找，必要时通过 xcrun；
-    /// WSL 发行版和远端主机各启动一次查询。无法查询时返回 `None`。需在后台线程调用。
+    /// 远端主机启动一次查询。无法查询时返回 `None`。需在后台线程调用。
     pub(super) fn search(
         &self,
         place: &ToolPlace,
@@ -301,10 +274,6 @@ impl Formatter {
             ToolPlace::Local => {
                 let found = |name: &String| self.in_path(name).or_else(|| self.xcrun(name));
                 Some(names.iter().map(found).collect())
-            }
-            ToolPlace::Wsl(distro) => {
-                let path = crate::wsl::login_path(distro);
-                crate::wsl::find_programs(distro, path.as_deref(), names)
             }
             ToolPlace::Remote(target) => crate::remote_env::find_programs(target, names),
         }

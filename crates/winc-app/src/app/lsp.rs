@@ -1089,8 +1089,7 @@ fn send_changes(client: &Client, doc: &mut Document, sent: &mut Sent) {
     sent.revision = doc.revision;
 }
 
-/// 查找项目根目录时访问文件的方式：经 `winc_backend::fs`，本机、WSL 发行版和远端主机上的项目
-/// 都可以查找。
+/// 查找项目根目录时访问文件的方式：经 `winc_backend::fs`，本机和远端主机上的项目都可以查找。
 const ROOT_FS: winc_lsp::RootFs = winc_lsp::RootFs {
     exists: |path| winc_backend::fs::exists(path),
     read: |path, limit| {

@@ -89,7 +89,10 @@ fn vs_code_folders_may_be_uris() {
         Some(PathBuf::from("/srv"))
     );
     assert_eq!(foreign::folder_uri("file:///bad%2"), None);
-    assert_eq!(foreign::folder_uri("vscode-remote://wsl+Ubuntu/home"), None);
+    assert_eq!(
+        foreign::folder_uri("vscode-remote://ssh-remote+devbox/home"),
+        None
+    );
     assert_eq!(foreign::folder_uri("https://example.com/x"), None);
 }
 

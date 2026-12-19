@@ -147,7 +147,10 @@ impl Refs {
                 stashes,
                 recent_branches,
                 worktrees,
-                home: winc_editor::wsl::home_dir(root),
+                home: match winc_backend::is_remote(root) {
+                    true => winc_editor::remote_env::home_dir(root),
+                    false => winc_editor::host::home_dir(),
+                },
                 version,
                 history,
             }

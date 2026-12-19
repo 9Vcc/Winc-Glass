@@ -276,8 +276,7 @@ impl Document {
 /// 把 `write` 写出的内容原子地保存到 `path`，返回写入后的文件信息，见 [`winc_backend::fs::save`]。
 ///
 /// `bom` 为 `true` 时先写入 UTF-8 BOM；`in_memory` 为 `true` 时写出的内容全部在内存中，改名替换
-/// 不可行或会改变文件属性的情况改为原地写入。WSL 发行版中的文件经 Windows 改名替换会丢失 Linux
-/// 权限和属主：内存中的内容原地写入，大文件由发行版把权限复制到临时文件。
+/// 不可行或会改变文件属性的情况改为原地写入。
 ///
 /// # Errors
 ///
@@ -289,14 +288,12 @@ pub(in crate::document) fn write_atomic(
     private: bool,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<Metadata> {
-    let in_distro = crate::wsl::locate_here(path).is_some();
-    let keep_identity = |target: &Path, temp: &Path| crate::wsl::keep_identity(target, temp);
     let options = SaveOptions {
         bom,
         in_memory,
         private,
-        prefer_in_place: in_distro,
-        before_replace: in_distro.then_some(&keep_identity),
+        prefer_in_place: false,
+        before_replace: None,
     };
     match winc_backend::fs::save(path, &options, write) {
         Ok(written) => Ok(written),

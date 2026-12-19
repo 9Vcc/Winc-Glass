@@ -13,7 +13,7 @@ use super::*;
 /// 语言无关）：最多 [`LISTED_FILES`] 个文件名接在冒号后面，其余写成省略号。进度改写的行只看
 /// 最后的内容（见 [`settled`]）。
 pub(super) fn failure(output: &[u8]) -> String {
-    // 不支持 `WSL_UTF8` 的 `wsl.exe` 以 UTF-16 输出，去掉 NUL 后 ASCII 范围的内容仍然可读。
+    // 以 UTF-16 输出的内容夹着 NUL，去掉后 ASCII 范围的内容仍然可读。
     let text = settled(&String::from_utf8_lossy(output).replace('\0', ""));
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let explains = |l: &&str| {

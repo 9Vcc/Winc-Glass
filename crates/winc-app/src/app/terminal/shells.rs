@@ -141,7 +141,7 @@ pub(crate) fn remote_shells(output: &str) -> Vec<ShellChoice> {
 }
 
 /// 返回 Windows 上的 shell：`has` 判断程序是否在 `PATH` 中，`git_bash` 是 Git Bash 的路径，
-/// `msys2` 是 MSYS2 中装了的 shell（[`msys2_shells`]），`distros` 是 WSL 发行版。
+/// `msys2` 是 MSYS2 中装了的 shell（[`msys2_shells`]）。
 ///
 /// 前三个的顺序与辅助进程选默认 shell 的顺序相同：`pwsh`、`powershell`、`cmd`。Git Bash 以登录、
 /// 交互方式启动（`--login -i`），读取 `/etc/profile` 和用户的配置。
@@ -149,7 +149,6 @@ fn windows_shells(
     has: impl Fn(&str) -> bool,
     git_bash: Option<&str>,
     msys2: Vec<ShellChoice>,
-    distros: &[String],
 ) -> Vec<ShellChoice> {
     let programs = ["pwsh", "powershell", "cmd"].into_iter();
     let programs = programs.filter(|name| has(&format!("{name}.exe")));
@@ -161,15 +160,7 @@ fn windows_shells(
         name: "Git Bash".to_owned(),
         command: format!("{} --login -i", quoted(path)),
     });
-    let distros = distros.iter().map(|distro| ShellChoice {
-        name: format!("{distro} (WSL)"),
-        command: format!("wsl.exe -d {}", quoted(distro)),
-    });
-    programs
-        .chain(git_bash)
-        .chain(msys2)
-        .chain(distros)
-        .collect()
+    programs.chain(git_bash).chain(msys2).collect()
 }
 
 /// MSYS2 的默认安装目录：（环境变量，其下的相对路径）。
@@ -283,8 +274,7 @@ pub(crate) fn remote_windows_candidates(var: impl Fn(&str) -> Option<String>) ->
 }
 
 /// 返回 Windows 主机上的 shell，规则与本机相同（[`windows_shells`]）：`var` 读取那台主机上的
-/// 环境变量，`exists` 判断 [`remote_windows_candidates`] 中的文件是否存在。不列出 WSL 发行版：
-/// 经 `ssh` 开的终端不便进入那台主机上的发行版。
+/// 环境变量，`exists` 判断 [`remote_windows_candidates`] 中的文件是否存在。
 pub(crate) fn remote_windows_shells(
     var: impl Fn(&str) -> Option<String>,
     exists: impl Fn(&str) -> bool,
@@ -297,7 +287,7 @@ pub(crate) fn remote_windows_shells(
     let has = |name: &str| dirs.iter().any(|dir| exists(&format!(r"{dir}\{name}")));
     let git_bash = git_bash(&dirs, &var, [], &exists);
     let msys2 = msys2_shells(&var, &exists);
-    windows_shells(has, git_bash.as_deref(), msys2, &[])
+    windows_shells(has, git_bash.as_deref(), msys2)
 }
 
 /// 检测本机的 shell。
@@ -317,8 +307,7 @@ fn detect() -> Vec<ShellChoice> {
         exists,
     );
     let msys2 = msys2_shells(|key| std::env::var(key).ok(), exists);
-    let distros = crate::system::read_wsl_distributions();
-    windows_shells(has, git_bash.as_deref(), msys2, &distros)
+    windows_shells(has, git_bash.as_deref(), msys2)
 }
 
 /// 返回启动命令 `command` 中的程序路径，供在远端启动时使用。
