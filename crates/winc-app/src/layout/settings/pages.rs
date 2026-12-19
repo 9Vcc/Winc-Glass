@@ -302,6 +302,7 @@ impl SettingsPage {
                         S::ExpandLongNames,
                         S::CompactFolders,
                         S::AutoReveal,
+                        S::ConfirmDragAndDrop,
                     ],
                 ),
                 group(
@@ -693,6 +694,7 @@ impl Setting {
             | S::ExpandLongNames
             | S::FilesExclude
             | S::CompactFolders
+            | S::ConfirmDragAndDrop
             | S::CopyPathSeparator
             | S::CopyRelativePathSeparator
             | S::Outline
