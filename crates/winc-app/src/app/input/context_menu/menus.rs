@@ -1108,6 +1108,13 @@ pub fn zoom_menu() -> Vec<MenuEntry> {
         .collect()
 }
 
+/// 返回「检查更新」来源菜单的菜单项，当前的选择打勾。
+pub fn update_source_menu() -> Vec<MenuEntry> {
+    (0..winc_config::UpdateSource::ALL.len())
+        .map(|i| MenuEntry::Item(MenuCommand::UpdateSource(i), true))
+        .collect()
+}
+
 /// 返回「正文宽度」菜单的菜单项，当前的选择打勾。
 pub fn text_width_menu() -> Vec<MenuEntry> {
     (0..winc_config::TextWidth::ALL.len())

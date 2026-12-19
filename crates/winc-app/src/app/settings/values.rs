@@ -129,6 +129,9 @@ impl App {
                 crate::layout::outline_position_label(position).to_owned(),
                 false,
             )
+        } else if setting == Setting::UpdateSource {
+            let choice = self.config.update_source.unwrap_or_default();
+            (crate::layout::update_source_label(choice).to_owned(), false)
         } else if setting == Setting::TextWidth {
             let choice = self.config.markdown_text_width.unwrap_or_default();
             (crate::layout::text_width_label(choice).to_owned(), false)

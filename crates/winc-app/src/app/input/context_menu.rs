@@ -7,8 +7,6 @@
 use std::path::{Path, PathBuf};
 use winc_editor::encoding::CHOICES;
 
-#[cfg(target_os = "macos")]
-use cpui_render::Snapshot;
 use winc_core::{Indent, LineEnding};
 use winc_editor::format::{Auto, PRESETS, Task};
 use winc_editor::{DocumentId, EntryKind};
@@ -476,6 +474,9 @@ pub enum MenuCommand {
     CommitPromptEdit,
     /// 提交信息提示词菜单：恢复内置的提示词。
     CommitPromptReset,
+    /// 设置中「检查更新」来源菜单的一项，参数为
+    /// [`UpdateSource::ALL`](winc_config::UpdateSource::ALL) 中的序号（从 0 起）。
+    UpdateSource(usize),
     /// 设置中「背景显示方式」菜单的一项，参数为
     /// [`BackgroundFit::ALL`](winc_config::BackgroundFit::ALL) 中的序号（从 0 起）。
     BackgroundFit(usize),

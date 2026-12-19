@@ -13,6 +13,15 @@ pub fn background_fit_label(choice: winc_config::BackgroundFit) -> &'static str 
     }
 }
 
+/// 返回「检查更新来源」中选项 `source` 的名字。
+pub fn update_source_label(source: winc_config::UpdateSource) -> &'static str {
+    use winc_config::UpdateSource::{Cnb, GitHub};
+    match source {
+        GitHub => t!("settings-update-source-github"),
+        Cnb => t!("settings-update-source-cnb"),
+    }
+}
+
 /// 返回「Markdown 预览正文宽度」中选项 `choice` 的名字。
 pub fn text_width_label(choice: winc_config::TextWidth) -> &'static str {
     use winc_config::TextWidth::{Full, Standard, Wide};
@@ -268,15 +277,7 @@ pub fn ctrl_label(c: char) -> &'static str {
         "Ctrl+J", "Ctrl+K", "Ctrl+L", "Ctrl+M", "Ctrl+N", "Ctrl+O", "Ctrl+P", "Ctrl+Q", "Ctrl+R",
         "Ctrl+S", "Ctrl+T", "Ctrl+U", "Ctrl+V", "Ctrl+W", "Ctrl+X", "Ctrl+Y", "Ctrl+Z",
     ];
-    const MAC: [&str; 26] = [
-        "⌃A", "⌃B", "⌃C", "⌃D", "⌃E", "⌃F", "⌃G", "⌃H", "⌃I", "⌃J", "⌃K", "⌃L", "⌃M", "⌃N", "⌃O",
-        "⌃P", "⌃Q", "⌃R", "⌃S", "⌃T", "⌃U", "⌃V", "⌃W", "⌃X", "⌃Y", "⌃Z",
-    ];
-    let table = if cfg!(target_os = "macos") {
-        &MAC
-    } else {
-        &KEYS
-    };
+    let table = &KEYS;
     let index = (c as usize).wrapping_sub('a' as usize);
     table.get(index).copied().unwrap_or("")
 }

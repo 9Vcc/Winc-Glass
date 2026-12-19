@@ -10,12 +10,6 @@ use winc_editor::format::PRESETS;
 use super::*;
 
 impl App {
-    /// 是否给菜单项 `command` 打勾；系统菜单和测试使用。
-    #[cfg(any(all(test, unix), target_os = "macos"))]
-    pub(in crate::app) fn menu_checked(&self, command: MenuCommand) -> bool {
-        self.menu_check(command) == Some(true)
-    }
-
     /// 返回菜单项 `command` 是否打勾；不属于选项或开关、从不打勾的命令返回 `None`。
     ///
     /// 状态栏缩进、行尾、编码菜单中当前使用的那一项打勾；「排除的语言」菜单中已被排除的语言打勾；
@@ -333,6 +327,10 @@ impl App {
                 crate::app::settings::ZOOM_STEPS.get(i) == Some(&self.config.ui_zoom.unwrap_or(100))
             }
             MenuCommand::BackgroundNone => self.config.ui_background_image.is_none(),
+            MenuCommand::UpdateSource(i) => {
+                winc_config::UpdateSource::ALL.get(i)
+                    == Some(&self.config.update_source.unwrap_or_default())
+            }
             MenuCommand::TextWidth(i) => {
                 winc_config::TextWidth::ALL.get(i)
                     == Some(&self.config.markdown_text_width.unwrap_or_default())

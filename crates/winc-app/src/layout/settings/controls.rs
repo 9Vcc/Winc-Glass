@@ -261,6 +261,7 @@ impl Setting {
             | Setting::HostEnv(_) => SettingControl::Command,
             Setting::SkipOnSave
             | Setting::Language
+            | Setting::UpdateSource
             | Setting::BackgroundImage
             | Setting::BackgroundFit
             | Setting::TextWidth

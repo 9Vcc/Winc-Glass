@@ -37,6 +37,22 @@ fn window_opacity_and_blur_read_numbers_and_flags() {
     }
 }
 
+/// `update.source` 读 `github` 和 `cnb`，其他写法报告并忽略。
+#[test]
+fn update_source_reads_its_values_and_reports_unknown_ones() {
+    for (value, expected) in [("github", UpdateSource::GitHub), ("cnb", UpdateSource::Cnb)] {
+        let (config, problems) = Config::parse(&format!(r#"{{"update":{{"source":"{value}"}}}}"#));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.update_source, Some(expected));
+        assert_eq!(Config::parse(&config.to_json()).0, config);
+    }
+    for value in [r#""other""#, "3"] {
+        let (config, problems) = Config::parse(&format!(r#"{{"update":{{"source":{value}}}}}"#));
+        assert_eq!(config.update_source, None);
+        assert_eq!(problems.len(), 1, "{value}: {problems:?}");
+    }
+}
+
 /// `appIcon` 读各个款式的写法，不认识的报告并忽略。
 #[test]
 fn app_icon_reads_its_keys_and_reports_unknown_ones() {

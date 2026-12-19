@@ -713,6 +713,7 @@ impl App {
             | Setting::TerminalTheme
             | Setting::SmoothCaret
             | Setting::Zoom
+            | Setting::UpdateSource
             | Setting::BackgroundImage
             | Setting::BackgroundFit
             | Setting::TextWidth
@@ -752,6 +753,7 @@ impl App {
                     }
                     Setting::SmoothCaret => MenuTarget::SmoothCaret,
                     Setting::Zoom => MenuTarget::Zoom,
+                    Setting::UpdateSource => MenuTarget::UpdateSource,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,
                     Setting::AiCommitPrompt => MenuTarget::CommitPrompt,
                     Setting::BackgroundFit => MenuTarget::BackgroundFit,

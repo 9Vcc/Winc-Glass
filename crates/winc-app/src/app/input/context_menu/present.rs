@@ -5,8 +5,6 @@ use winc_i18n::t;
 
 use crate::app::preview::images::is_picture_file;
 
-#[cfg(target_os = "macos")]
-use super::prepare::Prepared;
 use super::*;
 
 /// 子菜单 `items` 这一行用谁的图标：第一项打开整个目录组时用它的，其余子菜单没有图标。
@@ -293,6 +291,7 @@ impl App {
                 .map(|&mode| MenuEntry::Item(MenuCommand::ProxyMode(mode), true))
                 .collect(),
             MenuTarget::Zoom => zoom_menu(),
+            MenuTarget::UpdateSource => update_source_menu(),
             MenuTarget::BackgroundImage => background_menu(),
             MenuTarget::CommitPrompt => commit_prompt_menu(self.settings.custom_commit_prompt),
             MenuTarget::BackgroundFit => background_fit_menu(),
@@ -1198,10 +1197,6 @@ impl App {
             | MenuTarget::Repository(_) => Context::Changes,
             _ => Context::Other,
         };
-        // 状态栏的菜单行为类似弹出式按钮：系统菜单把当前选中的项显示在被点击的位置上（可以超出
-        // 窗口）；窗口内的菜单附在状态栏上方（见 `App::open_status_menu`）。
-        #[cfg(target_os = "macos")]
-        let at_checked = matches!(target, MenuTarget::Indent(_) | MenuTarget::LineEnding(_));
         // 拆分按钮的菜单：`at` 是菜单的右上角，菜单往左展开。
         let right_aligned = matches!(
             target,
@@ -1228,6 +1223,7 @@ impl App {
                 | MenuTarget::PathSeparator(_)
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
+                | MenuTarget::UpdateSource
                 | MenuTarget::BackgroundImage
                 | MenuTarget::CommitPrompt
                 | MenuTarget::BackgroundFit
@@ -1265,6 +1261,7 @@ impl App {
             MenuTarget::PathSeparator(setting) => Some(setting),
             MenuTarget::SmoothCaret => Some(Setting::SmoothCaret),
             MenuTarget::Zoom => Some(Setting::Zoom),
+            MenuTarget::UpdateSource => Some(Setting::UpdateSource),
             MenuTarget::BackgroundImage => Some(Setting::BackgroundImage),
             MenuTarget::BackgroundFit => Some(Setting::BackgroundFit),
             MenuTarget::TextWidth => Some(Setting::TextWidth),
@@ -1325,11 +1322,7 @@ impl App {
         });
         self.set_hover(Hover::None);
 
-        if in_window
-            || !cfg!(target_os = "macos")
-            || self.window.handle.is_none()
-            || self.discovering()
-        {
+        if in_window || self.window.handle.is_none() || self.discovering() {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);
@@ -1341,40 +1334,9 @@ impl App {
             return;
         }
 
-        #[cfg(target_os = "macos")]
-        let prepared = self.prepare_menu(&entries, context, &mut 0);
-
         // 菜单打开期间系统在跟踪菜单事件，窗口不会重绘，因此先把选中的行同步绘制一次，
         // 再弹出菜单。
         self.paint_now();
-
-        #[cfg(target_os = "macos")]
-        if let Some(window) = self.window.handle.clone() {
-            let items: Vec<_> = prepared
-                .iter()
-                .map(|p| p.as_ref().map(Prepared::item))
-                .collect();
-            // 界面的逻辑像素乘以界面缩放倍数得到 `AppKit` 的点。
-            let zoom = f64::from(self.zoom());
-            let at = (f64::from(at.0) * zoom, f64::from(at.1) * zoom);
-            let place = crate::macos::MenuPlace {
-                at,
-                at_checked,
-                right_aligned,
-                min_width: f64::from(min_width) * zoom,
-            };
-            let id = self.overlays.begin_native_menu();
-            let proxy = self.link.proxy.clone();
-            let shown = crate::macos::popup_menu(&window, &items, place, move || {
-                if let Some(proxy) = &proxy {
-                    let _ = proxy.send_event(UserEvent::NativeMenuClosed(id));
-                }
-            });
-            if !shown && self.overlays.native_menu == Some(id) {
-                self.overlays.native_menu = None;
-                self.end_pane_hold_after_press();
-            }
-        }
     }
 
     /// 文件树工具栏「⋯」的菜单：列出收起的各个工具，按工具栏中的顺序排列。

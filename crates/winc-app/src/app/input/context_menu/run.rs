@@ -512,6 +512,13 @@ impl App {
                     self.set_outline_position(position);
                 }
             }
+            MenuTarget::UpdateSource => {
+                if let MenuCommand::UpdateSource(i) = command
+                    && let Some(&source) = winc_config::UpdateSource::ALL.get(i)
+                {
+                    self.set_update_source(source);
+                }
+            }
             MenuTarget::TextWidth => {
                 if let MenuCommand::TextWidth(i) = command
                     && let Some(&width) = winc_config::TextWidth::ALL.get(i)

@@ -390,6 +390,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
             100 => "100%",
             _ => t!("menu-image-original-size"),
         },
+        MenuCommand::UpdateSource(i) => winc_config::UpdateSource::ALL
+            .get(i)
+            .map_or("", |&source| crate::layout::update_source_label(source)),
         MenuCommand::TextWidth(i) => winc_config::TextWidth::ALL
             .get(i)
             .map_or("", |&choice| crate::layout::text_width_label(choice)),

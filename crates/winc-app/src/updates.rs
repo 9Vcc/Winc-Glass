@@ -18,9 +18,6 @@ use winc_i18n::t;
 
 use crate::web::{Failure, curl, fetch, wget};
 use crate::winc::UpdateState;
-#[cfg(unix)]
-use appimage as platform;
-#[cfg(windows)]
 use installer as platform;
 pub use platform::FEED_FILE;
 
@@ -143,9 +140,7 @@ pub fn start(
     let delivery = match &target {
         Some(_) => Delivery::Install,
         None if from_pacman() => Delivery::Pacman,
-        None if cfg!(windows) && std::env::current_exe().is_ok_and(|exe| from_scoop(&exe)) => {
-            Delivery::Scoop
-        }
+        None if std::env::current_exe().is_ok_and(|exe| from_scoop(&exe)) => Delivery::Scoop,
         None => Delivery::Download,
     };
     let hooks = Hooks {
@@ -192,7 +187,7 @@ pub fn delivery() -> Option<Delivery> {
     reason = "只访问本机：程序自身和 pacman 的数据库在本机"
 )]
 fn from_pacman() -> bool {
-    cfg!(unix)
+    false
         && std::env::current_exe().is_ok_and(|exe| exe == Path::new("/usr/bin/winc"))
         && std::fs::read_dir("/var/lib/pacman/local").is_ok_and(|entries| {
             entries
@@ -246,6 +241,17 @@ pub fn check() {
             }
         }
     });
+}
+
+/// 清除上次找到的更新包和已经准备好的更新，并把状态改回未检查。
+///
+/// 切换更新来源后调用：旧来源找到的更新包不再使用。
+pub fn reset() {
+    work(|w| {
+        w.item = None;
+        w.ready = None;
+    });
+    report(UpdateState::Idle);
 }
 
 /// 在后台下载上次检查找到的更新包，核对后准备安装。
@@ -533,10 +539,7 @@ fn cannot_write(dir: &Path, error: &io::Error) -> String {
 /// 每项一个 `enclosure`：`sparkle:os` 为本平台（`platform` 模块的 `OS`），`arch` 为架构，
 /// `length` 和 `sparkle:edSignature`。
 pub fn newest(xml: &str, arch: &str) -> Option<Item> {
-    #[cfg(windows)]
     let installer = platform::current_kind().map(|kind| kind.name());
-    #[cfg(not(windows))]
-    let installer = None;
     newest_for_installer(xml, arch, installer)
 }
 
@@ -575,14 +578,10 @@ pub fn newer(version: &str, current: &str) -> bool {
 }
 
 /// 是否由安装程序装在当前用户之下（NSIS 安装包）；MSI 装在全机之下，便携版没有安装。
-#[cfg(windows)]
 pub(crate) fn installed_per_user() -> bool {
     matches!(installer::current_kind(), Some(installer::Kind::Nsis))
 }
 
-#[cfg(unix)]
-mod appimage;
-#[cfg(windows)]
 mod installer;
 #[cfg(test)]
 mod tests;

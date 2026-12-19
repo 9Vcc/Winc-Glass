@@ -12,16 +12,12 @@ pub(crate) enum UpdateAction {
     /// 正在检查：按钮变淡。
     Busy,
     /// 下载并安装找到的新版本。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Install,
     /// 正在下载：按钮仍是「更新」，变淡，进度写在说明行。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Downloading,
     /// 新版本已经准备好：重新启动。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Restart,
     /// 下载或安装失败：重新下载。
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Retry,
 }
 
@@ -129,10 +125,7 @@ impl App {
     /// 启动，与状态栏上的更新按钮相同；由别处更新的安装（下载页、pacman、Scoop）仍是「检查
     /// 更新」，说明行写明从哪里更新。macOS 上更新在 Sparkle 的窗口里进行，按钮一直是检查更新。
     pub(crate) fn update_action(&self) -> UpdateAction {
-        #[cfg(not(target_os = "macos"))]
         let installs = crate::updates::delivery() == Some(crate::updates::Delivery::Install);
-        #[cfg(target_os = "macos")]
-        let installs = false;
         UpdateAction::of(&self.link.shared.update_state.borrow(), installs)
     }
 
@@ -141,21 +134,27 @@ impl App {
         self.settings.selected = Setting::Updates;
         match self.update_action() {
             UpdateAction::None | UpdateAction::Busy | UpdateAction::Downloading => {}
-            #[cfg(target_os = "macos")]
-            _ => crate::macos::check_for_updates(true),
-            #[cfg(not(target_os = "macos"))]
             UpdateAction::Check => crate::updates::check(),
-            #[cfg(not(target_os = "macos"))]
             UpdateAction::Install | UpdateAction::Retry | UpdateAction::Restart => {
                 self.update_now()
             }
         }
     }
 
+    /// 切换检查更新的来源（`update.source`），并写回配置；旧来源找到的更新一并清掉。
+    pub(in crate::app) fn set_update_source(&mut self, source: winc_config::UpdateSource) {
+        if self.config.update_source.unwrap_or_default() == source {
+            return;
+        }
+        self.config.update_source = Some(source);
+        self.save_config();
+        crate::updates::reset();
+        self.request_redraw();
+    }
+
     /// 取得找到的新版本（macOS 以外的平台；状态栏的更新按钮和「关于」页共用）：已经准备好时
     /// 重新启动，正在下载时不处理，否则开始下载安装。不由应用自己更新的安装改为打开下载页，
     /// Arch 包和 Scoop 装的提示用各自的命令更新。
-    #[cfg(not(target_os = "macos"))]
     pub(in crate::app) fn update_now(&mut self) {
         use crate::updates::Delivery;
         use crate::winc::UpdateState;
@@ -187,24 +186,8 @@ impl App {
     /// 使用，并在状态栏提示；`setting` 是「关于」页的版本号一行。
     pub(in crate::app) fn settings_copy_value(&mut self, setting: Setting) {
         self.settings.selected = setting;
-        let report = crate::system::info::report(self.display_protocol());
+        let report = crate::system::info::report(None);
         self.set_clipboard(report, false);
         self.flash(t!("settings-version-info-copied"));
-    }
-
-    /// 窗口所用的显示协议：Linux 上为 `Wayland` 或 `X11`，其他平台和没有窗口时为 `None`。
-    fn display_protocol(&self) -> Option<&'static str> {
-        #[cfg(target_os = "linux")]
-        {
-            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-            let window = self.window.handle.as_ref()?;
-            match window.display_handle().ok()?.as_raw() {
-                RawDisplayHandle::Wayland(_) => Some("Wayland"),
-                RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_) => Some("X11"),
-                _ => None,
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        None
     }
 }

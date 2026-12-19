@@ -89,6 +89,8 @@ pub enum MenuTarget {
     Zoom,
     /// 设置的外观页中的「背景图片」。
     BackgroundImage,
+    /// 设置的「关于」页中「检查更新」的来源。
+    UpdateSource,
     /// 设置的 AI 页中的「提交信息提示词」。
     CommitPrompt,
     /// 设置的外观页中的「背景显示方式」。

@@ -94,6 +94,7 @@ config-label-font-size = font size
 config-label-line-height = line height
 config-label-font-weight = font weight
 config-label-background-opacity = background opacity
+config-update-source-invalid = { $name } must be "github" or "cnb"
 config-label-window-opacity = window opacity
 config-label-zoom = zoom
 config-label-tab-width = tab width

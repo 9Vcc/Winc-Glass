@@ -173,3 +173,35 @@ impl BackgroundFit {
         BackgroundFit::Tile,
     ];
 }
+
+/// 检查应用更新的来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateSource {
+    /// GitHub Releases。
+    #[default]
+    GitHub,
+    /// CNB Releases。
+    Cnb,
+}
+
+impl UpdateSource {
+    /// 全部选项，顺序与设置中菜单的顺序一致。
+    pub const ALL: [UpdateSource; 2] = [UpdateSource::GitHub, UpdateSource::Cnb];
+
+    /// 返回配置文件中的写法。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UpdateSource::GitHub => "github",
+            UpdateSource::Cnb => "cnb",
+        }
+    }
+
+    /// 读配置文件中的写法；不认识时返回 `None`。
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "github" => Some(UpdateSource::GitHub),
+            "cnb" => Some(UpdateSource::Cnb),
+            _ => None,
+        }
+    }
+}

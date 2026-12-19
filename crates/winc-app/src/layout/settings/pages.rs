@@ -579,7 +579,7 @@ impl SettingsPage {
                 plain(vec![S::Version]),
                 group(
                     t!("settings-group-updates"),
-                    vec![S::CheckUpdates, S::Updates],
+                    vec![S::CheckUpdates, S::UpdateSource, S::Updates],
                 ),
                 group(
                     t!("settings-group-links"),
@@ -625,7 +625,7 @@ impl Setting {
             | S::ConfirmClose
             | S::CloseWhenEmpty => SettingsPage::General,
             S::Proxy => SettingsPage::General,
-            S::CheckUpdates => SettingsPage::About,
+            S::CheckUpdates | S::UpdateSource => SettingsPage::About,
             S::Theme
             | S::LightTheme
             | S::DarkTheme

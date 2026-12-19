@@ -268,6 +268,8 @@ pub enum Setting {
     LatexFocus,
     /// 定时检查更新。
     CheckUpdates,
+    /// 检查更新的来源（`update.source`）。
+    UpdateSource,
     /// 联网命令的代理方式和地址（`network.systemProxy`、`network.proxy`）。
     Proxy,
     /// 「关于」页的版本号，只读。

@@ -30,7 +30,7 @@ use winc_i18n::{LocaleChoice, t};
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use display::{
     BackgroundFit, BracketGuides, CursorStyle, RenderWhitespace, SmoothCaret, SplitPosition,
-    TextWidth,
+    TextWidth, UpdateSource,
 };
 pub use fields::set_settings_sections;
 pub use plugins::plugins_dir;
@@ -312,6 +312,8 @@ pub struct Config {
     ///
     /// 关闭后仍可从菜单「检查更新…」手动检查。
     pub update_auto_check: Option<bool>,
+    /// 检查应用更新时使用的来源（`update.source`）：`github`（默认）或 `cnb`。
+    pub update_source: Option<UpdateSource>,
     /// 在文件树里拖动文件或目录时是否先确认，默认为是。
     ///
     /// 提示框上勾选「不再询问」后写成 `false`。

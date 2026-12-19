@@ -441,7 +441,33 @@ const LATEX: &[Field] = &[
 ];
 
 /// `update` 一节。
-const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];
+const UPDATE: &[Field] = &[
+    bool_field!("autoCheck", update_auto_check),
+    Field {
+        key: "source",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            config.update_source = match value.as_str() {
+                Some(text) => {
+                    let source = UpdateSource::from_value(text);
+                    if source.is_none() {
+                        problems.push(t!("config-update-source-invalid", name = name));
+                    }
+                    source
+                }
+                None => {
+                    problems.push(t!("config-not-string", name = name));
+                    None
+                }
+            };
+        },
+        write: |config| {
+            config
+                .update_source
+                .map(|source| Json::String(source.as_str().into()))
+        },
+    },
+];
 
 /// `vim` 一节。
 const VIM: &[Field] = &[
