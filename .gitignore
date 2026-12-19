@@ -43,3 +43,4 @@ desktop.ini
 .env
 .env.*
 !.env.example
+reference/
