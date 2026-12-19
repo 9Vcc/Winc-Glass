@@ -1213,10 +1213,34 @@ impl Git {
 
     /// 返回文件在 `git` 中的模式：可执行文件为 `100755`，其余为 `100644`。
     ///
-    /// Windows 无法读取发行版中文件的可执行位，因此在发行版内查询。查询失败时返回错误：按不可执行
-    /// 处理会使提交移除文件的可执行位。
-    fn file_mode(&self, _path: &Path, _cancel: &Cancel) -> Result<&'static str, String> {
-        Ok("100644")
+    /// 文件系统没有可执行位时沿用暂存区中记录的模式。查询失败时返回错误：按不可执行处理会使提交
+    /// 移除文件的可执行位。
+    fn file_mode(
+        &self,
+        root: &Path,
+        path: &Path,
+        relative: &OsStr,
+        cancel: &Cancel,
+    ) -> Result<&'static str, String> {
+        if let Ok(meta) = winc_backend::fs::metadata(path)
+            && let Some(unix) = meta.unix
+        {
+            return Ok(if unix.mode & 0o111 != 0 {
+                "100755"
+            } else {
+                "100644"
+            });
+        }
+        let mut command = self.command(root);
+        command
+            .args(["--literal-pathspecs", "ls-files", "--stage", "--"])
+            .arg(relative);
+        let entry = self.run(&mut command, SHOW_TIMEOUT, cancel)?;
+        Ok(if entry.starts_with(b"100755 ") {
+            "100755"
+        } else {
+            "100644"
+        })
     }
 
     fn run(
