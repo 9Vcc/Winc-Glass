@@ -176,6 +176,8 @@ impl Action {
             | TransformToTitlecase
             | SortLinesAscending
             | SortLinesDescending
+            | RemoveDuplicateLines
+            | RemoveBlankLines
             | TrimTrailingWhitespace
             | UnescapeUnicode
             | EscapeUnicode

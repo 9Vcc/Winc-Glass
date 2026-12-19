@@ -208,6 +208,8 @@ pub const ACTIONS: &[Action] = {
         TransformToTitlecase,
         SortLinesAscending,
         SortLinesDescending,
+        RemoveDuplicateLines,
+        RemoveBlankLines,
         TrimTrailingWhitespace,
         UnescapeUnicode,
         EscapeUnicode,
