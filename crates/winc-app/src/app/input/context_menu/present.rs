@@ -1308,8 +1308,6 @@ impl App {
             }
             _ => None,
         };
-        // 日期菜单和其余日志筛选面板一样在窗口内绘制。
-        let in_window = matches!(target, MenuTarget::MarkdownBlock(..) | MenuTarget::LogDate);
         self.overlays.context_menu = Some(ContextMenu {
             log_root,
             target,
@@ -1321,21 +1319,14 @@ impl App {
         });
         self.set_hover(Hover::None);
 
-        if in_window || self.window.handle.is_none() || self.discovering() {
-            let rows = self.popup_rows(&entries, context, &mut 0);
-            if let Some(menu) = &mut self.overlays.context_menu {
-                let mut popup = PopupMenu::new(rows, at, right_aligned);
-                popup.min_width = min_width;
-                menu.popup = Some(popup);
-            }
-            self.update_cursor_icon();
-            self.request_redraw();
-            return;
+        let rows = self.popup_rows(&entries, context, &mut 0);
+        if let Some(menu) = &mut self.overlays.context_menu {
+            let mut popup = PopupMenu::new(rows, at, right_aligned);
+            popup.min_width = min_width;
+            menu.popup = Some(popup);
         }
-
-        // 菜单打开期间系统在跟踪菜单事件，窗口不会重绘，因此先把选中的行同步绘制一次，
-        // 再弹出菜单。
-        self.paint_now();
+        self.update_cursor_icon();
+        self.request_redraw();
     }
 
     /// 文件树工具栏「⋯」的菜单：列出收起的各个工具，按工具栏中的顺序排列。

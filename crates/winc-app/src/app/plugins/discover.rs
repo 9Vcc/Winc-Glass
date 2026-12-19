@@ -251,11 +251,6 @@ impl App {
         self.plugins.as_ref()?.discover.as_deref()
     }
 
-    /// 是否有带 `discover` 的选项菜单在查找或已列出结果：这种菜单在窗口内绘制，结果送回时更新。
-    pub(in crate::app) fn discovering(&self) -> bool {
-        self.discover_menu().is_some()
-    }
-
     /// 返回选项菜单 `target` 的插件标识、字段声明与当前值。
     fn choice_field(&self, target: &MenuTarget) -> Option<(String, Input, String)> {
         match target {

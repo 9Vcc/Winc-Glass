@@ -9,6 +9,32 @@ mod transfer;
 use super::*;
 
 #[test]
+fn about_update_source_menu_lists_sources_and_switches() {
+    let mut app = blank_app(false);
+    app.frame.renderer = Some(offscreen(&app, (860.0, 620.0), SCALE));
+    app.relayout();
+    app.open_settings();
+    app.settings_show_page(SettingsPage::About);
+    app.settings_open_menu(Setting::UpdateSource);
+    let menu = app
+        .overlays
+        .context_menu
+        .as_ref()
+        .expect("update source menu");
+    assert_eq!(
+        menu.target,
+        crate::app::input::context_menu::MenuTarget::UpdateSource
+    );
+    assert_eq!(menu.entries.len(), winc_config::UpdateSource::ALL.len());
+    assert!(menu.popup.is_some());
+    app.run_menu_command(crate::app::MenuCommand::UpdateSource(2));
+    assert_eq!(
+        app.config.update_source,
+        Some(winc_config::UpdateSource::Cnb)
+    );
+}
+
+#[test]
 fn standalone_settings_allows_native_resize_below_the_title_bar() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{HTBOTTOM, HTCLIENT, HTRIGHT};
     let mut app = blank_app(false);
