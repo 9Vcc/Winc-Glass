@@ -90,7 +90,7 @@ fn vs_code_folders_may_be_uris() {
     );
     assert_eq!(foreign::folder_uri("file:///bad%2"), None);
     assert_eq!(
-        foreign::folder_uri("vscode-remote://ssh-remote+devbox/home"),
+        foreign::folder_uri("vscode-remote://dev-container+abc/home"),
         None
     );
     assert_eq!(foreign::folder_uri("https://example.com/x"), None);
