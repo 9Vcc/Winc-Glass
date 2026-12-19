@@ -10,9 +10,6 @@ const specifications = {
   "windows-x64": [
     ["nsis", "-setup.exe", "update"], ["msi", ".msi", "update"], ["portable", "-portable.zip", "download"],
   ],
-  "windows-arm64": [
-    ["nsis", "-setup.exe", "update"], ["msi", ".msi", "update"], ["portable", "-portable.zip", "download"],
-  ],
 };
 export const releasePlatforms = Object.keys(specifications);
 

@@ -13,10 +13,7 @@ use crate::{root, run};
 /// 文件名的后缀是该系统上 `uname -s` 与 `uname -m` 的输出以 `-` 相连，连接时按它选取；Windows
 /// 主机上是 `Windows-` 加上架构（`x86_64`、`aarch64`），与 `uname` 无关。文件名不带 `.exe`：
 /// 上传到 Windows 主机时才加上。
-pub const PROGRAMS: [(&str, &str); 2] = [
-    ("x86_64-pc-windows-msvc", "winc-server-Windows-x86_64"),
-    ("aarch64-pc-windows-msvc", "winc-server-Windows-aarch64"),
-];
+pub const PROGRAMS: [(&str, &str); 1] = [("x86_64-pc-windows-msvc", "winc-server-Windows-x86_64")];
 
 /// 构建好的程序所在的目录，打包脚本从这里取用。
 pub fn dir() -> PathBuf {
