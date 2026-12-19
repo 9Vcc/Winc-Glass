@@ -5,7 +5,7 @@
 Please do not report security vulnerabilities in public issues, pull requests, or discussions.
 
 Report them privately, either through GitHub's
-[private vulnerability reporting](https://github.com/DEEIX-AI/Winc/security/advisories/new) or by
+[private vulnerability reporting](https://github.com/9Vcc/Winc-Glass/security/advisories/new) or by
 email to support@winc.si. Please include:
 
 - a description of the problem and its impact
@@ -38,7 +38,7 @@ Out of scope:
 ## Supported Versions
 
 Security fixes go into the latest release. Update to the newest version through the in-app updater
-or from [winc.si](https://winc.si/#download).
+or from [GitHub Releases](https://github.com/9Vcc/Winc-Glass/releases).
 
 ## Code Signing Policy
 
@@ -46,8 +46,8 @@ Windows release binaries and installers are built from source in GitHub Actions 
 [SignPath.io](https://signpath.io) with a certificate provided by the
 [SignPath Foundation](https://signpath.org).
 
-- **Committers and reviewers**: repository maintainers review pull requests before merging to `dev`
-  and `main`.
+- **Committers and reviewers**: repository maintainers review pull requests before merging to
+  `winc-glass`.
 - **Approvers**: release signing requests require maintainer approval in SignPath before a release
   certificate is applied.
 - **Privacy**: Winc does not collect or transmit personal telemetry; see the source code and release

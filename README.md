@@ -1,36 +1,38 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="crates/winc-app/assets/icon.svg" alt="winc" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Winc Glass</h1>
 
 <p align="center">
-  A lighter, faster, more comfortable desktop editor.
-</p>
-
-<p align="center">
-  English | <a href="./README.zh-CN.md">简体中文</a>
+  A lighter, faster, more comfortable Windows desktop editor.
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
+  English | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/9Vcc/Winc-Glass"><img alt="Repository" src="https://img.shields.io/badge/GitHub-9Vcc%2FWinc--Glass-181717?logo=github" /></a>
   <a href="https://discord.gg/6jd567tUkH"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865f2?logo=discord&logoColor=white" /></a>
   <a href="https://winc.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
+  <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Windows%20x64%20%7C%20ARM64-555" />
 </p>
 
 <p align="center">
-  <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
+  <a href="https://github.com/9Vcc/Winc-Glass/releases"><img alt="Download Winc Glass" src=".github/assets/download-en.svg" /></a>
 </p>
+
+Winc Glass is a Windows-only maintained distribution of [Winc](https://github.com/DEEIX-AI/Winc).
 
 ## Overview
 
 winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
 
-Winc is pronounced /wɪŋk/, like *wink*. 
+Winc is pronounced /wɪŋk/, like *wink*.
 
 A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
 
@@ -42,7 +44,7 @@ A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95
 | Keystroke to frame | 1.0 ms |
 | Frame time while scrolling | 0.6 ms |
 
-Measured on macOS; results vary with hardware and system load.
+Measured on the upstream macOS build; results vary with hardware and system load.
 
 ## Features
 
@@ -52,15 +54,15 @@ Measured on macOS; results vary with hardware and system load.
 | Syntax | Highlighting for common programming, markup, data, and configuration languages, with lightweight go-to-definition and find usages that need no language server |
 | LSP | Language Server Protocol support with completions, hover, diagnostics, inlay hints, go-to-definition, find references, rename, and code actions, using built-in or project-selected servers |
 | Formatting | Whole-file formatting through rustfmt, Prettier, Black, Ruff, gofmt, and other external tools |
-| Preview | Live-editable Markdown with outline, math, and Mermaid diagrams, plus images, SVG, PDF and LaTeX (macOS and Windows, and PDF on Linux with poppler-utils), Word documents, and spreadsheets, with the source one click away |
+| Preview | Live-editable Markdown with outline, math, and Mermaid diagrams, plus images, SVG, PDF and LaTeX, Word documents, and spreadsheets, with the source one click away |
 | Git | Multi-repository support, worktrees, side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging area or checkbox commits, hunk staging, push, commit graph with branch tree and working-tree comparison, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore` and `files.exclude`, in the sidebar or a dialog, with results as a list or a tree |
 | Terminal | An integrated terminal with split panes, tab groups, independent light/dark theme, and automatic project Python environments; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
-| Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
+| Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts |
 | Plugins | Extensible plugin system for custom commands, themes, languages, and language servers |
-| Interface | Built-in light and dark themes, custom themes from JSON files, and a complete interface in English, Simplified Chinese, and Traditional Chinese |
+| Interface | Built-in light and dark themes including the translucent Glass theme, custom themes from JSON files, and a complete interface in English, Simplified Chinese, and Traditional Chinese |
 | Modules | Git, the terminal, SSH remote, LSP, and plugins can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
-| Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |
+| Updates | Signed in-app updates on Windows from GitHub Releases or the CNB mirror, selectable in Settings, with the release notes shown after each update |
 
 On touchscreens, tap to press buttons and place the caret, double-tap to select a word, swipe to scroll, drag scrollbars and dividers, and hold for 500 ms to open the context menu. On Windows, the title bar and window edges also respond to touch, with the same snapping as the mouse.
 
@@ -76,36 +78,9 @@ For manual installation, choose **Add Plugin** and select a Git URL, a folder or
 
 | Platform | Requirements | Package |
 | --- | --- | --- |
-| macOS | macOS 11 or later, Apple silicon or Intel | Disk image, Homebrew |
-| Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
-| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
+| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP |
 
-Download winc from [winc.si](https://winc.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases). winc is developed and tested mainly on macOS.
-
-On macOS, winc is also available through Homebrew, and Homebrew installs update in the app.
-
-```sh
-brew install --cask winc
-```
-
-On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
-
-```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
-```
-
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install winc from the official repository; it then updates with `sudo pacman -Syu`.
-
-```bash
-sudo pacman -S winc
-```
-
-To use the signed winc repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates winc from it; running it again reorders an earlier setup.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
+Download Winc Glass from [GitHub Releases](https://github.com/9Vcc/Winc-Glass/releases). This maintained build targets Windows only; macOS, Linux, and WSL are not supported. Updates come from GitHub Releases or the CNB mirror, selected in Settings.
 
 The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
 
@@ -120,34 +95,30 @@ winc --wait file        # wait until the tab closes, for example as the Git edit
 cargo build 2>&1 | winc -   # read standard input
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `winc` on `PATH`; the portable ZIP does not. On macOS, choose **Winc → Install winc Command…** in the menu bar or run **Shell Command: Install winc Command** from the command palette; for the AppImage, use the command palette.
-
-On macOS the app is launched by the system and does not inherit the environment of your shell. Run `winc --new-instance` to keep it.
+The Windows installers put `winc` on `PATH`; the portable ZIP does not.
 
 ## Building from Source
 
-winc builds with Rust 1.100.0; `rust-toolchain.toml` selects the toolchain automatically.
+Winc Glass builds on Windows with Rust 1.100.0; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
 cargo run --release                 # build and run
 cargo run --release -- <path>       # open a file or folder
 ```
 
-For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
+For versioning, signing configuration and release workflows, see [Releasing Winc Glass](release/README.md).
 
 ## Development
 
-```bash
-cargo xtask test                    # test the crates changed since HEAD on macOS and Linux
-cargo xtask test --all              # test the whole workspace on macOS and Linux
-cargo clippy --workspace --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast
+$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --workspace --no-deps
 cargo xtask bench                   # measure startup, memory, and scrolling against budgets
 ```
 
-On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
-
-The interface is written in Rust. Windows come from winit, and rendering is done on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s renderer, `cpui-render`. On macOS, frames are written directly to an IOSurface.
+The interface is written in Rust. Windows come from winit, and rendering is done on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s renderer, `cpui-render` (kept as a locally patched copy under `vendor/cpui-render`).
 
 The workspace is split into crates by responsibility:
 
@@ -162,7 +133,7 @@ The workspace is split into crates by responsibility:
 | `winc-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
 | `winc-backend` | File system access for local paths and for paths on remote hosts |
 | `winc-server` | The server process that runs on a remote host and serves file operations over SSH |
-| `winc-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
+| `winc-watch` | Library that watches folders on a remote host for `winc-server` |
 | `winc-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
 | `winc-typeset` | Layout for the Markdown preview |
 | `winc-pty` | Terminal emulation and the pseudo-terminal helper process |
@@ -175,7 +146,19 @@ The workspace is split into crates by responsibility:
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `winc-glass` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [README.md](README.md) | Project overview and build instructions |
+| [README.zh-CN.md](README.zh-CN.md) | 中文说明 |
+| [release.md](release/README.md) | Release workflow, update manifests, signing, and CNB publication |
+| [CONTRIBUTING.md](.github/CONTRIBUTING.md) | Contribution guidelines |
+| [SECURITY.md](.github/SECURITY.md) | Security policy and code signing policy |
+| [CLA.md](.github/CLA.md) | Contributor License Agreement |
+| [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) | Code of Conduct |
 
 ## Sponsorship
 
@@ -212,7 +195,7 @@ Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.c
 - QQ group: 260867503
 - X: [@DEEIX_AI](https://x.com/DEEIX_AI)
 
-<img src="./.github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
+<img src=".github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
 
 ## Links
 

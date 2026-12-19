@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="crates/winc-app/assets/icon.svg" alt="winc" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Winc Glass</h1>
 
 <p align="center">
-  更轻、更快、更顺手的桌面编辑器。
+  更轻、更快、更顺手的 Windows 桌面编辑器。
 </p>
 
 <p align="center">
@@ -13,18 +13,20 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
+  <a href="https://github.com/9Vcc/Winc-Glass"><img alt="Repository" src="https://img.shields.io/badge/GitHub-9Vcc%2FWinc--Glass-181717?logo=github" /></a>
   <a href="https://discord.gg/6jd567tUkH"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865f2?logo=discord&logoColor=white" /></a>
   <a href="https://winc.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
+  <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Windows%20x64%20%7C%20ARM64-555" />
 </p>
 
 <p align="center">
-  <a href="https://winc.si/zh-cn/downloads"><img alt="下载 Winc" src="./.github/assets/download-zh.svg" /></a>
+  <a href="https://github.com/9Vcc/Winc-Glass/releases"><img alt="下载 Winc Glass" src=".github/assets/download-zh.svg" /></a>
 </p>
+
+Winc Glass 是基于上游 [Winc](https://github.com/DEEIX-AI/Winc) 维护的 Windows 版本，只支持 Windows。
 
 ## 概述
 
@@ -42,7 +44,7 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 | 按键到画面更新 | 1.0 ms |
 | 滚动时每帧耗时 | 0.6 ms |
 
-在 macOS 上测得，随硬件和系统负载略有不同。
+在上游 macOS 版本测得，随硬件和系统负载略有不同。
 
 ## 功能
 
@@ -52,15 +54,15 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 | 语法 | 常见编程语言、标记语言、数据和配置格式的高亮，以及不依赖语言服务器的跳转定义和查找用法 |
 | LSP | 语言服务器协议支持：补全、悬停提示、诊断、内联提示、跳转定义、查找引用、重命名和代码操作，支持内置及项目级自定义服务器 |
 | 格式化 | 调用 rustfmt、Prettier、Black、Ruff、gofmt 等外部工具格式化整个文件 |
-| 预览 | 支持实时编辑、大纲、公式和 Mermaid 图的 Markdown 预览，以及图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
+| 预览 | 支持实时编辑、大纲、公式和 Mermaid 图的 Markdown 预览，以及图片、SVG、PDF 和 LaTeX、Word 文档、表格，随时切回源代码 |
 | Git | 多仓库与工作树支持、并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、暂存区或勾选提交、按块暂存、推送、含分支树与工作区对比的提交图、逐行追溯 |
 | 项目 | 文件树、快速打开、遵循 `.gitignore` 与 `files.exclude` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
 | 终端 | 内置终端，支持拆分窗格、标签页组、独立浅/深色主题，自动加载项目内的 Python 虚拟环境；在 `.winc/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
-| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
+| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端 |
 | 插件 | 可扩展插件系统，支持自定义命令、主题、语言和语言服务器 |
-| 界面 | 多套内置浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文、简体中文和繁体中文界面 |
+| 界面 | 多套内置浅色和深色主题（包括半透明 Glass 主题），支持用 JSON 文件自定义主题，完整的英文、简体中文和繁体中文界面 |
 | 模块 | Git、终端、SSH 远程、LSP 和插件均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
-| 更新 | 三个平台都有签名的应用内更新，更新后可在应用内查看更新日志 |
+| 更新 | Windows 应用内签名更新，可在设置中选择 GitHub Releases 或 CNB 镜像来源，更新后可在应用内查看更新日志 |
 
 触摸屏上可点按按钮和定位光标、双击选词、滑动滚动、拖动滚动条和分隔条，长按 500 毫秒打开右键菜单。Windows 上的标题栏和窗口边缘也支持触摸操作，吸附效果与鼠标一致。
 
@@ -76,36 +78,9 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 
 | 平台 | 要求 | 安装包 |
 | --- | --- | --- |
-| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像、Homebrew |
-| Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
-| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
+| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP |
 
-可从 [winc.si](https://winc.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases)。winc 主要在 macOS 上开发和测试。
-
-macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
-
-```sh
-brew install --cask winc
-```
-
-Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update winc` 更新。
-
-```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
-```
-
-在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 winc，之后随 `sudo pacman -Syu` 更新。
-
-```bash
-sudo pacman -S winc
-```
-
-也可以改用 winc 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 winc；已添加过的再运行一次即可调整顺序。
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
+从 [GitHub Releases](https://github.com/9Vcc/Winc-Glass/releases) 下载 Winc Glass。本维护分支只支持 Windows，不支持 macOS、Linux 和 WSL。更新来源可在设置中选择 GitHub Releases 或 CNB 镜像。
 
 便携 ZIP 把设置和状态保存在 `winc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
 
@@ -120,13 +95,11 @@ winc --wait file        # 等标签页关闭后再退出，例如作为 Git 的�
 cargo build 2>&1 | winc -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `winc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Winc → 安装 winc 命令…」，或在命令面板中运行「Shell 命令：安装 winc 命令」；AppImage 请使用命令面板。
-
-macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
+Windows 安装包会把 `winc` 加入 `PATH`，便携 ZIP 不会。
 
 ## 从源代码构建
 
-需要 Rust 1.100.0，`rust-toolchain.toml` 会自动选用工具链。
+在 Windows 上使用 Rust 1.100.0 构建，`rust-toolchain.toml` 会自动选用工具链。
 
 ```bash
 cargo run --release                 # 构建并运行
@@ -137,17 +110,15 @@ cargo run --release -- <路径>        # 打开文件或目录
 
 ## 开发
 
-```bash
-cargo xtask test                    # 在 macOS 和 Linux 上只测和 HEAD 相比改动涉及的 crate
-cargo xtask test --all              # 在 macOS 和 Linux 上测试整个 workspace
-cargo clippy --workspace --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast
+$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --workspace --no-deps
 cargo xtask bench                   # 测启动、内存、滚动，对照性能预算
 ```
 
-在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
-
-界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成。
+界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成；本仓库在 `vendor/cpui-render` 中保存了打过本地补丁的版本。
 
 代码按 crate 分层：
 
@@ -162,7 +133,7 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 | `winc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
 | `winc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
 | `winc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
-| `winc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
+| `winc-watch` | 供 `winc-server` 使用的远端主机目录监视库 |
 | `winc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
 | `winc-typeset` | Markdown 预览的排版 |
 | `winc-pty` | 终端仿真和伪终端的辅助进程 |
@@ -175,7 +146,20 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 ## 参与贡献
 
-欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
+欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `winc-glass` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [README.md](README.md) | 英文项目说明与构建方法 |
+| [README.zh-CN.md](README.zh-CN.md) | 项目说明（中文） |
+| [release.md](release/README.md) | 发布流程、更新清单、签名与 CNB 发布 |
+REMOVE_ROW 上游基线、本地改动清单与合并手册 |
+| [CONTRIBUTING.md](.github/CONTRIBUTING.md) | 贡献指南 |
+| [SECURITY.md](.github/SECURITY.md) | 安全政策与代码签名政策 |
+| [CLA.md](.github/CLA.md) | 贡献者许可协议 |
+| [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) | 行为准则 |
 
 ## 赞助
 
@@ -212,7 +196,7 @@ Windows 版本的签名由 [SignPath.io](https://signpath.io) 提供，证书由
 - QQ 群：260867503
 - X：[@DEEIX_AI](https://x.com/DEEIX_AI)
 
-<img src="./.github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
+<img src=".github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
 
 ## 友情链接
 

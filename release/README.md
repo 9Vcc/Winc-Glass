@@ -1,22 +1,21 @@
 # Releasing Winc (Windows)
 
-Every push to the default branch `winc-glass` is a release. The Release Tag workflow creates the
-annotated tag `v<version>`, explicitly dispatches the Release workflow on that tag, builds the
-Windows x64 and arm64 packages, publishes a GitHub Release directly (no draft review step), and
-mirrors the release assets and `update-windows.json` to the CNB updater repository.
+Releases are triggered by pushing an annotated version tag `v<version>` (or by manually dispatching
+the Release workflow on an existing tag). The Release workflow resolves the source commit and
+version, builds the Windows x64 and arm64 packages, publishes a GitHub Release directly (no draft
+review step), and mirrors the release assets and `update-windows.json` to the CNB updater
+repository.
 
-Raise the version in `VERSION` before pushing to `winc-glass`: the tag workflow fails while the
-version is already tagged, instead of releasing it again. To retry a failed build, rerun the
-Release workflow on the existing tag; the same tag's assets are replaced. Older releases and tags
-are never removed on GitHub or CNB.
+Raise the version in `VERSION`, commit it, and push the matching tag `v<version>`: the workflow
+rejects a tag that does not equal `v<version>`. To retry a failed build, rerun the Release workflow
+on the existing tag; the same tag's assets are replaced. Older releases and tags are never removed
+on GitHub or CNB.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `.github/workflows/release-tag.yml` | Tags each push to `winc-glass` and starts the Release workflow |
-| `.github/workflows/release.yml` | Entry point: prepare, Windows builds, GitHub publication and CNB mirror |
-| `.github/workflows/release-prepare.yml` | Resolves the source commit and release tag |
+| `.github/workflows/release.yml` | Entry point: resolves source/version, runs Windows builds, publishes GitHub Release and mirrors to CNB |
 | `.github/workflows/release-windows.yml` | Reusable Windows x64/arm64 build, signing and packaging job |
 | `.github/actions/build-setup/` | Shared source check and toolchain setup; pins the release Rust version |
 | `release/windows/` | `package.ps1` (NSIS, MSI, portable zip), `sign.ps1`, `signpath.ps1`, `verify.ps1`, `conpty.ps1`, installer templates |
@@ -25,8 +24,8 @@ are never removed on GitHub or CNB.
 ## Version and source
 
 The release version is the single line of the `VERSION` file at the repository root. To prepare a
-version, edit that file, commit it, then push to `winc-glass`. The program reads the same file at
-compile time through the `winc-version` crate.
+version, edit that file, commit it, create the annotated tag `v<version>`, and push the tag. The
+program reads the same file at compile time through the `winc-version` crate.
 
 The crates themselves carry no version: Cargo hashes a package's version into its build
 artifacts, so a version in `Cargo.toml` would rebuild every crate from scratch on each release and
@@ -86,9 +85,6 @@ overridden with the repository Variable `CNB_REPO`.
 | `update-windows.json` | Signed in-app update manifest for GitHub Releases; the CNB manifest is written to the updater repository's `main` branch |
 | `winc-server-<version>-Windows-x86_64`, `winc-server-<version>-Windows-aarch64` | Remote server programs for Windows SSH hosts |
 | `SHA256SUMS` | Checksums of the release assets, including `update-windows.json` |
-
-The Windows build also compiles the WSL file watcher (`winc-watch`) for Linux targets; it is
-shipped inside the Windows packages and runs in WSL distributions, not as a separate release build.
 
 ### Windows package managers
 
