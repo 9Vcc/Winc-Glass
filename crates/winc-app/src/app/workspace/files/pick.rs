@@ -86,7 +86,105 @@ pub enum Pick {
     },
 }
 
-impl Pick {}
+/// 系统文件对话框的选择模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PickMode {
+    OpenFile,
+    OpenFolder,
+    SaveFile,
+}
+
+impl Pick {
+    /// 返回对话框的选择模式（打开文件、打开目录或另存为）。
+    fn mode(&self) -> PickMode {
+        match self {
+            Pick::Open
+            | Pick::BackgroundImage
+            | Pick::KeyFile
+            | Pick::ProjectIcon
+            | Pick::OpenProject
+            | Pick::ImportTheme
+            | Pick::PluginArchive
+            | Pick::ImportSettings
+            | Pick::ImportKeymapFile
+            | Pick::PluginInputFile { .. } => PickMode::OpenFile,
+            Pick::OpenFolder
+            | Pick::PluginFolder
+            | Pick::DevelopmentPluginFolder
+            | Pick::FolderOf(_)
+            | Pick::WorktreeFolder
+            | Pick::AddFolder
+            | Pick::Download(_)
+            | Pick::PluginInputFolder { .. } => PickMode::OpenFolder,
+            Pick::SaveAs(_)
+            | Pick::SaveProject
+            | Pick::ExportSettings
+            | Pick::PluginInputSaveFile { .. } => PickMode::SaveFile,
+        }
+    }
+
+    /// 是否选目录；其余的选文件或保存的位置。
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(in crate::app) fn chooses_folder(&self) -> bool {
+        self.mode() == PickMode::OpenFolder
+    }
+
+    /// 对话框标题（Linux 桌面门户与 Windows 系统对话框共用，末尾省略号由调用方去除）。
+    #[cfg(not(target_os = "macos"))]
+    fn title(&self) -> &'static str {
+        match self {
+            Pick::Open | Pick::BackgroundImage => t!("cmd-open-file"),
+            Pick::OpenProject => t!("cmd-open-project"),
+            Pick::KeyFile => t!("workspace-remote-dialog-key-choose"),
+            Pick::OpenFolder | Pick::FolderOf(_) | Pick::WorktreeFolder => t!("cmd-open-folder"),
+            Pick::AddFolder => t!("cmd-add-folder"),
+            Pick::SaveAs(_) => t!("cmd-save-as"),
+            Pick::SaveProject => t!("cmd-save-project-as"),
+            Pick::ProjectIcon => t!("cmd-change-project-icon"),
+            Pick::ExportSettings => t!("cmd-export-settings"),
+            Pick::ImportTheme => t!("theme-import-file"),
+            Pick::PluginFolder => t!("settings-plugin-pick-folder"),
+            Pick::DevelopmentPluginFolder => t!("settings-plugin-install-development"),
+            Pick::PluginArchive => t!("settings-plugin-pick-archive"),
+            Pick::ImportSettings => t!("cmd-import-settings"),
+            Pick::ImportKeymapFile => t!("settings-keys-import-file"),
+            Pick::Download(_) => t!("menu-download"),
+            Pick::PluginInputFile { .. } => t!("settings-plugin-input-choose-file"),
+            Pick::PluginInputFolder { .. } => t!("settings-plugin-input-choose-folder"),
+            Pick::PluginInputSaveFile { .. } => t!("settings-plugin-input-save-file"),
+        }
+    }
+
+    /// 允许的文件类型筛选（显示名称与扩展名列表，不含点）；无筛选时返回 `None`。
+    fn filter(&self) -> Option<(&'static str, Vec<&str>)> {
+        match self {
+            Pick::OpenProject => Some((
+                t!("workspace-project-files"),
+                winc_config::PROJECT_EXTENSIONS.to_vec(),
+            )),
+            Pick::ProjectIcon => Some((
+                t!("workspace-project-icon-images"),
+                ICON_EXTENSIONS.to_vec(),
+            )),
+            Pick::PluginArchive => Some((t!("settings-plugin-archive"), vec!["zip"])),
+            Pick::ImportKeymapFile => {
+                Some((t!("settings-keys-keymap-files"), KEYMAP_EXTENSIONS.to_vec()))
+            }
+            Pick::ImportTheme => Some((t!("theme-import-files"), SETTINGS_EXTENSIONS.to_vec())),
+            Pick::ImportSettings => Some((t!("settings-files"), SETTINGS_EXTENSIONS.to_vec())),
+            Pick::PluginInputFile { extensions, .. }
+            | Pick::PluginInputSaveFile { extensions, .. }
+                if !extensions.is_empty() =>
+            {
+                Some((
+                    t!("settings-plugin-input-filter"),
+                    extensions.iter().map(String::as_str).collect(),
+                ))
+            }
+            _ => None,
+        }
+    }
+}
 
 impl App {
     /// 弹出系统的打开或另存为面板，选择完成后经事件循环回到 `on_picked`。
@@ -131,33 +229,13 @@ impl App {
             | Pick::Download(_) => (String::new(), None),
         };
 
+        let mode = kind.mode();
+        let filter = kind.filter();
+
+        #[cfg(windows)]
         {
-            // 系统的对话框只能选文件或者只能选目录：「打开…」选文件，目录从「打开目录…」选。
-            let title = match &kind {
-                Pick::Open | Pick::BackgroundImage => t!("cmd-open-file"),
-                Pick::OpenProject => t!("cmd-open-project"),
-                Pick::KeyFile => t!("workspace-remote-dialog-key-choose"),
-                Pick::OpenFolder | Pick::FolderOf(_) | Pick::WorktreeFolder => {
-                    t!("cmd-open-folder")
-                }
-                Pick::AddFolder => t!("cmd-add-folder"),
-                Pick::SaveAs(_) => t!("cmd-save-as"),
-                Pick::SaveProject => t!("cmd-save-project-as"),
-                Pick::ProjectIcon => t!("cmd-change-project-icon"),
-                Pick::ExportSettings => t!("cmd-export-settings"),
-                Pick::ImportTheme => t!("theme-import-file"),
-                Pick::PluginFolder => t!("settings-plugin-pick-folder"),
-                Pick::DevelopmentPluginFolder => t!("settings-plugin-install-development"),
-                Pick::PluginArchive => t!("settings-plugin-pick-archive"),
-                Pick::ImportSettings => t!("cmd-import-settings"),
-                Pick::ImportKeymapFile => t!("settings-keys-import-file"),
-                Pick::Download(_) => t!("menu-download"),
-                Pick::PluginInputFile { .. } => t!("settings-plugin-input-choose-file"),
-                Pick::PluginInputFolder { .. } => t!("settings-plugin-input-choose-folder"),
-                Pick::PluginInputSaveFile { .. } => t!("settings-plugin-input-save-file"),
-            };
             // 对话框标题不带省略号；打开前先在界面线程防重入并禁用主窗口，避免重复弹窗竞态。
-            let mut dialog = rfd::FileDialog::new().set_title(title.trim_end_matches('…'));
+            let mut dialog = rfd::FileDialog::new().set_title(kind.title().trim_end_matches('…'));
             let main = if let Some(window) = self.window.handle.as_deref() {
                 let Some(main) = crate::windows::begin_file_dialog(window) else {
                     return;
@@ -169,33 +247,8 @@ impl App {
             if let Some(dir) = &dir {
                 dialog = dialog.set_directory(dir);
             }
-            if matches!(kind, Pick::OpenProject) {
-                let name = t!("workspace-project-files");
-                dialog = dialog.add_filter(name, winc_config::PROJECT_EXTENSIONS);
-            }
-            if matches!(kind, Pick::ProjectIcon) {
-                dialog = dialog.add_filter(t!("workspace-project-icon-images"), ICON_EXTENSIONS);
-            }
-            if matches!(kind, Pick::PluginArchive) {
-                dialog = dialog.add_filter(t!("settings-plugin-archive"), &["zip"]);
-            }
-            if matches!(kind, Pick::ImportKeymapFile) {
-                dialog = dialog.add_filter(t!("settings-keys-keymap-files"), KEYMAP_EXTENSIONS);
-            }
-            if matches!(kind, Pick::ImportSettings | Pick::ImportTheme) {
-                let filter = if matches!(kind, Pick::ImportTheme) {
-                    t!("theme-import-files")
-                } else {
-                    t!("settings-files")
-                };
-                dialog = dialog.add_filter(filter, SETTINGS_EXTENSIONS);
-            }
-            if let Pick::PluginInputFile { extensions, .. }
-            | Pick::PluginInputSaveFile { extensions, .. } = &kind
-                && !extensions.is_empty()
-            {
-                let refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
-                dialog = dialog.add_filter(t!("settings-plugin-input-filter"), &refs);
+            if let Some((label, exts)) = &filter {
+                dialog = dialog.add_filter(*label, exts);
             }
             // 对话框在常驻的后台 STA 线程上运行，事件循环正常运行且不反复卸载 COM。
             let dispatched = crate::windows::run_file_dialog(move || {
@@ -204,29 +257,10 @@ impl App {
                 if let Some(owner) = &owner {
                     dialog = dialog.set_parent(owner);
                 }
-                let path = match &kind {
-                    Pick::Open
-                    | Pick::BackgroundImage
-                    | Pick::KeyFile
-                    | Pick::ProjectIcon
-                    | Pick::OpenProject
-                    | Pick::ImportTheme
-                    | Pick::PluginArchive
-                    | Pick::ImportSettings
-                    | Pick::ImportKeymapFile
-                    | Pick::PluginInputFile { .. } => dialog.pick_file(),
-                    Pick::OpenFolder
-                    | Pick::PluginFolder
-                    | Pick::DevelopmentPluginFolder
-                    | Pick::FolderOf(_)
-                    | Pick::WorktreeFolder
-                    | Pick::AddFolder
-                    | Pick::Download(_)
-                    | Pick::PluginInputFolder { .. } => dialog.pick_folder(),
-                    Pick::SaveAs(_)
-                    | Pick::SaveProject
-                    | Pick::ExportSettings
-                    | Pick::PluginInputSaveFile { .. } => dialog.set_file_name(&name).save_file(),
+                let path = match mode {
+                    PickMode::OpenFile => dialog.pick_file(),
+                    PickMode::OpenFolder => dialog.pick_folder(),
+                    PickMode::SaveFile => dialog.set_file_name(&name).save_file(),
                 };
                 drop(owner);
                 let _ = proxy.send_event(UserEvent::Picked(kind, path));
