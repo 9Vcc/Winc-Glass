@@ -746,6 +746,20 @@ impl App {
             | MenuTarget::CommunityPlugin(_)
             | MenuTarget::PluginChoice(_)
             | MenuTarget::PluginInputChoice(_) => self.run_plugin_target(menu.target, command),
+            MenuTarget::DebugConfigs => match command {
+                MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
+                MenuCommand::RunEdit => {
+                    if let Some(folder) = self.debug_config_folder() {
+                        self.edit_run_configs_in(folder);
+                    }
+                }
+                _ => {}
+            },
+            MenuTarget::DebugVariable(value) => {
+                if matches!(command, MenuCommand::Copy) {
+                    self.set_clipboard(value, false);
+                }
+            }
             MenuTarget::RunConfigs => match command {
                 MenuCommand::RunSelect(i) => self.select_run_config(i),
                 MenuCommand::RunEdit => self.edit_run_configs(),
@@ -1008,6 +1022,7 @@ impl App {
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
+            MenuCommand::ToggleBreakpoint => self.toggle_breakpoint(None),
             MenuCommand::CopyReference => self.copy_reference(false),
             _ => {}
         }

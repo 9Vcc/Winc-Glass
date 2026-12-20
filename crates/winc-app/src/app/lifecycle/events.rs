@@ -672,6 +672,8 @@ impl App {
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
             UserEvent::RunApproved(config) => self.approved_run(*config),
+            UserEvent::Debug => self.poll_debug(),
+            UserEvent::DebugApproved(entry) => self.approved_debug(*entry),
             UserEvent::TerminalClose(id, whole) => self.confirmed_terminal_close(id, whole),
             UserEvent::TerminalRestart(id) => self.confirmed_terminal_restart(id),
             UserEvent::PythonEnvironment(venv, load) => {
@@ -874,6 +876,7 @@ impl App {
         self.track_navigation();
         self.enforce_tab_limit();
         self.check_lsp_rename();
+        self.sync_debug_breakpoints();
         self.discover_tick();
 
         if self.status.until.is_some_and(|t| now >= t) {
@@ -1115,6 +1118,7 @@ impl App {
         self.remember_window();
         self.vim_persist();
         self.save_session();
+        self.shutdown_debugging();
     }
 
     /// 退出前是否需要询问用户：开了关闭前确认，存在退出时不会写入备份的未保存文档

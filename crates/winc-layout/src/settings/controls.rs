@@ -224,6 +224,7 @@ impl Setting {
             | Setting::RemoteModule
             | Setting::LspModule
             | Setting::PluginsModule
+            | Setting::DebugModule
             | Setting::PluginCheckUpdates
             | Setting::Plugin(_)
             | Setting::PluginHeader(_)
