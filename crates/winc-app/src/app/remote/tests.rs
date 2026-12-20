@@ -189,6 +189,8 @@ fn over_ssh() {
     let target = Target::new(&std::env::var("WINC_TEST_SSH_TARGET").unwrap()).unwrap();
     let abort = remote::Abort::default();
     let report = |_| {};
+    let progress: programs::Progress = Arc::new(|_| {});
+    let failed = Arc::default();
     let visit = |folder| {
         open(
             &target,
@@ -196,6 +198,8 @@ fn over_ssh() {
             Session {
                 integrate: true,
                 source: winc_config::UpdateSource::GitHub,
+                on_progress: &progress,
+                on_failure: &failed,
                 listener: None,
                 notify: None,
                 abort: &abort,

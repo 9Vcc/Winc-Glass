@@ -35,6 +35,8 @@ pub enum Pick {
     BackgroundImage,
     /// 连接远端主机对话框中密钥文件右端的按钮：选密钥文件，从 `~/.ssh` 开始。
     KeyFile,
+    /// 手动导入远端服务程序（参数为目标系统，如 `Linux-x86_64`）。
+    RemoteServer(String),
     /// 远端文件树的「下载…」：选本机的目录，把参数中的各项下载到那里。
     Download(Vec<PathBuf>),
     /// 「将项目另存为…」：选项目文件的保存位置。
@@ -101,6 +103,7 @@ impl Pick {
             Pick::Open
             | Pick::BackgroundImage
             | Pick::KeyFile
+            | Pick::RemoteServer(_)
             | Pick::ProjectIcon
             | Pick::OpenProject
             | Pick::ImportTheme
@@ -136,6 +139,7 @@ impl Pick {
             Pick::Open | Pick::BackgroundImage => t!("cmd-open-file"),
             Pick::OpenProject => t!("cmd-open-project"),
             Pick::KeyFile => t!("workspace-remote-dialog-key-choose"),
+            Pick::RemoteServer(_) => t!("workspace-remote-import-choose"),
             Pick::OpenFolder | Pick::FolderOf(_) | Pick::WorktreeFolder => t!("cmd-open-folder"),
             Pick::AddFolder => t!("cmd-add-folder"),
             Pick::SaveAs(_) => t!("cmd-save-as"),
@@ -207,6 +211,7 @@ impl App {
             }
             Pick::FolderOf(dir) => (String::new(), Some(dir.clone())),
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
+            Pick::RemoteServer(_) => (String::new(), None),
             Pick::SaveProject => self.project_save_place(),
             Pick::ProjectIcon => (String::new(), self.editor.root().map(Path::to_path_buf)),
             Pick::ExportSettings => (EXPORTED_SETTINGS.to_owned(), None),
@@ -287,6 +292,7 @@ impl App {
             | Pick::AddFolder
             | Pick::BackgroundImage
             | Pick::KeyFile
+            | Pick::RemoteServer(_)
             | Pick::Download(_)
             | Pick::SaveProject
             | Pick::ProjectIcon
@@ -312,6 +318,7 @@ impl App {
             Pick::AddFolder => self.add_folder(&path),
             Pick::BackgroundImage => self.set_background_image(Some(path)),
             Pick::KeyFile => self.key_file_picked(&path),
+            Pick::RemoteServer(system) => self.remote_server_picked(&system, &path),
             Pick::Download(paths) => self.download(paths, path),
             Pick::SaveProject => self.save_project_as(path),
             Pick::ProjectIcon => self.set_project_icon(&path),
