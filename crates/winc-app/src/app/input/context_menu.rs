@@ -382,6 +382,8 @@ pub enum MenuCommand {
     /// 打开光标处的链接。
     OpenLink,
     FindReferences,
+    /// 有选区时在文件中查找选中的文字。
+    FindInFiles,
     /// 在当前行添加书签。
     AddBookmark,
     /// 删除当前行的书签。
@@ -959,6 +961,7 @@ impl MenuCommand {
             MenuCommand::LspNavigate(kind) => navigation_action(kind),
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::FindInFiles => Action::FindInFiles,
             MenuCommand::LspCodeActions => Action::LspCodeActions,
             MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
