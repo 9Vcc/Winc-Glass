@@ -29,7 +29,7 @@ pub use config::{
     move_server_options, plugins_dir, project_config_path, server_settings_span,
     set_settings_sections, themes_dir,
 };
-pub use font::{FontRequest, font_list, resolve_font, resolve_font_list};
+pub use font::{FontRequest, font_list, parse_font_features, resolve_font, resolve_font_list};
 pub use json::Json;
 pub use project::{
     PROJECT_EXTENSION, PROJECT_EXTENSIONS, ProjectError, ProjectFolder, ProjectKind, idea_folders,

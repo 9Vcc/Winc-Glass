@@ -22,8 +22,8 @@ pub(super) fn helper_path() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// 设置中的默认 shell 是否用于在目录 `dir` 新建的终端：目录在远端主机上，或在 Windows 上位于
-/// WSL 发行版中时不用。菜单中明确选择的 shell 不受此限制。
+/// 设置中的默认 shell 是否用于在目录 `dir` 新建的终端：目录在远端主机上时不用。菜单中明确
+/// 选择的 shell 不受此限制。
 pub(in crate::app::terminal) fn default_shell_applies(dir: &[u8], _windows: bool) -> bool {
     !winc_backend::is_remote(&bytes_path(dir))
 }
@@ -70,7 +70,7 @@ fn on_another_host(root: Option<&std::path::Path>, path: &std::path::Path) -> bo
 }
 
 /// 把终端中的路径 `path` 转换为编辑器使用的路径：打开的目录 `root` 在远端主机上时，`/` 开头的
-/// 路径是那台主机上的路径；位于 WSL 发行版中时属于同一发行版。其余路径原样返回。
+/// 路径是那台主机上的路径。其余路径原样返回。
 ///
 /// 已经是远端主机上的路径时原样返回：标签记下的目录、恢复的现场都是换算过的，Unix 上这种路径
 /// 同样以 `/` 开头，再换算一次会指向错误的位置。来自终端输出的路径经 [`reported_path`] 换算。
@@ -119,9 +119,8 @@ pub(in crate::app::terminal) struct Launch {
 /// `cwd` 在远端主机上时运行 `ssh` 登录那台主机并进入该目录，见 [`remote_launch`]。没有给出
 /// `shell` 时用为那台主机设置的 shell（`remote.hosts`）。
 ///
-/// 设置了 `shell` 时运行该命令（分词见 [`crate::app::terminal::shells::command_words`]）。在 Windows（`windows`）
-/// 上且 `cwd` 位于 WSL 发行版中时，进入对应的发行版和目录：目录由 `wsl.exe` 的参数指定，进程本身
-/// 从家目录启动。其余情况运行默认 shell。
+/// 设置了 `shell` 时运行该命令（分词见 [`crate::app::terminal::shells::command_words`]）。其余情况
+/// 运行默认 shell。
 pub(in crate::app::terminal) fn launch(
     shell: Option<&str>,
     cwd: Vec<u8>,
@@ -148,7 +147,7 @@ pub(in crate::app::terminal) fn launch(
             });
         return remote_launch(&at, integration, scripts.as_deref(), shell.as_deref(), host);
     }
-    // Windows 上 `/` 开头的目录来自 WSL 中的 shell，不是 Windows 程序可用的工作目录。
+    // Windows 上 `/` 开头的目录不是 Windows 程序可用的工作目录。
     let cwd = if windows && cwd.first() == Some(&b'/') {
         Vec::new()
     } else {

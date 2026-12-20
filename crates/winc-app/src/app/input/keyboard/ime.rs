@@ -145,6 +145,12 @@ impl App {
     pub(in crate::app) fn update_ime_area(&mut self) {
         // 等待两段组合键的第二段时同样停用：第二段的字母键不进入组字。
         let allowed = self.takes_text() && self.input.pending_chord.is_none();
+        if !allowed {
+            if !self.ime.preedit.is_empty() || !self.ime.field_preedit.is_empty() {
+                self.request_redraw();
+            }
+            self.ime.clear_preedit();
+        }
         if self.ime.allowed != Some(allowed)
             && let Some(window) = &self.window.handle
         {
@@ -154,10 +160,6 @@ impl App {
             self.ime.last_area = None;
         }
         if !allowed {
-            if !self.ime.preedit.is_empty() || !self.ime.field_preedit.is_empty() {
-                self.request_redraw();
-            }
-            self.ime.clear_preedit();
             return;
         }
         if let (Some(area), Some(window)) = (self.ime.cursor, &self.window.handle)
