@@ -114,7 +114,7 @@ impl App {
         picker.vim_list = None;
         picker.remote = None;
         picker.languages = true;
-        picker.snippets = false;
+        picker.tab_windows = None;        picker.snippets = false;
         picker.python = None;
         picker.notices = false;
         picker.open = true;

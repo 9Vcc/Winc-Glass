@@ -8,6 +8,7 @@ use winc_editor::goto::{self, TargetPos};
 
 use super::*;
 use crate::layout::PickerParts;
+use crate::winc::WindowKey;
 
 /// 结果列表中一行的高度（逻辑像素）。
 ///
@@ -126,6 +127,43 @@ impl App {
         dotted.unwrap_or(query).to_owned()
     }
 
+    /// 列出可接收标签的窗口，保留执行命令时选中的文档。
+    pub(crate) fn pick_tab_window(&mut self, ids: Vec<DocumentId>, rows: Vec<(WindowKey, String)>) {
+        self.open_name_list(|picker| picker.tab_windows = Some(TabWindows { ids, rows }));
+    }
+
+    fn open_name_list(&mut self, init: impl FnOnce(&mut Picker)) {
+        if self.overlays.picker.open {
+            self.close_picker();
+        }
+        self.finish_name_input();
+        let picker = &mut self.overlays.picker;
+        init(picker);
+        picker.open = true;
+        picker.doc = self.editor.active().map(|d| d.id);
+        picker.input.set_text("");
+        self.set_focus(Focus::Picker);
+        self.picker_refresh();
+        self.relayout();
+        self.reset_blink();
+        self.request_redraw();
+    }
+
+    /// 没有查询时按原顺序列出名称，有查询时按匹配度排列。
+    fn filter_names<'a>(query: &str, names: impl Iterator<Item = &'a String>) -> Vec<usize> {
+        use crate::app::input::palette::{needle, rate};
+        let needle = needle(query);
+        if needle.is_empty() {
+            (0..names.count()).collect()
+        } else {
+            let mut ranked: Vec<(u32, usize)> = (names.enumerate())
+                .filter_map(|(i, name)| Some((rate(&needle, name)?, i)))
+                .collect();
+            ranked.sort_unstable();
+            ranked.into_iter().map(|(_, i)| i).collect()
+        }
+    }
+
     /// 打开文件列表面板，见 [`Self::open_file_picker`]。
     pub(in crate::app) fn open_picker(&mut self) {
         self.open_file_picker(false);
@@ -164,6 +202,7 @@ impl App {
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = recent;
         self.overlays.picker.languages = false;
+        self.overlays.picker.tab_windows = None;
         self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
@@ -208,6 +247,7 @@ impl App {
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.tab_windows = None;
         self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
@@ -415,6 +455,7 @@ impl App {
             && !picker.folders
             && !picker.recent_files
             && !picker.languages
+            && picker.tab_windows.is_none()
             && !picker.snippets
             && picker.python.is_none()
             && !picker.notices
@@ -466,6 +507,16 @@ impl App {
         if self.overlays.picker.languages {
             self.drop_symbols();
             self.language_picker_refresh();
+            return;
+        }
+        if self.overlays.picker.tab_windows.is_some() {
+            self.drop_symbols();
+            let picker = &mut self.overlays.picker;
+            let query = picker.input.text();
+            picker.hits = match &picker.tab_windows {
+                Some(list) => Self::filter_names(query, list.rows.iter().map(|(_, name)| name)),
+                None => Vec::new(),
+            };
             return;
         }
         if self.overlays.picker.python.is_some() {
@@ -672,6 +723,7 @@ impl App {
             && !self.picker_is_git()
             && !self.overlays.picker.folders
             && !self.overlays.picker.languages
+            && self.overlays.picker.tab_windows.is_none()
             && !self.overlays.picker.snippets
             && self.overlays.picker.python.is_none()
             && !self.overlays.picker.notices
@@ -780,6 +832,19 @@ impl App {
         }
         if self.overlays.picker.languages {
             self.language_picker_accept();
+            return;
+        }
+        let picker = &mut self.overlays.picker;
+        if let Some(list) = &mut picker.tab_windows {
+            if let Some(&(to, _)) = picker
+                .hits
+                .get(picker.selected)
+                .and_then(|&i| list.rows.get(i))
+            {
+                let ids = std::mem::take(&mut list.ids);
+                self.close_picker();
+                self.move_tabs_into(to, ids);
+            }
             return;
         }
         if self.overlays.picker.python.is_some() {
@@ -939,6 +1004,13 @@ pub(crate) fn picker_parts(app: &App, card: Rect) -> PickerParts {
     }
 }
 
+/// 待移动的文档与可接收它们的窗口。
+pub(crate) struct TabWindows {
+    ids: Vec<DocumentId>,
+    /// 窗口标识和列表中显示的名称。
+    pub(crate) rows: Vec<(WindowKey, String)>,
+}
+
 /// 快速打开面板与位置浮窗的状态：文件索引、查询、结果列表，以及符号、位置、分支等列表模式。
 pub struct Picker {
     /// 工作区中各文件的路径与匹配用的索引。
@@ -990,6 +1062,8 @@ pub struct Picker {
     /// 面板是否列出语言（更改文件的语言）；为真时 `Picker::hits` 的含义见
     /// `status::language_picker::LanguageRow::of`。
     pub(crate) languages: bool,
+    /// 移动标签时列出的窗口。
+    pub(crate) tab_windows: Option<TabWindows>,
     /// 面板是否列出当前文档可用的代码片段。
     pub(crate) snippets: bool,
     /// 列出 Python 解释器（「选择 Python 解释器」）；为 `None` 时不是这一列表。
@@ -1048,6 +1122,7 @@ impl Default for Picker {
             folders: false,
             recent_files: false,
             languages: false,
+            tab_windows: None,
             snippets: false,
             python: None,
             notices: false,

@@ -208,6 +208,35 @@ fn reading_scopes_one_by_one_finds_the_same_risks() {
     let _ = remove_repo(&dir);
 }
 
+#[test]
+fn trust_expires_when_config_or_an_included_file_changes() {
+    let Some(git) = real_git() else {
+        return;
+    };
+    let root = crate::test_util::scratch("trust-refresh");
+    init_repo(&root);
+    let config = root.join(".git/config");
+    let extra = root.join(".git/extra");
+    let first = "[diff]\nexternal = first\n";
+    let other = "[diff]\nexternal = other\n";
+    let check = |path: &Path| {
+        winc_backend::fs::write(path, first).unwrap();
+        git.trust(&root, git.inspect(&root).unwrap().fingerprint);
+        winc_backend::fs::write(path, other).unwrap();
+        git.status(&root, &Cancel::default()).unwrap();
+        assert!(
+            git.untrusted(&root)
+                .unwrap()
+                .items
+                .contains(&"diff.external = other".to_owned())
+        );
+    };
+    check(&config);
+    winc_backend::fs::write(&config, "[include]\npath = extra\n").unwrap();
+    check(&extra);
+    let _ = remove_repo(&root);
+}
+
 /// 回归（#515）：远端主机上的仓库，用户全局设置的钩子目录（`/home/…`）在 Windows 上不算绝对
 /// 路径，被当成仓库的钩子，提交、切换分支都要求先信任。路径按仓库所在系统的写法解析。
 #[test]

@@ -329,6 +329,8 @@ pub enum MenuCommand {
     OpenInNewWindow,
     /// 标签菜单：把标签连同未保存的修改移到新窗口。
     MoveToNewWindow,
+    /// 将选中的标签移到另一个已打开的窗口。
+    MoveToOtherWindow,
     OpenFolder,
     /// 项目菜单：连接到 SSH 主机，输入主机和目录。
     RemoteConnect,
@@ -913,6 +915,7 @@ impl MenuCommand {
             MenuCommand::MoveToSplitRight => Action::MoveToSplitRight,
             MenuCommand::MoveToSplitDown => Action::MoveToSplitDown,
             MenuCommand::MoveToNewWindow => Action::MoveToNewWindow,
+            MenuCommand::MoveToOtherWindow => Action::MoveToOtherWindow,
             MenuCommand::ReadOnly(_) => Action::ToggleReadOnly,
             MenuCommand::ReadOnlyAll(_) => Action::ToggleReadOnlyAll,
             MenuCommand::CloseAll => Action::CloseAllTabs,

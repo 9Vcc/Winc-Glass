@@ -365,6 +365,7 @@ impl Action {
             | MoveToSplitRight
             | MoveToSplitDown
             | MoveToNewWindow
+            | MoveToOtherWindow
             | Unsplit
             | NextPane
             | PreviousPane
