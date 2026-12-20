@@ -162,7 +162,7 @@ impl App {
         let Some(row) = layout.row(setting) else {
             return;
         };
-        let fraction = crate::layout::SliderParts::new(row.control).fraction_at(x);
+        let fraction = winc_layout::SliderParts::new(row.control).fraction_at(x);
         let percent = (fraction * 100.0).round() as u8;
         if percent == self.window_opacity_percent() {
             return;
