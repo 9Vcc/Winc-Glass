@@ -37,7 +37,12 @@ fn a_finished_run_does_not_hand_its_row_to_the_next_run() {
     // 用键盘选中第一次运行，它随即结束：选中项改为输出记录，第二次运行不受影响。
     app.settings.selected = rows[0];
     app.settings.keyboard = true;
-    let first = app.plugin_command_runs.background.pop_front().unwrap();
+    let first = app
+        .plugin_runtime
+        .command_runs
+        .background
+        .pop_front()
+        .unwrap();
     let output = BackgroundOutput {
         stdout: String::new(),
         cut: false,
@@ -50,24 +55,38 @@ fn a_finished_run_does_not_hand_its_row_to_the_next_run() {
     app.finish_background_plugin_command(done);
     assert_eq!(app.settings.selected, Setting::PluginLog(0));
     app.settings_activate();
-    let second = &app.plugin_command_runs.background[0].command.started.cancel;
+    let second = &app.plugin_runtime.command_runs.background[0]
+        .command
+        .started
+        .cancel;
     assert!(!second.is_cancelled());
 
     // 仍指向第一次运行的「停止」什么也不做，第二次运行的「停止」停止它。
     app.settings.selected = rows[0];
     app.settings_activate();
-    let second = &app.plugin_command_runs.background[0].command.started.cancel;
+    let second = &app.plugin_runtime.command_runs.background[0]
+        .command
+        .started
+        .cancel;
     assert!(!second.is_cancelled());
     app.settings.selected = rows[1];
     app.settings_activate();
-    let second = &app.plugin_command_runs.background[0].command.started.cancel;
+    let second = &app.plugin_runtime.command_runs.background[0]
+        .command
+        .started
+        .cancel;
     assert!(second.is_cancelled());
     delete_for_test(&dir).unwrap();
 }
 
 /// 结束测试队列中第 `index` 个后台运行，`exit` 是结束方式。
 fn finish_queued(app: &mut App, index: usize, exit: BackgroundExit) {
-    let run = app.plugin_command_runs.background.remove(index).unwrap();
+    let run = app
+        .plugin_runtime
+        .command_runs
+        .background
+        .remove(index)
+        .unwrap();
     let output = BackgroundOutput {
         stdout: String::new(),
         cut: false,
@@ -113,7 +132,7 @@ fn button_stop_keeps_other_documents_save_runs_and_drops_the_queued_rerun() {
     assert!(app.save_document(first_id, None));
     assert!(app.save_document(second_id, None));
     assert!(app.save_document(second_id, None));
-    let queued = &app.plugin_command_runs.background;
+    let queued = &app.plugin_runtime.command_runs.background;
     let args: Vec<_> = (queued.iter())
         .map(|run| run.entry.config.args.clone())
         .collect();
@@ -124,7 +143,7 @@ fn button_stop_keeps_other_documents_save_runs_and_drops_the_queued_rerun() {
     // 当前标签是第二个文档：「停止」只停止它的运行。
     app.run_plugin_button(bar, 0);
     let cancelled = |app: &App, index: usize| {
-        app.plugin_command_runs.background[index]
+        app.plugin_runtime.command_runs.background[index]
             .command
             .started
             .cancel
@@ -135,7 +154,7 @@ fn button_stop_keeps_other_documents_save_runs_and_drops_the_queued_rerun() {
 
     // 停止的运行结束后，排队的运行不再开始。另一个文档的运行仍在进行，按钮不再显示为可停止。
     finish_queued(&mut app, 1, BackgroundExit::Cancelled);
-    assert_eq!(app.plugin_command_runs.background.len(), 1);
+    assert_eq!(app.plugin_runtime.command_runs.background.len(), 1);
     assert!(!cancelled(&app, 0));
     assert!(!app.plugin_button_running(bar, 0));
     delete_for_test(&dir).unwrap();
@@ -161,7 +180,11 @@ fn closing_a_window_stops_its_background_runs() {
         .approve_plugin("runs", "1.0.0", &[Permission::Process]);
     app.receive_plugins(Some(Arc::new(PluginCatalog::load(plugins, &[], || true))));
     assert!(app.run_plugin_command(0));
-    let cancel = (app.plugin_command_runs.background[0].command.started.cancel).clone();
+    let cancel = (app.plugin_runtime.command_runs.background[0]
+        .command
+        .started
+        .cancel)
+        .clone();
     let mut winc = crate::winc::Winc::new(None, None);
     let key = winc.add_detached(app);
     winc.add_detached(blank_app(false));
