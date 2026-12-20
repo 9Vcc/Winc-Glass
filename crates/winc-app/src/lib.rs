@@ -125,7 +125,10 @@ pub fn run() {
         .as_deref()
         .map(Config::load_with_source)
         .unwrap_or_default();
-    let locale = config.language.unwrap_or_default().resolve();
+    let locale = config
+        .language
+        .as_ref()
+        .map_or_else(winc_i18n::Locale::system, winc_i18n::LocaleChoice::resolve);
     set_locale(locale);
     winc_core::movement::set_word_separators(config.word_separators.as_deref());
     let shortcuts = winc_keymap::install_from(&config);
@@ -612,8 +615,26 @@ pub(crate) fn set_locale(locale: winc_i18n::Locale) -> bool {
     #[cfg(not(test))]
     winc_i18n::set_locale(locale);
     #[cfg(test)]
-    TEST_LOCALE.set(Some(locale));
+    {
+        winc_i18n::clear_external_locale();
+        TEST_LOCALE.set(Some(locale));
+    }
     cjk_language() != before
+}
+
+/// 启用插件提供的外部界面语言，返回汉字字形所用的语言（[`cjk_language`]）是否随之变化。
+pub(crate) fn set_external_locale(
+    tag: &str,
+    name: &str,
+    sources: &[(String, String)],
+) -> Result<bool, Vec<String>> {
+    let before = cjk_language();
+    winc_i18n::set_external_locale(tag, name, sources)?;
+    #[cfg(test)]
+    TEST_LOCALE.set(Some(
+        winc_i18n::Locale::matching(tag).unwrap_or(winc_i18n::Locale::FALLBACK),
+    ));
+    Ok(cjk_language() != before)
 }
 
 /// 返回汉字字形所用的语言，按界面语言决定。
