@@ -11,6 +11,7 @@ use crate::vector::{VectorScratch, draw_strokes_direct};
 
 mod layer;
 mod shade;
+mod srgb;
 mod wall;
 mod wide;
 
@@ -307,16 +308,6 @@ fn mix_premul(dst: u32, src: u32, sa: u32) -> u32 {
     (ag << 8) | rb
 }
 
-/// Blends the color of `src` over `dst` with alphas (0–255) per channel, ignoring its own alpha.
-#[inline(always)]
-fn mix_channels(dst: u32, src: u32, [ar, ag, ab]: [u32; 3]) -> u32 {
-    let channel = |shift: u32, a: u32| {
-        let (s, d) = ((src >> shift) & 0xff, (dst >> shift) & 0xff);
-        div255(s * a + d * (255 - a)) << shift
-    };
-    0xff00_0000 | channel(16, ar) | channel(8, ag) | channel(0, ab)
-}
-
 /// Moves the opaque `d` toward `s` by weight `a` (1/256 units, 0–256).
 ///
 /// Red and blue share one multiplication in 16-bit lanes that peak at 65280, so results equal
@@ -374,6 +365,32 @@ impl Falloff {
         let u = ((d / self.blur + 1.0) / 2.0).clamp(0.0, 1.0);
         (self.strength * (1.0 - u * u * (3.0 - 2.0 * u))) as u32
     }
+}
+
+/// Pixel coverage (`0..=255`) inside `area` rounded by corner radius `r`, at physical pixel
+/// `(x, y)`.
+///
+/// Pixels strictly inside or outside the corner arc exit after a single center check; pixels
+/// straddling the boundary use 2×2 sub-pixel SDF averaging so small radii (`2–4 px`) stay smooth
+/// and symmetric across fills, clips, gradients, and restored corners.
+#[inline(always)]
+pub(super) fn rounded_coverage(area: IRect, r: f32, x: i32, y: i32) -> u32 {
+    let (fx, fy) = (x as f32, y as f32);
+    let d = rounded_distance(area, r, fx + 0.5, fy + 0.5);
+    if d <= -0.75 {
+        return 255;
+    }
+    if d >= 0.75 {
+        return 0;
+    }
+    let mut sum = 0.0f32;
+    for oy in [0.25, 0.75] {
+        for ox in [0.25, 0.75] {
+            let sd = rounded_distance(area, r, fx + ox, fy + oy);
+            sum += (0.5 - 2.0 * sd).clamp(0.0, 1.0);
+        }
+    }
+    (sum * (255.0 / 4.0) + 0.5) as u32
 }
 
 /// Signed distance to the rounded rectangle's edge, negative inside.
@@ -886,13 +903,13 @@ impl Canvas<'_> {
 
                 for (start, part) in [(a, left), (mid1, right)] {
                     for (i, p) in part.iter_mut().enumerate() {
-                        let px = (start + i as i32) as f32 + 0.5;
+                        let x = start + i as i32;
+                        let px = x as f32 + 0.5;
                         let r = corner_radius(radii, px < center.0, py < center.1);
-                        let d = rounded_distance(area, r, px, py);
-                        let cov = ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32;
+                        let cov = rounded_coverage(area, r, x, y);
 
                         if cov > 0 {
-                            let color = tint.map_or(color, |t| t.at(start + i as i32, y));
+                            let color = tint.map_or(color, |t| t.at(x, y));
                             *p = if alpha {
                                 blend_alpha(*p, color, cov)
                             } else {
@@ -942,15 +959,12 @@ impl Canvas<'_> {
             };
 
             for y in v.y0..v.y1 {
-                let py = y as f32 + 0.5;
-
                 for (i, p) in self.span(y, v.x0, v.x1).iter_mut().enumerate() {
-                    let px = (v.x0 + i as i32) as f32 + 0.5;
-                    let d = rounded_distance(area, r, px, py);
-                    let cov = ((0.5 + d).clamp(0.0, 1.0) * 255.0) as u32;
+                    let x = v.x0 + i as i32;
+                    let cov = 255 - rounded_coverage(area, r, x, y);
 
                     if cov > 0 {
-                        let color = tint.map_or(color, |t| t.at(v.x0 + i as i32, y));
+                        let color = tint.map_or(color, |t| t.at(x, y));
                         *p = if ALPHA {
                             blend_alpha(*p, color, cov)
                         } else {
@@ -975,11 +989,9 @@ impl Canvas<'_> {
         let mut saved = saved.iter();
         for (tile, r) in tiles.into_iter().zip(radii) {
             for y in tile.y0..tile.y1 {
-                let py = y as f32 + 0.5;
                 let row = self.span(y, tile.x0, tile.x1).iter_mut().zip(saved.by_ref());
                 for (x, (p, &backdrop)) in (tile.x0..).zip(row) {
-                    let d = rounded_distance(area, r, x as f32 + 0.5, py);
-                    match ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32 {
+                    match rounded_coverage(area, r, x, y) {
                         0 => *p = backdrop,
                         255 => {}
                         cov if alpha => *p = mix_premul(backdrop, *p, cov),
@@ -1123,25 +1135,14 @@ impl Canvas<'_> {
 
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
-            let pixels = self.row(y, v).iter_mut().zip(&data[src..src + cols]);
+            let mask = &data[src..src + cols];
+            let row = self.row(y, v);
 
-            if opacity == 255 {
-                for (p, &m) in pixels {
-                    *p = if alpha {
-                        mix_alpha(*p, color, u32::from(m))
-                    } else {
-                        mix(*p, color, u32::from(m))
-                    };
-                }
-            } else {
-                for (p, &m) in pixels {
-                    let sa = div255(opacity * u32::from(m));
-                    *p = if alpha {
-                        mix_alpha(*p, color, sa)
-                    } else {
-                        mix(*p, color, sa)
-                    };
-                }
+            match (alpha, opacity == 255) {
+                (false, true) => wide::mix_mask(row, mask, color),
+                (true, true) => wide::mix_mask_alpha(row, mask, color),
+                (false, false) => wide::mix_mask_opacity(row, mask, color, opacity),
+                (true, false) => wide::mix_mask_opacity_alpha(row, mask, color, opacity),
             }
         }
     }
@@ -1157,14 +1158,63 @@ impl Canvas<'_> {
         clip: IRect,
     ) {
         match format {
-            GlyphFormat::Coverage => self.coverage(area, data, color, clip),
+            GlyphFormat::Coverage => self.glyph_coverage(area, data, color, clip),
             GlyphFormat::Subpixel => self.subpixel(area, data, color, clip),
             GlyphFormat::Color => self.rgba(area, data, color, clip),
         }
     }
 
+    /// Draws an 8-bit glyph coverage mask in `color`, blending in linear sRGB on opaque pixels.
+    fn glyph_coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
+        let opacity = (color >> 24) & 0xff;
+        let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
+            return;
+        };
+        let (w, cols) = (area.width(), v.width());
+        let lut = srgb::lut();
+        let src_lin = lut.rgb(color);
+        let solid = color | 0xff00_0000;
+        let alpha = self.alpha;
+
+        for y in v.y0..v.y1 {
+            let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
+            let mask = &data[src..src + cols];
+            let row = self.row(y, v);
+            if !alpha && opacity == 255 {
+                for (p, &m) in row.iter_mut().zip(mask) {
+                    match m {
+                        0 => {}
+                        255 => *p = solid,
+                        _ => *p = lut.mix(*p, src_lin, u32::from(m)),
+                    }
+                }
+            } else {
+                for (p, &m) in row.iter_mut().zip(mask) {
+                    if m == 0 {
+                        continue;
+                    }
+                    let sa = if opacity == 255 {
+                        u32::from(m)
+                    } else {
+                        div255(opacity * u32::from(m))
+                    };
+                    if sa == 0 {
+                        continue;
+                    }
+                    if alpha && (*p >> 24) < 255 {
+                        *p = mix_alpha(*p, color, sa);
+                    } else if sa == 255 {
+                        *p = solid;
+                    } else {
+                        *p = lut.mix(*p, src_lin, sa);
+                    }
+                }
+            }
+        }
+    }
+
     /// Draws red, green and blue coverage, three bytes per pixel of `area`, in `color`, without
-    /// remapping coverage. Each channel blends by its own coverage.
+    /// remapping coverage. Each channel blends by its own coverage in linear sRGB.
     ///
     /// # Panics
     ///
@@ -1176,19 +1226,28 @@ impl Canvas<'_> {
             return;
         };
         let (w, cols) = (area.width(), v.width());
+        let lut = srgb::lut();
+        let src_lin = lut.rgb(color);
+        let solid = color | 0xff00_0000;
 
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 3;
             let coverage = data[src..src + cols * 3].as_chunks::<3>().0;
             for (p, &rgb) in self.row(y, v).iter_mut().zip(coverage) {
-                let rgb = match alpha {
-                    255 => rgb.map(u32::from),
-                    _ => rgb.map(|m| div255(alpha * u32::from(m))),
-                };
-                match rgb {
-                    [0, 0, 0] => {}
-                    [r, g, b] if r == g && g == b => *p = mix(*p, color, r),
-                    rgb => *p = mix_channels(*p, color, rgb),
+                if rgb == [0, 0, 0] {
+                    continue;
+                }
+                if alpha == 255 {
+                    if rgb == [255, 255, 255] {
+                        *p = solid;
+                    } else {
+                        *p = lut.mix_channels(*p, src_lin, rgb.map(u32::from));
+                    }
+                } else {
+                    let rgb = rgb.map(|m| div255(alpha * u32::from(m)));
+                    if rgb != [0, 0, 0] {
+                        *p = lut.mix_channels(*p, src_lin, rgb);
+                    }
                 }
             }
         }

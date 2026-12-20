@@ -25,6 +25,7 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 mod cells;
 mod effects;
 
+pub use cells::CellSpan;
 pub use effects::Capture;
 
 /// Pending glyphs are blended on reaching this count.
@@ -82,9 +83,8 @@ pub struct Frame<'a> {
     pub(crate) glyphs: &'a mut GlyphCache,
     pub(crate) strokes: &'a mut StrokeCache,
     pub(crate) scratch: &'a mut Scratch,
-    pub(crate) gamma: &'a [u8; 256],
-    /// Whether `gamma` is the dark table; part of the glyph key.
-    pub(crate) dark: bool,
+    /// Coverage tables: `[0]` for dark ink (light surfaces), `[1]` for light ink (dark surfaces).
+    pub(crate) gamma: &'a [[u8; 256]; 2],
     pub(crate) antialias: TextAntialias,
     /// Whether the canvas is opaque, as subpixel text needs.
     pub(crate) opaque: bool,
@@ -1758,7 +1758,15 @@ impl Frame<'_> {
     /// Whether glyphs of `slot` at `quarters` (physical pixels × 4) are drawn hinted, for measuring
     /// them as they are drawn.
     fn hinted(&mut self, slot: u8, quarters: u32) -> bool {
-        (self.glyphs).raster(slot, quarters, self.antialias, self.opaque).1
+        (self.glyphs)
+            .raster(
+                slot,
+                quarters,
+                self.antialias,
+                self.opaque,
+                self.scale >= 2.0,
+            )
+            .1
     }
 
     /// Returns how far the ink of `c` drawn with `style` reaches above and below the baseline, in
@@ -1793,11 +1801,11 @@ impl Frame<'_> {
             widen: resolved.widen,
             squeeze: 0,
             fit: 0,
-            dark: self.dark,
+            dark: false,
             raster: Raster::Grayscale,
             hinted: self.hinted(resolved.slot, quarters),
         };
-        let glyph = self.glyphs.get(key, size_px, size, self.gamma)?;
+        let glyph = self.glyphs.get(key, size_px, size, &self.gamma[0])?;
         (glyph.height > 0).then(|| {
             let top = f32::from(glyph.top) / s;
             (top, f32::from(glyph.height) / s - top)
@@ -1870,7 +1878,7 @@ impl Frame<'_> {
             widen,
             squeeze: 0,
             fit: 0,
-            dark: self.dark,
+            dark: is_light_ink(run.color),
             raster,
             hinted,
         };
@@ -1938,8 +1946,13 @@ impl Frame<'_> {
         };
         let snapped = (x_quarters / 4.0).floor();
         let subpixel = (x_quarters - snapped * 4.0) as u8;
-        let (raster, hinted) =
-            self.glyphs.raster(slot, run.size_quarters, self.antialias, self.opaque);
+        let (raster, hinted) = self.glyphs.raster(
+            slot,
+            run.size_quarters,
+            self.antialias,
+            self.opaque,
+            self.scale >= 2.0,
+        );
         let key = GlyphKey {
             slot,
             glyph,
@@ -1949,7 +1962,7 @@ impl Frame<'_> {
             widen,
             squeeze,
             fit,
-            dark: self.dark,
+            dark: is_light_ink(run.color),
             raster,
             hinted,
         };
@@ -1977,7 +1990,8 @@ impl Frame<'_> {
         color: Color,
         clip: IRect,
     ) {
-        let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
+        let gamma = &self.gamma[usize::from(key.dark)];
+        let Some(glyph) = self.glyphs.get(key, size_px, optical_size, gamma) else {
             return;
         };
 
@@ -2023,6 +2037,11 @@ fn full_width(c: char) -> bool {
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
         | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
         | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+}
+
+/// Whether `color` has light Rec. 709 luminance (typically drawn on a dark surface).
+pub(super) fn is_light_ink(color: Color) -> bool {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b >= 0.5
 }
 
 /// Whether every color of a gradient's table is transparent, so that it draws nothing.

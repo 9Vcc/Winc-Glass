@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.89"
 name = "cpui-render"
-version = "0.4.1"
+version = "0.4.2"
 authors = [
     "Chenyme",
     "DEEIX AI",
@@ -205,6 +205,7 @@ features = [
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_System_Threading",
 ]
 
 [target."cfg(windows)".dependencies.windows-sys]

@@ -127,8 +127,9 @@ fn gradients_follow_their_shape_blend_premultiplied_and_dither() {
     let (red, blue) = (|p: u32| (p >> 16) & 0xff, |p: u32| p & 0xff);
     assert!(red(px[10 * 100]) > 250 && red(px[10 * 100 + 99]) < 5);
     assert!((120..=135).contains(&red(px[10 * 100 + 50])) && blue(px[10 * 100 + 50]) == 0);
-    // Brightest at the center, darkest toward the corners.
-    assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 20);
+    // Brightest at the center, darkest toward the corners (linear sRGB keeps the low-end falloff
+    // lifted compared to raw sRGB interpolation).
+    assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 60);
     assert_eq!(blue(px[50 * 100 + 50]), 2);
     let block: Vec<u32> = (44..48)
         .flat_map(|y| (10..14).map(move |x| y * 100 + x))
@@ -569,9 +570,9 @@ fn hinted_font() -> Option<FontSpec> {
     path.is_file().then_some(FontSpec::Path(path))
 }
 
-/// Hinting leaves fewer partial pixels at whole pixel sizes, none between, and keeps advances.
+/// Hinting leaves fewer partial pixels at whole and fractional sizes while keeping advances.
 #[test]
-fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
+fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
     let Some(font) = hinted_font() else {
         return;
     };
@@ -580,8 +581,8 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
     let draw = |hinting: bool, size: f32| {
         let black = Color::hex(0x000000);
         let mut renderer = Renderer::offscreen_with(
-            120.0,
-            24.0,
+            160.0,
+            32.0,
             1.0,
             black,
             &fonts(&[], std::slice::from_ref(&font)),
@@ -591,7 +592,7 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
         let mut end = 0.0;
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));
-            end = frame.text(Font::mono(size), (4.0, 17.0), "EFHLTZ=_-+", white, all);
+            end = frame.text(Font::mono(size), (4.0, 22.0), "EFHLTZ=_-+", white, all);
         });
         let image = renderer.snapshot().unwrap();
         let ink = |p: &u32| (p & 0xff).min(255 - (p & 0xff));
@@ -601,6 +602,9 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
             image.pixels.clone(),
         )
     };
+    // Whole pixel size (TrueType / auto fallback) sharpens stems across all system fonts;
+    // fractional DPI size (14px @ 125% = 17.5px) runs vertical-only autohinting without changing
+    // horizontal advances.
     let (plain_end, plain, _) = draw(false, 13.0);
     let (hinted_end, hinted, _) = draw(true, 13.0);
     assert_eq!(hinted_end, plain_end);
@@ -608,8 +612,58 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
         (hinted as f32) < plain as f32 * 0.9,
         "unhinted {plain}, hinted {hinted}"
     );
-    // Between whole pixels, the font's instructions would snap stems as for another size.
-    assert!(draw(true, 13.25).2 == draw(false, 13.25).2);
+
+    let (frac_plain_end, _, frac_plain_px) = draw(false, 17.5);
+    let (frac_hinted_end, _, frac_hinted_px) = draw(true, 17.5);
+    assert_eq!(frac_hinted_end, frac_plain_end);
+    assert_ne!(frac_hinted_px, frac_plain_px);
+}
+
+#[test]
+fn text_contrast_adjusts_ink_weight_and_updates_cached_glyphs() {
+    let mut renderer = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0x000000)).unwrap();
+    let mut ink = |contrast| {
+        renderer.font_system().set_text_contrast(contrast);
+        renderer.draw(|frame| {
+            let (all, white) = (frame.bounds(), Color::hex(0xffffff));
+            frame.text(Font::ui(14.0), (4.0, 20.0), "Handgloves", white, all);
+        });
+        renderer
+            .snapshot()
+            .unwrap()
+            .pixels
+            .iter()
+            .map(|p| u64::from(p & 0xff))
+            .sum::<u64>()
+    };
+    let light = ink(Some(1000));
+    let default = ink(None);
+    let bold = ink(Some(2000));
+    assert!(
+        light < default && default < bold,
+        "expected light ({light}) < default ({default}) < bold ({bold})"
+    );
+    // Light ink gets the stronger coverage curve even inside a light-background window (such as
+    // white text on a dark tooltip or primary button).
+    let mut on_light = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let mut on_dark = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0x000000)).unwrap();
+    for renderer in [&mut on_light, &mut on_dark] {
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            frame.rect(all, Color::hex(0x000000));
+            frame.text(
+                Font::ui(14.0),
+                (4.0, 20.0),
+                "Handgloves",
+                Color::hex(0xffffff),
+                all,
+            );
+        });
+    }
+    assert_eq!(
+        on_light.snapshot().unwrap().pixels,
+        on_dark.snapshot().unwrap().pixels
+    );
 }
 
 #[test]

@@ -25,11 +25,15 @@ use crate::text::squeeze::{self, Blank, Mark};
 use crate::text::system_outline::GlyphPath;
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES, fontconfig};
 
-/// Soft limit of one glyph cache generation, in bytes.
+/// Soft limit of one glyph cache generation at 1× scale, in bytes.
 ///
 /// The two generations swap at frame start. A frame needing more (dense CJK) keeps all of it, up
-/// to four times this per generation.
+/// to four times this per generation. Higher display scales raise the limit up to
+/// [`MAX_GLYPH_CACHE_BYTES`].
 pub(crate) const GLYPH_CACHE_BYTES: usize = 2 << 20;
+
+/// Ceiling for one glyph cache generation at high DPI (e.g. 2× 4K with CJK).
+const MAX_GLYPH_CACHE_BYTES: usize = 8 << 20;
 
 /// Maximum advance cache entries; cleared when full.
 pub(crate) const ADVANCE_CACHE_ENTRIES: usize = 1 << 16;
@@ -107,8 +111,9 @@ pub(crate) struct GlyphCache {
     pub(crate) hinting: bool,
     /// Outline scalers, hinted ones kept for their programs.
     scalers: Scalers,
-    /// Each generation is limited to [`GLYPH_CACHE_BYTES`].
+    /// Each generation is limited to [`GLYPH_CACHE_BYTES`] (scaled up with display DPI).
     glyphs: Generations<(GlyphKey, i16), Glyph>,
+    glyph_cap: usize,
     /// (slot, glyph, size × 4) to advance in logical pixels.
     pub(crate) advances: FastMap<(u8, u16, u32), f32>,
     /// (slot, optical, features, character) to the glyph its kind's OpenType features draw it
@@ -135,6 +140,8 @@ pub(crate) struct GlyphCache {
     last_text: LastText,
     /// Defaults for the system's settings; see [`GlyphCache::set_desktop`].
     desktop: DesktopTextSettings,
+    /// Optional `ClearType` contrast (`1000..=2200`); see [`GlyphCache::set_contrast`].
+    contrast: Option<u16>,
     /// (slot, size × 4) to the system's settings for drawing it, the last one apart.
     renderings: FastMap<(u8, u32), Rendering>,
     last_rendering: Option<((u8, u32), Rendering)>,
@@ -229,6 +236,7 @@ impl GlyphCache {
             hinting: HINTING,
             scalers: Scalers::default(),
             glyphs: Generations::per_frame(GLYPH_CACHE_BYTES),
+            glyph_cap: GLYPH_CACHE_BYTES,
             advances: FastMap::default(),
             feature_glyphs: FastMap::default(),
             shaper: Shaper::default(),
@@ -242,6 +250,7 @@ impl GlyphCache {
             opticals: FastMap::default(),
             last_text: LastText::default(),
             desktop: DesktopTextSettings::default(),
+            contrast: None,
             renderings: FastMap::default(),
             last_rendering: None,
             grid_fits: FastMap::default(),
@@ -601,6 +610,17 @@ impl GlyphCache {
         self.bidi.new_frame();
     }
 
+    /// Scales the per-generation glyph cache budget up with display `scale` (area grows as
+    /// `scale²`), capped at [`MAX_GLYPH_CACHE_BYTES`].
+    pub(crate) fn note_scale(&mut self, scale: f32) {
+        let factor = (scale * scale).clamp(1.0, 4.0);
+        let target = ((GLYPH_CACHE_BYTES as f32 * factor) as usize).min(MAX_GLYPH_CACHE_BYTES);
+        if target > self.glyph_cap {
+            self.glyph_cap = target;
+            self.glyphs.set_cap(target);
+        }
+    }
+
     /// Returns the metrics of `kind` at `size` logical pixels; see
     /// [`FontSystem::metrics`](crate::FontSystem::metrics). Italics share them, as an italic with
     /// other advances is never used.
@@ -766,23 +786,29 @@ impl GlyphCache {
     }
 
     /// Returns how glyphs of `slot` at `quarters` (physical pixels × 4) are rasterized with
-    /// `antialias` onto an `opaque` background or not, and whether they are hinted.
+    /// `antialias` onto an `opaque` background or not, and whether they are hinted. At `high_dpi`
+    /// (`>= 2×`), system subpixel text outside fontconfig uses [`LcdFilter::Light`] to reduce
+    /// color fringes.
     pub(crate) fn raster(
         &mut self,
         slot: u8,
         quarters: u32,
         antialias: TextAntialias,
         opaque: bool,
+        high_dpi: bool,
     ) -> (Raster, bool) {
-        let system = match antialias {
+        let mut system = match antialias {
             TextAntialias::System => self.rendering(slot, quarters),
             _ => Rendering::DEFAULT,
         };
-        // Fonts' instructions run at a whole number of pixels per em: between two, they snap stems
-        // as for one of them, and weights jump from size to size. Fonts also tell where their
-        // instructions help: snapping wider stems to whole pixels thickens some by half.
-        let whole = quarters.is_multiple_of(4);
-        let hinted = self.hinting && system.hinting && whole && self.grid_fits(slot, quarters / 4);
+        if high_dpi && !cfg!(target_os = "linux") && antialias == TextAntialias::System {
+            system.filter = LcdFilter::Light;
+        }
+        // Whole pixel sizes run font instructions when `gasp` enables grid fitting; fractional
+        // sizes (such as 125% or 150% DPI scaling) use vertical-only autohinting so stems stay
+        // sharp without TrueType bytecode snapping to an adjacent integer ppem.
+        let ppem = (quarters + 2) / 4;
+        let hinted = self.hinting && system.hinting && self.grid_fits(slot, ppem);
         (antialias.raster(system, opaque), hinted)
     }
 
@@ -795,6 +821,22 @@ impl GlyphCache {
         self.renderings.clear();
         self.last_rendering = None;
         true
+    }
+
+    /// Sets the text contrast override (`1000..=2200`, or `None` for the default); returns
+    /// whether it changed.
+    pub(crate) fn set_contrast(&mut self, contrast: Option<u16>) -> bool {
+        let contrast = contrast.map(|c| c.clamp(1000, 2200));
+        if contrast == self.contrast {
+            return false;
+        }
+        self.contrast = contrast;
+        self.glyphs.clear();
+        true
+    }
+
+    pub(crate) fn contrast(&self) -> Option<u16> {
+        self.contrast
     }
 
     /// The system's settings for drawing `slot` at `quarters`, cached.
@@ -950,8 +992,8 @@ struct Scalers(Vec<(ScalerKey, ScalerFont)>);
 /// Slot, optical-size coordinate, pixels per em and whether hinted.
 type ScalerKey = (u8, i16, u32, bool);
 
-/// Maximum scalers kept.
-const SCALERS: usize = 8;
+/// Maximum scalers kept: covers UI, monospace and CJK fallbacks across weights and sizes.
+const SCALERS: usize = 24;
 
 impl Scalers {
     /// The scaler of `font`, in `slot` at `optical`, at `ppem` pixels per em.
@@ -969,10 +1011,15 @@ impl Scalers {
                 self.0.push(entry);
             }
             None => {
-                // Hinting moves only vertical positions, keeping advances and layout.
-                let options = HintOptions::auto_fallback()
-                    .with_target(RasterTarget::Lcd)
-                    .with_preserve_linear_metrics(true);
+                // Hinting moves only vertical positions, keeping advances and layout. Fractional
+                // sizes use autohinting alone so TrueType bytecode does not snap to an adjacent
+                // integer ppem.
+                let options = match ppem.fract() == 0.0 {
+                    true => HintOptions::auto_fallback(),
+                    false => HintOptions::auto(),
+                }
+                .with_target(RasterTarget::Lcd)
+                .with_preserve_linear_metrics(true);
                 let scaler = match hinted {
                     true => ScalerFont::hinted(font.clone(), ppem, options),
                     false => ScalerFont::unhinted(font.clone(), Some(ppem)),

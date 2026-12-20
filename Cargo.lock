@@ -387,7 +387,7 @@ checksum = "077450077d95306270d620c01cbda3f695d392459968a235fb66c3803e193b8a"
 
 [[package]]
 name = "cpui-render"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "fontconfig",
  "harfrust",
