@@ -62,8 +62,8 @@ pub use hover::Hover;
 #[cfg(test)]
 pub(crate) use input::context_menu::MenuLabel;
 pub(crate) use input::context_menu::{
-    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
-    PopupRow, folder_level, grid_below, grid_from_below,
+    CHECK_COLUMN, FontSample, FontSamples, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell,
+    PopupLevel, PopupMenu, PopupRow, folder_level, grid_below, grid_from_below,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
@@ -271,6 +271,8 @@ pub enum UserEvent {
     PluginDoc(Box<plugins::PluginDocEvent>),
     /// 已读取导入主题的扩展清单或配色文件。
     ThemeImportReady,
+    /// 字体菜单中的一批字体名已读出字形。
+    FontSamplesRead,
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[allow(dead_code)]
     MenuCommand(isize),
@@ -1192,6 +1194,7 @@ impl App {
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),
             UserEvent::ThemeImportReady => self.finish_theme_import(),
+            UserEvent::FontSamplesRead => self.request_redraw(),
             UserEvent::FileWorked => self.poll_file_work(),
             UserEvent::GitMergeSides => self.poll_merge_sides(),
             UserEvent::GitLog => self.poll_log(),
