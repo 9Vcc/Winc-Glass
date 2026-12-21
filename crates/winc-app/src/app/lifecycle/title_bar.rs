@@ -88,11 +88,7 @@ impl App {
                 input.set_custom_chrome(self.window.controls);
             }
             window.set_decorations(!self.window.controls);
-            crate::windows::keep_shadow(
-                window,
-                self.window.corners_supported,
-                self.window.controls,
-            );
+            crate::windows::keep_shadow(window, self.window.controls);
         }
         if let Some(mut renderer) = self.frame.renderer.take() {
             self.sync_transparency(&mut renderer);
