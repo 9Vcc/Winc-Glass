@@ -114,7 +114,8 @@ impl App {
 
     /// 系统的外观变成了 `theme`：没有固定主题且深浅不同时跟随。
     pub(crate) fn system_theme_changed(&mut self, theme: Theme) {
-        if self.palette.dark != (theme == Theme::Dark) && forced_theme(&self.appearance.theme_choice).is_none()
+        if self.palette.dark != (theme == Theme::Dark)
+            && forced_theme(&self.appearance.theme_choice).is_none()
         {
             // 窗口的系统外观（标题栏、系统菜单、输入法窗口）一并切换。
             if let Some(window) = &self.window.handle {

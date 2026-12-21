@@ -1062,7 +1062,6 @@ impl App {
     }
 }
 
-
 /// 两个时刻中较早的；有一个为 `None` 时取另一个。
 fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     match (a, b) {

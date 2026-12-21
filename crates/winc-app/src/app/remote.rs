@@ -539,11 +539,7 @@ fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
     } = *session;
     let deploy = Deploy {
         dir: hosts::server_dir(target).unwrap_or_default(),
-        programs: programs::programs(
-            source,
-            Arc::clone(on_progress),
-            Arc::clone(on_failure),
-        ),
+        programs: programs::programs(source, Arc::clone(on_progress), Arc::clone(on_failure)),
     };
     if deploy.programs.is_empty() {
         return Err(t!("workspace-remote-no-server").to_owned());
