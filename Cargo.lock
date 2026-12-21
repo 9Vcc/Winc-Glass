@@ -387,7 +387,7 @@ checksum = "077450077d95306270d620c01cbda3f695d392459968a235fb66c3803e193b8a"
 
 [[package]]
 name = "cpui-render"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "fontconfig",
  "harfrust",
@@ -412,7 +412,6 @@ dependencies = [
  "wayland-client",
  "web-sys",
  "web-time",
- "windows",
  "windows-sys 0.59.0",
  "winit",
  "x11rb",
