@@ -37,7 +37,7 @@ pub enum Scope {
 fn notes_url(source: UpdateSource, locale: Locale) -> String {
     let file = match locale {
         // 没有繁体中文单独的更新日志，沿用简体中文的。
-        Locale::ZhCn | Locale::ZhHant => "zh-cn.md",
+        Locale::ZhCn => "zh-cn.md",
         Locale::EnUs => "en.md",
     };
     match source {

@@ -5,11 +5,7 @@ use super::*;
 #[test]
 fn release_notes_and_update_pages_never_point_at_upstream() {
     let cnb = crate::updates::cnb_repo();
-    for locale in [
-        winc_i18n::Locale::EnUs,
-        winc_i18n::Locale::ZhCn,
-        winc_i18n::Locale::ZhHant,
-    ] {
+    for locale in [winc_i18n::Locale::EnUs, winc_i18n::Locale::ZhCn] {
         let github = notes_url(UpdateSource::GitHub, locale);
         assert!(
             github.starts_with(
