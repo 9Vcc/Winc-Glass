@@ -181,7 +181,7 @@ impl App {
                 }
                 Some(Delivery::Pacman) => self.flash(t!("workspace-status-update-pacman")),
                 Some(Delivery::Scoop) => self.flash(t!("workspace-status-update-scoop")),
-                _ => crate::updates::install(),
+                _ => crate::updates::install(self.config.update_source.unwrap_or_default()),
             },
         }
     }

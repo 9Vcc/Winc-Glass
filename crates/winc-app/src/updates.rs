@@ -22,6 +22,7 @@ use winc_i18n::t;
 use crate::web::{Failure, curl, fetch, wget};
 use crate::winc::UpdateState;
 use installer as platform;
+pub(crate) use installer::system_powershell;
 
 /// 启动后第一次检查前的等待时间。
 ///
@@ -169,7 +170,11 @@ pub fn start(
     if UPDATER.set(updater).is_err() {
         return true;
     }
-    report(UpdateState::Idle);
+    if let Some(error) = platform::take_last_error() {
+        report(UpdateState::InstallFailed(error));
+    } else {
+        report(UpdateState::Idle);
+    }
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_CHECK);
         loop {
@@ -287,7 +292,7 @@ pub fn reset() {
 ///
 /// 成功后状态为 [`UpdateState::Ready`]。没有找到过更新包、已有检查或下载在进行、当前安装不由
 /// 应用自己更新时不执行任何操作。
-pub fn install() {
+pub fn install(source: UpdateSource) {
     let Some(updater) = UPDATER.get() else {
         return;
     };
@@ -295,6 +300,8 @@ pub fn install() {
         return;
     };
     let Some(item) = work(|w| w.item.clone()) else {
+        // 上次退出安装失败后刚重启时，当前进程尚未检查过 appcast；点「重试」时先重新检查。
+        check(source);
         return;
     };
     // 已经准备好的更新不重新下载：退出时运行的是那份核对过的文件。
@@ -354,8 +361,7 @@ pub fn after_exit() -> bool {
         return false;
     };
     let relaunch = RELAUNCH.load(Ordering::Relaxed);
-    platform::after_exit(&program, relaunch);
-    relaunch
+    platform::after_exit(&program, relaunch)
 }
 
 /// 调用应用注册的回调，通知更新状态的变化。

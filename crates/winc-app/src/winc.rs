@@ -1362,7 +1362,24 @@ impl ApplicationHandler<Envelope> for Winc {
                 }
             }
             UserEvent::UpdateState(state) => {
+                let failed = match &state {
+                    UpdateState::InstallFailed(error) => Some(error.clone()),
+                    _ => None,
+                };
+                let already_failed = matches!(
+                    *self.shared.update_state.borrow(),
+                    UpdateState::InstallFailed(_)
+                );
                 *self.shared.update_state.borrow_mut() = state;
+                if let Some(error) = failed
+                    && !already_failed
+                    && let Some(app) = self.active_editor_key().and_then(|key| self.by_key(key))
+                {
+                    app.notify(
+                        crate::app::NoticeKind::Error,
+                        winc_i18n::t!("settings-updates-install-failed", error = error.as_str()),
+                    );
+                }
                 for slot in &mut self.windows {
                     slot.app.request_redraw();
                 }
@@ -1399,8 +1416,12 @@ impl ApplicationHandler<Envelope> for Winc {
             // 设置是各窗口同步的，看哪个窗口都一样。
             UserEvent::UpdateTick => {
                 let source = self.windows.first().and_then(|slot| {
-                    (slot.app.config.update_auto_check != Some(false))
-                        .then(|| slot.app.config.update_source.unwrap_or_default())
+                    (slot.app.config.update_auto_check != Some(false)
+                        && !matches!(
+                            *self.shared.update_state.borrow(),
+                            UpdateState::InstallFailed(_)
+                        ))
+                    .then(|| slot.app.config.update_source.unwrap_or_default())
                 });
                 if let Some(source) = source {
                     crate::updates::check(source);
