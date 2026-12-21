@@ -335,9 +335,12 @@ impl App {
                     return;
                 }
                 if restoring {
-                    self.ensure_restored_size();
+                    let resized = self.ensure_restored_size();
                     // 从最小化还原后重新设置亚克力背景：窗口隐藏期间 accent 可能被清除。
                     self.sync_acrylic();
+                    if resized {
+                        return;
+                    }
                 }
                 let prev_w = self.layout.window.w;
                 let rescaled = self.frame.renderer.as_mut().is_some_and(|renderer| {
