@@ -233,32 +233,6 @@ fn vscode_theme_preview_cancel_save_copy_and_replace() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn choosing_an_app_icon_is_saved_and_the_default_leaves_the_config() {
-    use winc_config::AppIcon;
-
-    let (mut app, root) = theme_app("app-icon");
-    app.show_setting(Setting::AppIcon);
-    app.settings.motion = None;
-    paint(&mut app);
-    shoot_if_asked(&mut app, "app-icon-picker");
-    let saved = || {
-        let text = std::fs::read_to_string(root.join("config.json")).unwrap();
-        Config::parse(&text).0.app_icon
-    };
-
-    let point = settings_point(&app, SettingsPart::AppIcon(AppIcon::WhiteTeal));
-    click(&mut app, point);
-    assert_eq!(app.app_icon(), AppIcon::WhiteTeal);
-    assert_eq!(saved(), Some(AppIcon::WhiteTeal));
-
-    let point = settings_point(&app, SettingsPart::AppIcon(AppIcon::GraphiteBlue));
-    click(&mut app, point);
-    assert_eq!(app.app_icon(), AppIcon::GraphiteBlue);
-    assert_eq!(saved(), None);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 /// 窗口不透明度滑块：按下与拖动按鼠标位置调整配置和配色；拖动期间即生效，松开后写回配置。
 /// 打开模糊开关的偏好默认开启，关闭后卡片底色变厚；不透明度回到 100% 时窗口恢复不透明，
 /// 模糊开关不再可用。

@@ -213,7 +213,6 @@ impl SettingsPage {
                         t!("settings-dark-theme"),
                         vec![S::DarkTheme, S::NewTheme(true)],
                     ),
-                    group(t!("settings-app-icon"), vec![S::AppIcon]),
                     group(
                         t!("settings-group-font"),
                         vec![S::UiFont, S::UiSize, S::FontWeight],
@@ -665,13 +664,9 @@ impl Setting {
             | S::CloseWhenEmpty => SettingsPage::General,
             S::Proxy | S::ProxyGit | S::ProxyAi => SettingsPage::General,
             S::CheckUpdates | S::UpdateSource => SettingsPage::About,
-            S::Theme
-            | S::LightTheme
-            | S::DarkTheme
-            | S::AppIcon
-            | S::UiFont
-            | S::UiSize
-            | S::FontWeight => SettingsPage::Appearance,
+            S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
+                SettingsPage::Appearance
+            }
             S::Zoom
             | S::StatusBar
             | S::Animations

@@ -4,6 +4,8 @@
 //! cargo xtask samples          生成测试样本到 target/samples/
 //! cargo xtask bench [次数]      构建 release，测启动、内存、滚动，对照预算（默认启动测 20 次）
 //! cargo xtask icons 目录        从应用的 SVG 生成打包用的 PNG 和 ICO
+//! cargo xtask file-icons [--preview 路径]
+//!                              生成 17 套文档图标 SVG 及 Windows .ico
 //! cargo xtask server [目标…]     构建各个架构的远端服务进程到 target/remote-server/（打包用）；
 //!                              目标可以是 triple 或文件名中的一段（如 x86_64），不给时全部构建
 //! cargo xtask syntax [--check] [--bless]
@@ -17,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod bench;
+mod file_icons;
 #[cfg(test)]
 mod file_types;
 mod icons;
@@ -31,6 +34,9 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("samples") => samples::samples().map(|_| true).map_err(|e| e.to_string()),
         Some("icons") if args.len() == 2 => icons::write(Path::new(&args[1])).map(|_| true),
+        Some("file-icons") => file_icons_options(&args[1..])
+            .and_then(|preview| file_icons::write(preview))
+            .map(|()| true),
         Some("server") => server::build(&args[1..]).map(|dir| {
             println!("{}", dir.display());
             true
@@ -48,7 +54,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "用法：cargo xtask samples | bench [次数] | icons 目录 | server [目标…] | syntax [--check] [--bless] | vim-fixtures [--check] [--full] [--vim 路径]"
+                "用法：cargo xtask samples | bench [次数] | icons 目录 | file-icons [--preview 路径] | server [目标…] | syntax [--check] [--bless] | vim-fixtures [--check] [--full] [--vim 路径]"
             );
             return ExitCode::from(2);
         }
@@ -61,6 +67,15 @@ fn main() -> ExitCode {
             eprintln!("xtask：{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// 解析 `file-icons` 的 `--preview 路径` 参数。
+fn file_icons_options(args: &[String]) -> Result<Option<&Path>, String> {
+    match args {
+        [] => Ok(None),
+        [flag, path] if flag == "--preview" => Ok(Some(Path::new(path))),
+        _ => Err("file-icons 只接受可选的 --preview 路径".to_owned()),
     }
 }
 

@@ -96,7 +96,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} BZL python
   !insertmacro ${Action} C c
   !insertmacro ${Action} CADDYFILE config
-  !insertmacro ${Action} CC c
+  !insertmacro ${Action} CC cpp
   !insertmacro ${Action} CFG config
   !insertmacro ${Action} CJ code
   !insertmacro ${Action} CJS javascript
@@ -109,8 +109,8 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} CODE-WORKSPACE project
   !insertmacro ${Action} COMP code
   !insertmacro ${Action} CONF config
-  !insertmacro ${Action} CPP c
-  !insertmacro ${Action} CPPM c
+  !insertmacro ${Action} CPP cpp
+  !insertmacro ${Action} CPPM cpp
   !insertmacro ${Action} CS csharp
   !insertmacro ${Action} CSPROJ markup
   !insertmacro ${Action} CSS style
@@ -120,9 +120,9 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} CU c
   !insertmacro ${Action} CUE code
   !insertmacro ${Action} CUH c
-  !insertmacro ${Action} CXX c
+  !insertmacro ${Action} CXX cpp
   !insertmacro ${Action} D code
-  !insertmacro ${Action} DART dart
+  !insertmacro ${Action} DART code
   !insertmacro ${Action} DESKTOP config
   !insertmacro ${Action} DI code
   !insertmacro ${Action} DIFF text
@@ -131,7 +131,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} DPR code
   !insertmacro ${Action} DTS code
   !insertmacro ${Action} DTSI code
-  !insertmacro ${Action} DTX latex
+  !insertmacro ${Action} DTX markup
   !insertmacro ${Action} EDN code
   !insertmacro ${Action} EL code
   !insertmacro ${Action} ELM code
@@ -179,24 +179,24 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} HANDLEBARS markup
   !insertmacro ${Action} HBS markup
   !insertmacro ${Action} HCL code
-  !insertmacro ${Action} HH c
+  !insertmacro ${Action} HH cpp
   !insertmacro ${Action} HLSL code
   !insertmacro ${Action} HLSLI code
-  !insertmacro ${Action} HPP c
+  !insertmacro ${Action} HPP cpp
   !insertmacro ${Action} HRL code
   !insertmacro ${Action} HS code
   !insertmacro ${Action} HSC code
-  !insertmacro ${Action} HTM html
-  !insertmacro ${Action} HTML html
+  !insertmacro ${Action} HTM markup
+  !insertmacro ${Action} HTML markup
   !insertmacro ${Action} HTTP code
-  !insertmacro ${Action} HXX c
+  !insertmacro ${Action} HXX cpp
   !insertmacro ${Action} INF config
   !insertmacro ${Action} INI config
   !insertmacro ${Action} INL c
   !insertmacro ${Action} INO c
-  !insertmacro ${Action} IPP c
+  !insertmacro ${Action} IPP cpp
   !insertmacro ${Action} IPR project
-  !insertmacro ${Action} IXX c
+  !insertmacro ${Action} IXX cpp
   !insertmacro ${Action} J2 markup
   !insertmacro ${Action} JAI code
   !insertmacro ${Action} JAVA java
@@ -226,7 +226,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} LOG text
   !insertmacro ${Action} LPR code
   !insertmacro ${Action} LSP code
-  !insertmacro ${Action} LTX latex
+  !insertmacro ${Action} LTX markup
   !insertmacro ${Action} LUA lua
   !insertmacro ${Action} LUAU lua
   !insertmacro ${Action} M code
@@ -265,7 +265,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} ODIN code
   !insertmacro ${Action} PAS code
   !insertmacro ${Action} PATCH text
-  !insertmacro ${Action} PDF pdf
+  !insertmacro ${Action} PDF text
   !insertmacro ${Action} PHP php
   !insertmacro ${Action} PHP3 php
   !insertmacro ${Action} PHP4 php
@@ -335,7 +335,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} TCL code
   !insertmacro ${Action} TESC code
   !insertmacro ${Action} TESE code
-  !insertmacro ${Action} TEX latex
+  !insertmacro ${Action} TEX markup
   !insertmacro ${Action} TEXTILE markup
   !insertmacro ${Action} TF code
   !insertmacro ${Action} TFTEST code
@@ -343,7 +343,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} THRIFT code
   !insertmacro ${Action} TK code
   !insertmacro ${Action} TOML config
-  !insertmacro ${Action} TPP c
+  !insertmacro ${Action} TPP cpp
   !insertmacro ${Action} TRES config
   !insertmacro ${Action} TS typescript
   !insertmacro ${Action} TSCN config
@@ -362,7 +362,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} VHD code
   !insertmacro ${Action} VHDL code
   !insertmacro ${Action} VIM script
-  !insertmacro ${Action} VUE markup
+  !insertmacro ${Action} VUE vue
   !insertmacro ${Action} WAST code
   !insertmacro ${Action} WAT code
   !insertmacro ${Action} WEBMANIFEST json
@@ -374,16 +374,16 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} WXSS style
   !insertmacro ${Action} XAML markup
   !insertmacro ${Action} XCSCHEME markup
-  !insertmacro ${Action} XHTML html
+  !insertmacro ${Action} XHTML markup
   !insertmacro ${Action} XIB markup
   !insertmacro ${Action} XML markup
   !insertmacro ${Action} XSD markup
   !insertmacro ${Action} XSL markup
   !insertmacro ${Action} XSLT markup
-  !insertmacro ${Action} YAML config
-  !insertmacro ${Action} YML config
-  !insertmacro ${Action} ZIG code
-  !insertmacro ${Action} ZON code
+  !insertmacro ${Action} YAML yaml
+  !insertmacro ${Action} YML yaml
+  !insertmacro ${Action} ZIG zig
+  !insertmacro ${Action} ZON zig
   !insertmacro ${Action} ZSH script
 !macroend
 

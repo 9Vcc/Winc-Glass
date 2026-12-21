@@ -1,10 +1,50 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <title>Winc csharp document</title>
-  <path d="M62 12h102l44 44v174a14 14 0 0 1-14 14H62a14 14 0 0 1-14-14V26a14 14 0 0 1 14-14z" fill="#FFFFFF"/>
-  <path d="M164 12v30a14 14 0 0 0 14 14h30z" fill="#E6EAF0"/>
-  <path d="M62 13.5h101.4l43.1 43.1V230a12.500 12.500 0 0 1-12.500 12.500H62A12.500 12.500 0 0 1 49.500 230V26A12.500 12.500 0 0 1 62 13.500zM164 13.500V42a14 14 0 0 0 14 14h28.500" fill="none" stroke="#B4BAC5" stroke-width="3" stroke-linejoin="round"/>
-  <g fill="#7A3E9D">
-    <path d="M126.17138671875 130.7568359375Q120.80517578125 133.3544921875 112.15771484375 133.3544921875Q100.87841796875 133.3544921875 94.41845703125 126.7236328125Q87.95849609375 120.0927734375 87.95849609375 109.052734375Q87.95849609375 97.294921875 95.2216796875 89.98046875Q102.48486328125 82.666015625 114.07177734375 82.666015625Q121.24951171875 82.666015625 126.17138671875 84.4775390625V95.107421875Q121.24951171875 92.16796875 114.96044921875 92.16796875Q108.05615234375 92.16796875 103.81787109375 96.5087890625Q99.57958984375 100.849609375 99.57958984375 108.2666015625Q99.57958984375 115.3759765625 103.57861328125 119.59716796875Q107.57763671875 123.818359375 114.34521484375 123.818359375Q120.80517578125 123.818359375 126.17138671875 120.673828125Z"/>
-    <path d="M169.30615234375 95.9619140625 167.97314453125 102.1142578125H161.64990234375L159.77001953125 110.5908203125H166.84521484375L165.30712890625 116.7431640625H158.50537109375L155.83935546875 128.5693359375H149.00341796875L151.49853515625 116.7431640625H143.67138671875L141.14208984375 128.5693359375H134.30615234375L136.73291015625 116.7431640625H130.37548828125L131.64013671875 110.5908203125H138.06591796875L139.87744140625 102.1142578125H132.97314453125L134.13525390625 95.9619140625H141.14208984375L143.67138671875 83.7939453125H150.67822265625L148.14892578125 95.9619140625H155.97607421875L158.57373046875 83.7939453125H165.51220703125L162.98291015625 95.9619140625ZM154.74560546875 102.1142578125H146.81591796875L144.93603515625 110.5908203125H152.83154296875Z"/>
+  <defs>
+    <linearGradient id="paper" x1="128" y1="14" x2="128" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F9FAFB"/>
+      <stop offset="1" stop-color="#F1F3F6"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="166" y1="58" x2="210" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DFE4EC"/>
+      <stop offset="1" stop-color="#F2F4F8"/>
+    </linearGradient>
+    <linearGradient id="foldShadow" x1="188" y1="56" x2="188" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0F172A" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#0F172A" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="border" x1="128" y1="14" x2="128" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D4DBE5"/>
+      <stop offset="1" stop-color="#B8C1CE"/>
+    </linearGradient>
+    <linearGradient id="wincBody" x1="480" y1="397" x2="480" y2="731" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#353841"/>
+      <stop offset="1" stop-color="#1A1C22"/>
+    </linearGradient>
+    <linearGradient id="wincMid" x1="382" y1="548" x2="491" y2="583" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A4E59"/>
+      <stop offset="1" stop-color="#2B2E36"/>
+    </linearGradient>
+    <linearGradient id="wincAccent" x1="773" y1="437" x2="686" y2="668" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7EA6FF"/>
+      <stop offset="1" stop-color="#2F5CF0"/>
+    </linearGradient>
+    <clipPath id="page"><path d="M64 14h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V32a18 18 0 0 1 18-18z"/></clipPath>
+  </defs>
+  <path d="M64 19h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V37a18 18 0 0 1 18-18z" fill="#0F172A" opacity="0.05"/>
+  <path d="M64 16h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V34a18 18 0 0 1 18-18z" fill="#0F172A" opacity="0.04"/>
+  <path d="M64 14h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V32a18 18 0 0 1 18-18z" fill="url(#paper)"/>
+  <g clip-path="url(#page)">
+    <path d="M164 56h48v20h-34a14 14 0 0 1-14-14z" fill="url(#foldShadow)"/>
+  </g>
+  <path d="M166 14v30a14 14 0 0 0 14 14h30z" fill="url(#fold)"/>
+  <path d="M64 15.25h101.5L208.75 58.5V224A16.75 16.75 0 0 1 192 240.75H64A16.75 16.75 0 0 1 47.25 224V32A16.75 16.75 0 0 1 64 15.25zM166 15.25V44a14 14 0 0 0 14 14h28.75" fill="none" stroke="url(#border)" stroke-width="2.5" stroke-linejoin="round"/>
+  <g transform="translate(128 118) scale(2.85) translate(-22 -14)"><g transform="translate(22 14) scale(1.000) translate(0 -14)" fill="none" stroke="#5A47B0" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(-11.20 0)" d="M10.2 9A5.4 5.2 0 0 0 5.5 6A5.2 5.4 0 0 0 .3 11.4V16.6A5.2 5.4 0 0 0 5.5 22A5.4 5.2 0 0 0 10.2 19"/><path transform="translate(2.80 0)" d="M3.1 9.2L2.1 18.8M6.5 9.2L5.5 18.8M.5 12.3H7.9M.2 15.7H7.6"/></g></g>
+  <line x1="78" y1="184" x2="178" y2="184" stroke="#E5E9F0" stroke-width="1.5" stroke-linecap="round"/>
+  <g transform="translate(128 212) scale(0.068) translate(-502.5 -563.5)">
+    <path d="M 178 448 C 174 425, 193 405, 219 400 C 253 391, 288 402, 301 429 C 316 464, 339 533, 357 579 L 424 447 C 440 413, 468 398, 504 397 C 547 395, 579 412, 595 445 C 612 481, 636 541, 655 586 L 710 467 C 722 440, 739 430, 759 433 C 790 435, 817 450, 825 474 C 830 487, 823 503, 817 517 L 754 658 C 737 700, 706 729, 664 730 C 618 733, 584 711, 565 671 C 546 628, 529 567, 513 523 L 455 654 C 435 703, 405 729, 364 730 C 318 733, 286 714, 267 679 C 246 640, 209 536, 182 464 C 179 457, 178 452, 178 448 Z" fill="url(#wincBody)"/>
+    <path d="M 357 579 L 424 447 C 429 437, 435 430, 442 427 C 461 423, 479 442, 491 467 C 500 486, 507 506, 513 523 L 450 663 C 437 669, 422 667, 409 662 C 386 653, 371 618, 357 579 Z" fill="url(#wincMid)"/>
+    <path d="M 655 586 L 710 467 C 722 440, 739 430, 759 433 C 790 435, 817 450, 825 474 C 830 487, 823 503, 817 517 L 754 658 C 751 664, 744 667, 736 668 C 714 672, 696 661, 682 645 C 671 632, 662 608, 655 586 Z" fill="url(#wincAccent)"/>
   </g>
 </svg>

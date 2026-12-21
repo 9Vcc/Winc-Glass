@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
   <title>Winc kotlin document, small</title>
-  <path d="M7.500 1.500h12.500l6.500 6.500v20a2.500 2.500 0 0 1-2.500 2.500h-16.500a2.500 2.500 0 0 1-2.500-2.500v-24a2.500 2.500 0 0 1 2.500-2.500z" fill="#FFFFFF" stroke="#AEB5C1" stroke-linejoin="round"/>
-  <path d="M20 1.500v4.500a2 2 0 0 0 2 2h4.500" fill="#E6EAF0" stroke="#AEB5C1" stroke-linejoin="round"/>
-  <g fill="#6F49D8">
-    <path d="M16.4691162109375 16.975H14.3773193359375L12.2342529296875 13.780908203125001Q12.1727294921875 13.688623046875001 12.0394287109375 13.375878906250001H12.0137939453125V16.975H10.3577880859375V9.622949218750001H12.0137939453125V13.099023437500001H12.0394287109375Q12.1009521484375 12.955468750000001 12.2445068359375 12.688867187500001L14.2747802734375 9.622949218750001H16.2486572265625L13.6851806640625 13.129785156250001Z"/>
-    <path d="M22.3343505859375 10.971337890625001H20.2374267578125V16.975H18.5762939453125V10.971337890625001H16.4896240234375V9.622949218750001H22.3343505859375Z"/>
-  </g>
+  <defs>
+    <clipPath id="p"><path d="M7.5 1.5h12.5l6.5 6.5v20a2.5 2.5 0 0 1-2.5 2.5h-16.5a2.5 2.5 0 0 1-2.5-2.5v-24a2.5 2.5 0 0 1 2.5-2.5z"/></clipPath>
+  </defs>
+  <path d="M7.5 1.5h12.5l6.5 6.5v20a2.5 2.5 0 0 1-2.5 2.5h-16.5a2.5 2.5 0 0 1-2.5-2.5v-24a2.5 2.5 0 0 1 2.5-2.5z" fill="#FFFFFF"/>
+  <g clip-path="url(#p)"><rect x="5" y="27.5" width="22" height="3.5" fill="#7246B5" opacity="0.88"/></g>
+  <path d="M20 1.5v4.5a2 2 0 0 0 2 2h4.5" fill="#E6EAF0"/>
+  <path d="M7.5 1.5h12.5l6.5 6.5v20a2.5 2.5 0 0 1-2.5 2.5h-16.5a2.5 2.5 0 0 1-2.5-2.5v-24a2.5 2.5 0 0 1 2.5-2.5zM20 1.5v4.5a2 2 0 0 0 2 2h4.5" fill="none" stroke="#B0B8C5" stroke-linejoin="round"/>
+  <g transform="translate(15.8 17.2) scale(0.49) translate(-22 -14)"><g transform="translate(22 14) scale(1.000) translate(0 -14)" fill="none" stroke="#7246B5" stroke-width="3.60" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(-12.15 0)" d="M1 6V22M9.6 6L1.8 14.2M4.3 12L9.8 22"/><path transform="translate(1.55 0)" d="M.4 6H10.2M5.3 6V22"/></g></g>
 </svg>
