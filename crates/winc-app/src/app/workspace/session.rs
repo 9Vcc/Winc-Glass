@@ -567,16 +567,27 @@ impl App {
     /// 目录 `folder` 开在另一个窗口里时请应用层切到该窗口，返回是否存在已打开 `folder` 的窗口。
     ///
     /// Wayland 上应用不能自行切换窗口：凭本窗口（用户正在操作的窗口）申请的激活令牌切换，令牌
-    /// 发来后再请求（见 `App::activation_token_done`）。合成器不一定照办，可能只把该窗口标记为
+    /// 发来后再请求（见 `App::request_focus`）。合成器不一定照办，可能只把该窗口标记为
     /// 需要注意，因此同时在本窗口说明目录已开在另一个窗口中。
     pub(in crate::app) fn focus_window_with(&mut self, folder: &Path) -> bool {
         let Some(key) = self.link.shared.window_with(folder, self.link.key) else {
             return false;
         };
+        self.request_focus(key);
+        true
+    }
+
+    /// 请求切到编号为 `key` 的窗口；当前窗口已持有焦点时不重复激活。
+    pub(crate) fn request_focus(&mut self, key: crate::winc::WindowKey) {
+        if self.link.key == Some(key)
+            && !self.window.hidden
+            && self.window.handle.as_ref().is_some_and(|w| w.has_focus())
+        {
+            return;
+        }
         self.link
             .shared
             .request(crate::winc::Request::Focus(key, None));
-        true
     }
 
     /// 退出前调用：记录当前目录的现场，以及下次启动时要打开的目录。
