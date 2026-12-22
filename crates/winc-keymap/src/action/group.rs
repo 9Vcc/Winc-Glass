@@ -153,6 +153,7 @@ impl Action {
             | MoveLinesDown
             | CopyLinesUp
             | CopyLinesDown
+            | DuplicateLineOrSelection
             | JoinLines
             | ExpandSelection
             | ShrinkSelection
@@ -296,6 +297,7 @@ impl Action {
             | GitNewWorktree
             | GitSwitchBranch
             | GitNewBranch
+            | GitMergeBranch
             | GitFetch
             | GitPull
             | GitPullRebase
@@ -412,6 +414,7 @@ impl Action {
             | Action::GitNewWorktree
             | Action::GitSwitchBranch
             | Action::GitNewBranch
+            | Action::GitMergeBranch
             | Action::GitFetch
             | Action::GitPull
             | Action::GitPullRebase
