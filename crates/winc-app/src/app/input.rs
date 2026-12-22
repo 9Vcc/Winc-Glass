@@ -114,7 +114,7 @@ impl Overlays {
     }
 
     /// 是否有尚未关闭的系统菜单；Windows 上菜单在窗口内绘制，恒为否。
-    pub(in crate::app) fn has_native_menu(&self) -> bool {
+    pub(crate) fn has_native_menu(&self) -> bool {
         false
     }
 }
