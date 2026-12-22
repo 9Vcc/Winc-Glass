@@ -175,6 +175,12 @@ pub fn has_no_trash(path: &Path) -> bool {
     winc_backend::is_remote(path)
 }
 
+/// 本机的 `path` 是否已不存在（不跟随符号链接）。远端的路径不查询，总是为否。
+pub(crate) fn is_gone(path: &Path) -> bool {
+    !winc_backend::is_remote(path)
+        && winc_backend::fs::symlink_metadata(path).is_err_and(|e| winc_backend::fs::is_absent(&e))
+}
+
 /// 在外部终端中打开 `dir`。
 ///
 /// `app` 是配置中指定的终端程序，未指定时用 `cmd.exe`。
