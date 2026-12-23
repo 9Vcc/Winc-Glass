@@ -45,7 +45,7 @@ pub(crate) struct FrameState {
     /// 帧日志（`WINC_FRAME_LOG`）。
     frame_log: crate::frame_log::FrameLog,
     /// 已呈现的帧数，供测量钩子使用。
-    presented: usize,
+    pub(in crate::app) presented: usize,
     /// 是否需要重新绘制。
     pub(in crate::app) dirty: bool,
     /// 增量重绘状态（局部脏区与滚动位块搬移）。
@@ -169,7 +169,7 @@ pub(crate) struct Opening {
 pub(crate) struct AppLink {
     /// 后台线程和系统回调通过该代理把事件送回事件循环（附带本窗口的编号，见 [`crate::winc`]）；
     /// 测试中没有事件循环，为 `None`。
-    pub(in crate::app) proxy: Option<crate::winc::WindowProxy>,
+    pub(crate) proxy: Option<crate::winc::WindowProxy>,
     /// 本窗口在进程内的编号；测试中单独创建的 `App` 为 `None`。
     pub(crate) key: Option<crate::winc::WindowKey>,
     /// 各窗口共用的状态：其他窗口打开的内容、剪切的文件，以及请求应用层执行的操作。

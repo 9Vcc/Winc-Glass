@@ -347,6 +347,7 @@ impl App {
         if let Some(event) = event {
             self.handle_event(event);
         }
+        self.resume_page_close();
         self.update_ime_area();
     }
 

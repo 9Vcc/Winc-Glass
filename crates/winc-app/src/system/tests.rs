@@ -15,3 +15,26 @@ fn files_on_a_remote_host_are_not_handed_to_local_programs() {
     refused(move_to_trash(&file));
     refused(open_terminal(file.parent().unwrap(), None));
 }
+
+#[test]
+fn open_url_distinguishes_unsupported_scheme_from_invalid_address() {
+    let scheme = open_url("file:///etc/passwd").unwrap_err();
+    assert_eq!(scheme.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        scheme.to_string(),
+        winc_i18n::t!("common-link-scheme-not-allowed")
+    );
+    for bad in [
+        "https://example.com/a b",
+        "https://example.com/\"bad",
+        "https://example.com/a\\b",
+    ] {
+        let err = open_url(bad).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{bad}");
+        assert_eq!(
+            err.to_string(),
+            winc_i18n::t!("common-link-invalid"),
+            "{bad}"
+        );
+    }
+}

@@ -147,6 +147,9 @@ impl App {
                     );
                 } else if doc.terminal {
                     icons::terminal(frame, (x + w / 2.0, y + h / 2.0), monochrome, clip);
+                } else if crate::app::plugins::page_input::is_page(doc) {
+                    let center = (x + w / 2.0, y + h / 2.0);
+                    self.draw_page_tab_icon(frame, doc, center, monochrome, clip);
                 } else {
                     let (glyph, color) = self
                         .palette
@@ -164,6 +167,6 @@ impl App {
         if block::is_block_menu(items) {
             return Some(MenuIcon::Writing(crate::icons::WritingGlyph::Callout));
         }
-        super::present::submenu_lead(items).and_then(|c| self.menu_icon_kind(c))
+        super::submenu_lead(items).and_then(|c| self.menu_icon_kind(c))
     }
 }

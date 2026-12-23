@@ -11,6 +11,8 @@ pub mod fs;
 pub mod host_path;
 pub mod local;
 mod path;
+#[cfg(unix)]
+pub mod process;
 pub mod remote;
 mod target;
 #[cfg(any(test, feature = "test-support"))]
