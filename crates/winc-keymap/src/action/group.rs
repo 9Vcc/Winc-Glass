@@ -246,6 +246,8 @@ impl Action {
             | ThemeLight
             | ThemeDark
             | ToggleStickyScroll
+            | ScrollLineUp
+            | ScrollLineDown
             | ToggleVimMode
             | ToggleWordWrap
             | ToggleMinimap

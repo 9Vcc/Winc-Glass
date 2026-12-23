@@ -180,6 +180,8 @@ pub const ACTIONS: &[Action] = {
         InsertLineBelow,
         InsertLineAbove,
         ScrollToCenter,
+        ScrollLineUp,
+        ScrollLineDown,
         IndentLines,
         OutdentLines,
         MoveLinesUp,
