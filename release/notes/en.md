@@ -1,3 +1,16 @@
+## 0.3.802 · 2026-12-23
+
+### What's changed
+
+- Merged upstream Winc updates through PR #2557 (upstream 0.3.1030), including the redesigned file-association icon set with 12 new language icons (C++, C#, Java, Kotlin, Swift, PHP, Ruby, SQL, Lua, YAML, Vue and Zig), QML syntax and language-server support, and the Angular template language; removed the app icon switcher and built-in Traditional Chinese interface.
+- Added terminal split panes (right or below), dragging changed files from the Git commit view into terminals, remote terminals over the editor connection on Windows, terminal file checks, and smoother precision-touchpad scrolling.
+- Added comparing two marked tabs, opening the file-tree Space selection in preview, an open editors sidebar with persisted recent files, auto-fetching all workspace repositories, opening untracked files from the commit view, a Git branch merge command, commit file diffs from blame, search within open files with stop/progress controls, symlink-following search and scoped Find in Folder.
+- Added plugin sidebar buttons and built-in buttons in plugin bars, debug panel improvements (open from the tab bar, generate debug configurations, language-server Problems panel with an opt-in language services setting), font menu previews rendered in their own typeface, HTTP JSON response formatting, and IDEA-scheme column selection and duplicate-selection shortcuts.
+- Improved preview and editor behavior: readable tall images, Markdown heading jump highlighting and return-to-position, nested code fences, table math boundaries, semantic highlighting in sticky scroll rows, indent-guide settings, multi-paragraph prose formatting, and HTML/JSON/QML language support.
+- Upgraded cpui-render to 0.4.3 while keeping the local Glass transparency patch, and refreshed bundled syntax and language support.
+- Fixed Windows issues including update restart loops and MSI verification, Windows 11 custom-titlebar DWM alignment, minimized-window frame drawing, shortcut AppUserModelID saving, Python interpreter configuration for built-in language servers, backup retries, auto-save revision caching, tab-limit redraws, and untitled-file name/language preservation after failed save rollback.
+- Kept the Winc Glass customizations: Windows-only build, transparent glass theme, signed JSON update manifests with GitHub and CNB sources, installer and file-type icon mappings, and removal of macOS/Linux/WSL support.
+
 ## 0.3.801 · 2026-12-21
 
 ### What's changed
