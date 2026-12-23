@@ -278,7 +278,7 @@ LangString WincRunning ${LANG_TRADCHINESE} "Winc 正在執行。請關閉所有 
   !insertmacro ${Action} PLIST markup
   !insertmacro ${Action} PM code
   !insertmacro ${Action} POD code
-  !insertmacro ${Action} PODSPEC ruby
+  !insertmacro ${Action} PODSPEC code
   !insertmacro ${Action} PP code
   !insertmacro ${Action} PRISMA code
   !insertmacro ${Action} PROLOG code
