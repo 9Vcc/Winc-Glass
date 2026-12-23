@@ -221,7 +221,7 @@ impl Shell {
                 let mut exec = args
                     .iter()
                     .fold(Exec::new(bytes), |exec, arg| exec.arg(arg));
-                let host = remote_env::tool_env(root, true);
+                let host = remote_env::tool_env(root);
                 exec = (host.iter().chain(env)).fold(exec, |exec, (k, v)| exec.env(k, v));
                 remote_spawn(root, &exec.keep_stdin())
             }

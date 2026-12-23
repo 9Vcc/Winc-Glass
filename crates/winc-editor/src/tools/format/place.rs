@@ -198,7 +198,7 @@ impl Formatter {
         self.forget_tools();
         match place {
             ToolPlace::Local => self.0.shell.refresh(),
-            ToolPlace::Remote(target) => crate::remote_env::forget_login_path(target),
+            ToolPlace::Remote(target) => crate::remote_env::forget_login_env(target),
         }
     }
 
