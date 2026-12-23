@@ -589,7 +589,14 @@ impl App {
             UserEvent::PluginFiles(ask, result) => self.plugin_files_picked(&ask, result),
             UserEvent::ProjectIconSaved(result) => self.project_icon_saved(result),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
-            UserEvent::Searched => self.poll_global(),
+            UserEvent::Searched => {
+                self.poll_global();
+                if self.search_dialog.preview.is_loading()
+                    || self.overlays.picker.preview.0.is_loading()
+                {
+                    self.request_redraw();
+                }
+            }
             UserEvent::Definitions => {
                 self.poll_definitions();
                 self.poll_lsp_places();
