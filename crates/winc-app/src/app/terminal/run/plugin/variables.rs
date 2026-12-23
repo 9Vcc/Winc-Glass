@@ -368,6 +368,7 @@ mod tests {
             args: vec!["${file:path}".into()],
             cwd: Some("${file:dir}/out".into()),
             env: vec![("LABEL".into(), "${setting:label}".into())],
+            ..RunConfig::default()
         };
         let dir = Path::new("/work/with space");
         let resolved = resolve(
@@ -439,8 +440,7 @@ mod tests {
             name: "Export".into(),
             command: "tool ${files:paths} \"${files:names}\"".into(),
             args: vec!["before".into(), "${files:paths}".into(), "after".into()],
-            cwd: None,
-            env: Vec::new(),
+            ..RunConfig::default()
         };
         let paths = [
             Path::new("/work/a file.txt"),
@@ -511,8 +511,7 @@ mod tests {
             args: ["${setting:opt}", "${input:off}", "-x${file:path}"]
                 .map(Into::into)
                 .into(),
-            cwd: None,
-            env: Vec::new(),
+            ..RunConfig::default()
         };
         // 直接启动、写成 SSH 中 shell 的一个词，以及经 shell 运行时，展开的各项都是参数。
         for (shell, spawned, kind) in [
@@ -627,8 +626,7 @@ mod tests {
             args: ["${setting:std}", "-std=${setting:std}"]
                 .map(Into::into)
                 .into(),
-            cwd: None,
-            env: Vec::new(),
+            ..RunConfig::default()
         };
         let resolved = resolve(
             (&run, false, false),
@@ -673,8 +671,7 @@ mod tests {
             args: ["${input:none}", "${setting:warn}", "a.c"]
                 .map(Into::into)
                 .into(),
-            cwd: None,
-            env: Vec::new(),
+            ..RunConfig::default()
         };
         for (shell, spawned, kind) in [
             (false, true, ShellKind::Posix),
