@@ -180,6 +180,7 @@ impl App {
                 outline: OutlineState::default(),
                 open_editors: Default::default(),
                 sections: Default::default(),
+                sizes_due: false,
             },
             scroll: crate::app::scroll::ScrollState {
                 bars: Scrollbars::default(),
@@ -300,7 +301,6 @@ impl App {
         if needs_rescan {
             app.rescan_tree(|_| {});
         }
-        app.load_changelists_from_state();
         app.prepare_remote_servers(true);
         app.refresh_project_icon();
         app

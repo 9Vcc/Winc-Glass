@@ -97,6 +97,18 @@ impl Target {
         &self.0
     }
 
+    /// 返回用于界面提示与标签页的名称：SSH 目标为自身，Docker 目标为 `Docker: <容器>` 或
+    /// `Docker: <容器>@<主机>`。
+    pub fn display_name(&self) -> Cow<'_, str> {
+        let Some((container, host)) = self.container() else {
+            return Cow::Borrowed(&self.0);
+        };
+        Cow::Owned(match host {
+            Some(host) => format!("Docker: {container}@{}", host.as_str()),
+            None => format!("Docker: {container}"),
+        })
+    }
+
     /// 返回主机部分，可直接作为 `ssh` 的主机参数；IPv6 地址不带方括号。
     pub fn host(&self) -> Cow<'_, str> {
         let host = split(&self.0).0;

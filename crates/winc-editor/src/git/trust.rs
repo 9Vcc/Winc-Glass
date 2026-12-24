@@ -26,6 +26,9 @@ const RISKY_KEYS: &[&str] = &[
     "credential.*.helper",
     "gpg.program",
     "gpg.*.program",
+    "gpg.ssh.defaultkeycommand",
+    "hook.*.command",
+    "gc.recentobjectshook",
     "filter.*.clean",
     "filter.*.smudge",
     "filter.*.process",
@@ -144,10 +147,14 @@ pub(super) fn parse_risks(
 /// 名为 `name` 的文件是否可能被 `git` 作为钩子运行。
 ///
 /// `git` 只运行与钩子同名的文件，钩子名中没有 `.`（见 githooks(5)）；Windows 上的 `git` 还会
-/// 运行加上 `.exe` 的同名文件。`pre-commit.sample`、`pre-push.bak` 这类文件不会运行。不按已知
-/// 钩子名的列表判断，以免 `git` 新增的钩子不被计入。
+/// 运行加上 `.exe`（不分大小写）的同名文件。`pre-commit.sample`、`pre-push.bak` 这类文件不会
+/// 运行。不按已知钩子名的列表判断，以免 `git` 新增的钩子不被计入。
 fn hook_name(name: &str) -> bool {
-    let name = name.strip_suffix(".exe").unwrap_or(name);
+    let split = (name.len().checked_sub(4)).and_then(|at| name.split_at_checked(at));
+    let name = match split {
+        Some((stem, extension)) if extension.eq_ignore_ascii_case(".exe") => stem,
+        _ => name,
+    };
     !name.is_empty() && !name.contains('.')
 }
 

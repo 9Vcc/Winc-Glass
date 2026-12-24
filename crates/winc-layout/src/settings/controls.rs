@@ -352,6 +352,7 @@ impl Setting {
             Setting::Updates
             | Setting::KeyMatches
             | Setting::InstallPlugin
+            | Setting::PluginCategory
             | Setting::CommunityLoad
             | Setting::CommunityRefresh
             | Setting::CommunityRetry
