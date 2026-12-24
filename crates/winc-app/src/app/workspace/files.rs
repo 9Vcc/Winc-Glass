@@ -339,7 +339,7 @@ impl App {
         ) {
             return;
         }
-        self.open_file_text(path, preview, new, opened, None);
+        self.open_file_text_resolved(path, preview, new, opened, None);
     }
 
     /// 在文本编辑器中打开文件 `path`，不经过插件页面。文件已在标签中打开时切换过去。
@@ -349,6 +349,17 @@ impl App {
 
     /// 同 [`Self::open_file`]，文件总在文本编辑器中打开。
     pub(in crate::app) fn open_file_text(
+        &mut self,
+        path: &Path,
+        preview: bool,
+        new: bool,
+        opened: Option<winc_editor::Opened>,
+        origin: Option<OpenOrigin>,
+    ) {
+        self.open_file_text_resolved(path, preview, new, opened, origin);
+    }
+
+    fn open_file_text_resolved(
         &mut self,
         path: &Path,
         preview: bool,
