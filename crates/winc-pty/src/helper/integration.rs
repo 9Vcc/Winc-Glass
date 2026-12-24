@@ -5,7 +5,122 @@
 //! 进程，启动前内容不一致时重写；写不进去或不认识的 shell 不注入，只是没有命令块。每个 shell
 //! 另获一个随机数（`WINC_NONCE`，脚本读取后即删除），报告命令行时附带。
 
+use std::fs;
 use std::io;
+use std::path::Path;
+
+use winc_pty::scripts::{BASH, FISH, PYTHON, ZSH};
+
+/// 环境变量表，每项是（键，值）。
+type Env = Vec<(Vec<u8>, Vec<u8>)>;
+
+/// 为 Git for Windows 或 MSYS2 中的 shell 准备注入，规则与 Unix 上相同。
+///
+/// 返回脚本报告命令行时附带的随机数。`program` 和 `args` 不是进入交互式 shell 的命令，或脚本
+/// 目录 `dir` 不以盘符开头时不注入，返回 `None`。调用方已确认 `program` 属于这样的安装。
+#[cfg(windows)]
+pub fn inject_msys(
+    dir: &[u8],
+    program: &[u8],
+    args: &mut Vec<Vec<u8>>,
+    env: &mut Env,
+) -> Option<String> {
+    let (name, at) = winc_pty::msys::shell(program, args)?;
+    let dir = String::from_utf8_lossy(dir).into_owned();
+    let shown = winc_pty::msys::posix_path(&dir)?;
+    // bash 的登录参数由 `prepare` 换成 `--rcfile`，其他 shell 的参数不变。
+    let rest = args.split_off(at);
+    let mut login = name == b"bash" && rest.iter().any(|arg| arg.contains(&b'l'));
+    let nonce = prepare(
+        name,
+        Path::new(&dir),
+        shown.as_bytes(),
+        args,
+        &mut login,
+        env,
+    );
+    if nonce.is_some() {
+        if name == b"bash" {
+            args.push(b"-i".to_vec());
+        } else {
+            args.extend(rest);
+        }
+        // 集成脚本只识别 Unix 布局的 Python 环境，这里的 shell 不自动加载。
+        take(env, b"WINC_PYTHON_ENV");
+        set(env, b"WINC_PYTHON", b"0".to_vec());
+    } else {
+        args.extend(rest);
+    }
+    nonce
+}
+
+/// 为名为 `name` 的 shell 写好脚本，改 `env`、`args`、`login`，返回随机数。
+///
+/// `dir` 是写入脚本的目录，`shown` 是 shell 中使用的写法。不认识的 shell 和写入失败时返回
+/// `None`，各参数不变。
+#[cfg(any(unix, windows))]
+fn prepare(
+    name: &[u8],
+    dir: &Path,
+    shown: &[u8],
+    args: &mut Vec<Vec<u8>>,
+    login: &mut bool,
+    env: &mut Env,
+) -> Option<String> {
+    let scripts = match name {
+        b"zsh" => ZSH,
+        b"bash" => BASH,
+        b"fish" => FISH,
+        _ => return None,
+    };
+    if let Err(error) = write_scripts(dir, scripts).and_then(|()| write_scripts(dir, PYTHON)) {
+        eprintln!(
+            "winc-pty: 无法写入 shell 集成脚本（{}）：{error}",
+            dir.display()
+        );
+        return None;
+    }
+    let nonce = match nonce() {
+        Ok(nonce) => nonce,
+        Err(error) => {
+            eprintln!("winc-pty: 无法生成 shell 集成的随机数：{error}");
+            return None;
+        }
+    };
+    set(env, b"WINC_NONCE", nonce.clone().into_bytes());
+    let path = |relative: &str| [shown, b"/", relative.as_bytes()].concat();
+
+    match name {
+        b"zsh" => {
+            if let Some(old) = take(env, b"ZDOTDIR") {
+                set(env, b"WINC_ZDOTDIR", old);
+            }
+            set(env, b"ZDOTDIR", path("zsh"));
+        }
+        b"bash" => {
+            // 登录 shell 不读 --rcfile，改成非登录启动，脚本里替它读登录 shell 的文件。
+            if *login {
+                *login = false;
+                set(env, b"WINC_BASH_LOGIN", b"1".to_vec());
+            }
+            args.extend([b"--rcfile".to_vec(), path("bash/winc.bash")]);
+        }
+        _ => {
+            let mut dirs = path("fish");
+            dirs.push(b':');
+            match take(env, b"XDG_DATA_DIRS") {
+                Some(old) => {
+                    dirs.extend_from_slice(&old);
+                    set(env, b"WINC_XDG_DATA_DIRS", old);
+                }
+                // 没设时用 fish 的默认值；winc 的目录加在前面，默认值仍然保留。
+                None => dirs.extend_from_slice(b"/usr/local/share:/usr/share"),
+            }
+            set(env, b"XDG_DATA_DIRS", dirs);
+        }
+    }
+    Some(nonce)
+}
 
 /// 为经 `ssh` 在远端主机上启动的 shell 准备注入：`args` 的最后一项（在远端运行的命令）里有
 /// [`winc_pty::scripts::REMOTE_NONCE`] 时，把最后一处换成新生成的随机数并返回它。
@@ -63,6 +178,56 @@ fn random_bytes() -> io::Result<[u8; 16]> {
         return Err(io::Error::other(format!("BCryptGenRandom: {status:#x}")));
     }
     Ok(bytes)
+}
+
+/// 内容不同的脚本重写一遍。
+///
+/// 先写入同目录的临时文件再改名，同时启动的 shell 不会读到未写完的脚本。换行符统一为 LF（见
+/// [`winc_pty::scripts::unix_lines`]），与写到远端主机上的相同。
+fn write_scripts(dir: &Path, scripts: &[(&str, &str)]) -> io::Result<()> {
+    for (relative, content) in scripts {
+        let path = dir.join(relative);
+        let content = winc_pty::scripts::unix_lines(content);
+        if fs::read(&path).is_ok_and(|old| old == content.as_bytes()) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let temp = path.with_extension(format!("tmp{}", std::process::id()));
+        fs::write(&temp, content.as_bytes())?;
+        fs::rename(&temp, &path)?;
+    }
+    Ok(())
+}
+
+fn same_key(a: &[u8], b: &[u8]) -> bool {
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+fn take(env: &mut Env, key: &[u8]) -> Option<Vec<u8>> {
+    let mut found = None;
+    let mut i = 0;
+    while i < env.len() {
+        if same_key(&env[i].0, key) {
+            let (_, value) = env.remove(i);
+            if found.is_none() {
+                found = Some(value);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+fn set(env: &mut Env, key: &[u8], value: Vec<u8>) {
+    take(env, key);
+    env.push((key.to_vec(), value));
 }
 
 #[cfg(test)]
