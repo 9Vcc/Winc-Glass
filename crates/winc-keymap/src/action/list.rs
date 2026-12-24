@@ -97,6 +97,7 @@ pub const ACTIONS: &[Action] = {
         FocusTab7,
         FocusTab8,
         FocusTab9,
+        SelectLastTab,
         SwitchTab,
         SwitchTabBack,
         SplitRight,
