@@ -194,17 +194,15 @@ fn over_ssh() {
     let visit = |folder| {
         open(
             &target,
+            true,
+            winc_config::UpdateSource::GitHub,
             folder,
-            Session {
-                integrate: true,
-                source: winc_config::UpdateSource::GitHub,
-                on_progress: &progress,
-                on_failure: &failed,
-                listener: None,
-                notify: None,
-                abort: &abort,
-                report: &report,
-            },
+            None,
+            None,
+            &abort,
+            &report,
+            &progress,
+            &failed,
         )
     };
     let home = visit("~").unwrap().into_folder();

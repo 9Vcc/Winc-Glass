@@ -20,7 +20,7 @@ mod shell_setup;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -508,41 +508,23 @@ enum Signal {
 /// 连接状况变化的通知。
 type Notify = Arc<dyn Fn(Signal) + Send + Sync>;
 
-/// 建立连接和打开远端目录共用的参数。
-struct Session<'a> {
-    /// 是否在远端主机上写终端集成脚本。
+/// 建立到 `target` 的连接并登记。`ssh` 的输入请求交给 `login` 中的端点，没有时不允许它提问，其中的
+/// 标志是 `Passwords::filled`。连接状况变化时调用 `notify`。
+#[allow(clippy::too_many_arguments)]
+fn connect(
+    target: &Target,
     integrate: bool,
-    /// 下载远端服务进程所用的更新来源。
     source: winc_config::UpdateSource,
-    /// 下载远端服务进程时汇报进度。
-    on_progress: &'a programs::Progress,
-    /// 下载失败时记下原因。
-    on_failure: &'a Arc<Mutex<Option<programs::FailedDownload>>>,
-    /// `ssh` 的输入请求交给它；没有时不允许它提问。
-    listener: Option<&'a Listener>,
-    /// 连接状况变化时调用它。
-    notify: Option<&'a Notify>,
-    /// 取消连接。
-    abort: &'a remote::Abort,
-    /// 报告连接到达的阶段。
-    report: &'a dyn Fn(Stage),
-}
-
-/// 建立到 `target` 的连接并登记。
-fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
-    let Session {
-        integrate,
-        source,
-        on_progress,
-        on_failure,
-        listener,
-        notify,
-        abort,
-        report,
-    } = *session;
+    login: Option<(&Listener, &AtomicBool)>,
+    notify: Option<&Notify>,
+    abort: &remote::Abort,
+    report: &dyn Fn(Stage),
+    on_progress: programs::Progress,
+    on_failure: Arc<Mutex<Option<programs::FailedDownload>>>,
+) -> Result<(), String> {
     let deploy = Deploy {
         dir: hosts::server_dir(target).unwrap_or_default(),
-        programs: programs::programs(source, Arc::clone(on_progress), Arc::clone(on_failure)),
+        programs: programs::programs(source, on_progress, on_failure),
     };
     if deploy.programs.is_empty() {
         return Err(t!("workspace-remote-no-server").to_owned());
@@ -550,8 +532,8 @@ fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
     let _connecting = remote::Connecting::begin(target);
     let askpass = target
         .ssh_target()
-        .and_then(|_| listener.and_then(Listener::askpass));
-    // 探测间隔和连接时限只在用户没有为该主机设置时添加，不覆盖用户的设置；本机容器不经 ssh。
+        .and_then(|_| login.and_then(|(listener, _)| listener.askpass()));
+    // 探测间隔和连接时限只在用户没有为该主机设置时添加，不覆盖用户的设置。本机容器和 WSL 不经 ssh。
     let options = match target.ssh_target() {
         Some(ssh_host) => remote::Ssh {
             batch: askpass.is_none(),
@@ -561,11 +543,12 @@ fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
     };
     let prepare = |mut command: Command| {
         if let Some(askpass) = &askpass {
-            // `SSH_ASKPASS_REQUIRE` 使 `ssh` 不依赖 `DISPLAY` 和控制终端。
+            // `SSH_ASKPASS_REQUIRE` 使 `ssh` 不依赖控制终端。
             command
                 .env("SSH_ASKPASS", &askpass.program)
                 .env("SSH_ASKPASS_REQUIRE", "force")
                 .env(ASKPASS_ENDPOINT, &askpass.endpoint);
+            remote::set_askpass_display(&mut command);
         }
         command
     };
@@ -601,6 +584,10 @@ fn connect(target: &Target, session: &Session<'_>) -> Result<(), String> {
     };
     let connection = match deployed {
         Err(ConnectError::Windows(shell)) => {
+            // 探测时的登录已经成功，再次登录时保存的密码仍可自动填入一次。
+            if let Some((_, filled)) = login {
+                filled.store(false, Ordering::Relaxed);
+            }
             let command = deploy
                 .windows_ssh_command(target, options)
                 .map_err(|e| e.to_string())?;
@@ -763,8 +750,19 @@ fn turn(target: &Target) -> Arc<Mutex<()>> {
 }
 
 /// 连接 `target`（已有连接时沿用）并取得 `folder` 的虚拟路径。
-fn open(target: &Target, folder: &str, session: Session<'_>) -> Outcome {
-    let abort = session.abort;
+#[allow(clippy::too_many_arguments)]
+fn open(
+    target: &Target,
+    integrate: bool,
+    source: winc_config::UpdateSource,
+    folder: &str,
+    login: Option<(&Listener, &AtomicBool)>,
+    notify: Option<&Notify>,
+    abort: &remote::Abort,
+    report: &dyn Fn(Stage),
+    on_progress: &programs::Progress,
+    on_failure: &Arc<Mutex<Option<programs::FailedDownload>>>,
+) -> Outcome {
     if abort.is_aborted() {
         return Err(t!("workspace-remote-canceled").to_owned());
     }
@@ -781,13 +779,33 @@ fn open(target: &Target, folder: &str, session: Session<'_>) -> Outcome {
     };
     let existing = remote::is_connected(target);
     if !existing {
-        connect(target, &session)?;
+        connect(
+            target,
+            integrate,
+            source,
+            login,
+            notify,
+            abort,
+            report,
+            Arc::clone(on_progress),
+            Arc::clone(on_failure),
+        )?;
     }
     match resolve(target, folder, abort) {
         Ok(outcome) => outcome,
         // 沿用的连接已经中断：重新连接一次。用户取消之后不再连接。
         Err(_) if existing && !abort.is_aborted() => {
-            connect(target, &session)?;
+            connect(
+                target,
+                integrate,
+                source,
+                login,
+                notify,
+                abort,
+                report,
+                Arc::clone(on_progress),
+                Arc::clone(on_failure),
+            )?;
             resolve(target, folder, abort).map_err(|e| e.to_string())?
         }
         Err(error) => Err(error.to_string()),
@@ -1142,6 +1160,7 @@ impl App {
                 Arc::new(notify) as Notify
             });
             let passwords = passwords::Passwords::new(target.as_str(), allowed);
+            let filled = Arc::clone(&passwords.filled);
             let listener = match wake {
                 Some(proxy) if !quiet => Listener::bind(false, move |question| {
                     if let Some(question) = passwords.screen(question) {
@@ -1171,17 +1190,19 @@ impl App {
                     let _ = proxy.send_event(UserEvent::RemoteStage);
                 }
             });
-            let session = Session {
+            let login = listener.as_ref().map(|listener| (listener, &*filled));
+            let outcome = open(
+                &target,
                 integrate,
                 source,
-                on_progress: &on_progress,
-                on_failure: &failed_download,
-                listener: listener.as_ref(),
-                notify: notify.as_ref(),
-                abort: &abort,
-                report: &report,
-            };
-            let outcome = open(&target, &folder, session);
+                &folder,
+                login,
+                notify.as_ref(),
+                &abort,
+                &report,
+                &on_progress,
+                &failed_download,
+            );
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
         });
     }

@@ -125,7 +125,9 @@ fn which_with_extensions(args: Vec<OsString>, out: &mut dyn Write, exact: bool) 
     let dirs = std::env::var_os("PATH").unwrap_or_default();
     let extensions: Vec<String> = {
         let known = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        std::iter::once(String::new())
+        // 名称没有扩展名时不找同名的文件：它是 `sh` 脚本一类，不能直接启动。
+        let plain = exact || Path::new(name).extension().is_some();
+        (plain.then(String::new).into_iter())
             .chain(
                 known
                     .split(';')

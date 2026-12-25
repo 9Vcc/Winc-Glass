@@ -571,6 +571,7 @@ impl App {
             self.auto_save_all();
             // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
             self.vim_persist();
+            self.window.session_due = true;
             self.hand_tree_drag_out();
             self.drop_drags();
         }

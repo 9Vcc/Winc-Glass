@@ -58,7 +58,7 @@ impl App {
         let lines: Vec<String> = if relative {
             paths.iter().filter_map(|p| self.relative_path(p)).collect()
         } else {
-            paths.iter().map(|p| path_to_copy(p)).collect()
+            paths.iter().map(|p| winc_backend::host_text(p)).collect()
         };
         let lines = lines.iter().map(|line| separator.apply(line)).collect();
         let notice = if relative {
@@ -110,7 +110,7 @@ impl App {
         let path = (!absolute)
             .then(|| self.relative_path(&path))
             .flatten()
-            .unwrap_or_else(|| path_to_copy(&path));
+            .unwrap_or_else(|| winc_backend::host_text(&path));
         let reference = if last > first {
             format!("{path}:{}-{}", first + 1, last + 1)
         } else {
