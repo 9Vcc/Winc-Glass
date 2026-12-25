@@ -602,6 +602,12 @@ impl App {
             UserEvent::PluginFiles(ask, result) => self.plugin_files_picked(&ask, result),
             UserEvent::ProjectIconSaved(result) => self.project_icon_saved(result),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
+            UserEvent::TerminalLinkResolved(path, is_dir) => {
+                self.open_terminal_resolved(path, is_dir);
+            }
+            UserEvent::ProjectConfigReady(path, result) => {
+                self.project_config_ready(path, result);
+            }
             UserEvent::Searched => {
                 self.poll_global();
                 if self.search_dialog.preview.is_loading()
