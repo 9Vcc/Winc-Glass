@@ -3012,6 +3012,7 @@ dependencies = [
  "png",
  "pulldown-cmark",
  "roxmltree",
+ "tiff",
  "winc-backend",
  "winc-core",
  "winc-i18n",
