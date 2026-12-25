@@ -1,3 +1,9 @@
+## 0.3.804 · 2026-12-25
+
+### What's changed
+
+- Fixed Glass window rendering in maximized and fullscreen states on Windows: the layered presenter now covers the whole window rectangle and aligns the client area within it, so the UI is no longer confined to the old top-left region while the acrylic backdrop fills the rest of the screen.
+
 ## 0.3.803 · 2026-12-25
 
 ### What's changed
