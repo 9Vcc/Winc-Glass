@@ -627,6 +627,7 @@ impl App {
             | UserEvent::TerminalEnvironment
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
+            | UserEvent::VimPathsListed
             | UserEvent::FolderListed
             | UserEvent::LinkFolderListed
             | UserEvent::WatcherStarted
