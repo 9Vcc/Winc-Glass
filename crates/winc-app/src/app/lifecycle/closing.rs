@@ -1189,6 +1189,7 @@ impl App {
             self.drop_empty_pane();
             self.forget_closed_panes();
             self.lsp_documents_changed();
+            self.watch_document_dirs();
             if closing && self.editor.workspace.is_none() && self.editor.documents.is_empty() {
                 self.remember_session();
             }
@@ -1211,6 +1212,7 @@ impl App {
         if let Some(doc) = self.editor.close(index) {
             self.forget_preview_tab(doc.id);
             self.lsp_documents_changed();
+            self.watch_document_dirs();
             self.http.responses.remove(&doc.id);
             self.cancel_load(doc.id);
             self.forget_git_document(doc.id, doc.path.as_deref());
