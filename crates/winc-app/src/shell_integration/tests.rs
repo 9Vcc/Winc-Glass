@@ -149,3 +149,48 @@ fn registering_default_apps_writes_no_default_program() {
     let command = registry.value(r"Software\Classes\winc.file\shell\open\command", "");
     assert_eq!(command, Some(r#""C:\Portable\winc.exe" "%1""#));
 }
+
+#[test]
+fn registering_default_apps_uses_the_types_own_progid() {
+    let mut registry = Fake::default();
+    for class in ["winc.GITIGNORE", "winc.LOCK"] {
+        registry.0.insert(
+            (
+                false,
+                format!(r"Software\Classes\{class}\shell\open\command"),
+            ),
+            BTreeMap::new(),
+        );
+    }
+    register_default_apps(
+        &mut registry,
+        Path::new(r"C:\Program Files\Winc\winc.exe"),
+        capability_description(Locale::ZhCn),
+    );
+
+    let files = format!(r"{CAPABILITIES}\FileAssociations");
+    assert_eq!(registry.value(&files, ".gitignore"), Some("winc.GITIGNORE"));
+    assert_eq!(registry.value(&files, ".lock"), Some("winc.LOCK"));
+}
+
+#[test]
+fn file_types_match_the_installer() {
+    let nsi = include_str!("../../../../release/windows/installer.nsi");
+    let block = nsi
+        .split_once("!macro ForEachFileType Action")
+        .expect("installer file type macro")
+        .1;
+    let block = block
+        .split_once("!macroend")
+        .expect("installer file type macro end")
+        .0;
+    let mut installer: Vec<&str> = block
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("!insertmacro ${Action} "))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    let mut registered = FILE_TYPES.to_vec();
+    installer.sort_unstable();
+    registered.sort_unstable();
+    assert_eq!(registered, installer);
+}
