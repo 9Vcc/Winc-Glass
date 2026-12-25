@@ -1,3 +1,16 @@
+## 0.3.803 · 2026-12-25
+
+### What's changed
+
+- Merged upstream Winc updates through PR #2873 (upstream 0.3.1030), including the code plugin runtime with declarative pages, panels, sidebar sections and document views, completions, LSP requests, diagnostics, formatting and commands, terminal integration, file pages, project listing, plugin file icons and strict sandboxing/permissions.
+- Added Git Bash and MSYS2 shell integration on Windows, moved file watching to notify 9 with reliable rescans after dropped events, and fixed Windows file sharing/replacement, default-app opening, portable AppUserModelID grouping, session handling and safe saving.
+- Added three-pane merge editing, diff ruler and blame improvements, aligned unchanged diff regions, diff caret/search highlights and single-file Git history, submodule diff revert, Git ignored repositories, branch favorites, commit/merge menus and richer staging actions.
+- Added a visual project icon grid dialog with 48 built-in icons and color palettes, tab-bar navigation, comparing marked tabs, recent-file and session persistence, editor formatting previews, font/menu polish, Markdown TOC resizing/table fixes and smoother editor scrolling.
+- Added LSP format-on-save, folding, linked editing and diagnostics improvements, usages preview, AI API key settings, plugin/Python/Vue/TypeScript language-server fixes, and faster, lower-memory search and preview pipelines.
+- Added pinyin command palette matching, custom theme `tintedRows`, Vim block-paste undo and visual-mode paste fixes, PDF original-color toggle, rich HTML copy, and configurable indent-guide and terminal line-scroll settings.
+- Added Windows-specific fixes for background default-app opening, registry PATH refresh in terminals, precise save identity checks, permission-safe saves, and improved remote deployment/SSH diagnostics.
+- Kept Winc Glass customizations: Windows-only build without WSL/macOS/Linux support, glass transparency with the patched cpui-render, signed JSON update manifests with GitHub/CNB sources, custom installer/icon mappings and English/Simplified Chinese built-in UI.
+
 ## 0.3.802 · 2026-12-23
 
 ### What's changed
