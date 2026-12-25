@@ -22,6 +22,7 @@ mod key_when;
 mod lifecycle;
 mod overflow;
 mod page;
+mod palette;
 mod runs;
 mod secrets;
 mod snippets;

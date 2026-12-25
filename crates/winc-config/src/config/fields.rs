@@ -1289,6 +1289,7 @@ pub(super) const FORMAT: &[Field] = &[
         write: |config| commands_json(&config.format_commands),
     },
     bool_field!("fixOnSave", fix_on_save),
+    bool_field!("organizeImportsOnSave", organize_imports_on_save),
     Field {
         key: "fixCommands",
         hint: Hint::Object,
