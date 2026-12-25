@@ -1,3 +1,9 @@
+## 0.3.805 · 2026-12-26
+
+### What's changed
+
+- Fixed the default icon for `.gitignore`, `.lock` and other text-icon file types when set to open with Winc on Windows: they now use the same text document icon as `.txt` instead of falling back to the Winc app icon.
+
 ## 0.3.804 · 2026-12-25
 
 ### What's changed
