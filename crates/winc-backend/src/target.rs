@@ -109,6 +109,15 @@ impl Target {
         })
     }
 
+    /// 返回用于标题栏和状态栏方括号内的位置标记：`SSH: host` 或 `Docker: 容器`。
+    pub fn badge(&self) -> String {
+        if self.is_container() {
+            self.display_name().into_owned()
+        } else {
+            format!("SSH: {}", self.0)
+        }
+    }
+
     /// 返回主机部分，可直接作为 `ssh` 的主机参数；IPv6 地址不带方括号。
     pub fn host(&self) -> Cow<'_, str> {
         let host = split(&self.0).0;
