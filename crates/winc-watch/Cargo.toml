@@ -13,5 +13,8 @@ homepage.workspace = true
 winc-backend.workspace = true
 notify.workspace = true
 
+[dev-dependencies]
+winc-config.workspace = true
+
 [lints]
 workspace = true

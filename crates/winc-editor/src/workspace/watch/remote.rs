@@ -3,10 +3,10 @@
 //! 远端主机上由服务进程运行监视程序，经连接读取它的输出，连接断开时由服务进程结束。
 //! 消息格式见 `winc_watch` 的说明。
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 
 use super::Pending;
@@ -27,6 +27,8 @@ const LIMITED: u8 = 4;
 
 /// 运行中的远端监视程序。释放时结束它。
 pub(super) struct Helper {
+    /// 发给远端主机上的监视的命令，由后台线程写出。
+    commands: Option<mpsc::Sender<Vec<u8>>>,
     /// 远端主机上的监视：释放时经它结束。
     remote: Option<Stopper>,
     state: Arc<AtomicU8>,
@@ -40,14 +42,28 @@ impl Helper {
     ///
     /// # Errors
     ///
-    /// 无法创建读取的线程时返回错误。
+    /// 无法创建读写的线程时返回错误。
     pub(super) fn remote(
         running: Running,
         to_local: impl Fn(&str) -> PathBuf + Send + 'static,
         record: impl Fn(Report) + Send + 'static,
     ) -> io::Result<Helper> {
         let stopper = running.stopper();
+        // 写出和关闭输入都可能等待停滞的网络，不能在界面线程上进行。线程持有输入，发送端
+        // 丢弃后关闭。
+        let mut input = running.input();
+        let (commands, queued) = mpsc::channel::<Vec<u8>>();
+        thread::Builder::new()
+            .name("winc-watch 写".into())
+            .spawn(move || {
+                for command in queued {
+                    if input.write_all(&command).is_err() {
+                        return;
+                    }
+                }
+            })?;
         Ok(Helper {
+            commands: Some(commands),
             remote: Some(stopper),
             state: read(running, to_local, record)?,
         })
@@ -61,6 +77,26 @@ impl Helper {
     /// 程序是否在监视过之后退出了：连接恢复后重新启动可能成功。
     pub(super) fn exited(&self) -> bool {
         self.state.load(Ordering::Relaxed) == EXITED
+    }
+
+    /// 让程序另外监视它所在系统上的目录 `path`。
+    pub(super) fn watch(&mut self, path: &str) {
+        self.send(b'W', path);
+    }
+
+    /// 让程序不再监视它所在系统上的目录 `path`。
+    pub(super) fn unwatch(&mut self, path: &str) {
+        self.send(b'U', path);
+    }
+
+    /// 发送一条命令；程序已退出时什么也不做，退出由读线程发现。
+    fn send(&mut self, kind: u8, path: &str) {
+        let mut message = vec![kind];
+        message.extend_from_slice(path.as_bytes());
+        message.push(0);
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(message);
+        }
     }
 }
 

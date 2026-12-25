@@ -217,11 +217,14 @@ pub fn trash_many(
         if !batch.is_empty() {
             match crate::windows::move_all_to_recycle_bin(&batch) {
                 Ok(()) => results.extend(batch.into_iter().map(|p| (p, Ok(())))),
-                Err(e) => {
-                    if let Some(first) = batch.into_iter().next() {
-                        results.push((first, Err(e)));
-                    }
-                }
+                // 系统只返回一个错误：已不在原处的项算移走了，其余各项都报这个错误。
+                Err(e) => results.extend(batch.into_iter().map(|path| {
+                    let result = match is_gone(&path) {
+                        true => Ok(()),
+                        false => Err(io::Error::new(e.kind(), e.to_string())),
+                    };
+                    (path, result)
+                })),
             }
         }
         return results;

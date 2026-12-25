@@ -55,6 +55,11 @@ pub(crate) fn placement() -> Option<Placement> {
     None
 }
 
+/// 返回当前的可执行文件，供再次启动和传给 git 等外部程序。
+pub(crate) fn current_program() -> std::io::Result<std::path::PathBuf> {
+    std::env::current_exe()
+}
+
 /// 非 Unix 平台的 [`placement`] 恒为 `None`，不会调用此函数。
 pub(crate) fn install(_: &Placement) -> Outcome {
     Outcome::Failed(String::new())

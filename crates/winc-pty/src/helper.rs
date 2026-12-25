@@ -195,7 +195,11 @@ pub fn run() -> io::Result<()> {
         spawned: false,
         buf: vec![0; READ_CHUNK],
     };
-    pty::read_stdin_in_background();
+    #[cfg(windows)]
+    {
+        pty::restore_ctrl_c();
+        pty::read_stdin_in_background();
+    }
     helper.send(&FromHelper::Hello {
         magic: MAGIC,
         version: VERSION,

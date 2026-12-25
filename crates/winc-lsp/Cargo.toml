@@ -9,8 +9,9 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+# 递归监视目录时跳过无法监视的子目录（`watch_tree`）。
+winc-watch.workspace = true
 globset.workspace = true
-notify.workspace = true
 ropey.workspace = true
 # 把服务器放进作业对象，终止时一并结束其派生的进程；启动时不新建控制台窗口。
 windows-sys = { workspace = true, features = [
@@ -22,6 +23,7 @@ windows-sys = { workspace = true, features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
 ] }
+notify.workspace = true
 
 [lints]
 workspace = true

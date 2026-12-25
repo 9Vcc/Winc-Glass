@@ -263,9 +263,10 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         {
+            let shown = window.clone();
             let redraw = window.clone();
             self.frame.display_link = crate::windows::DisplayLink::new(
-                super::window::frame_interval(&window),
+                move || super::window::frame_interval(&shown),
                 move || {
                     redraw.request_redraw();
                 },
@@ -331,6 +332,17 @@ impl App {
                 if self.note_minimized() {
                     return;
                 }
+                // 缩放比例改变时窗口的大小仍是原来的，winit 随后设定新的大小并发出 `Resized`，等到
+                // 两者一致时再排版。最大化和全屏的窗口大小不变，没有随后的 `Resized`。
+                #[cfg(windows)]
+                if matches!(event, WindowEvent::ScaleFactorChanged { .. })
+                    && self.window.handle.as_ref().is_some_and(|window| {
+                        !window.is_maximized() && window.fullscreen().is_none()
+                    })
+                {
+                    return;
+                }
+                // 按过小的尺寸画出的一帧会在新的大小生效前被系统拉伸到整个窗口，等新的大小再画。
                 if restoring {
                     let resized = self.ensure_restored_size();
                     // 从最小化还原后重新设置亚克力背景：窗口隐藏期间 accent 可能被清除。
@@ -605,6 +617,7 @@ impl App {
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::LspInstallChecked(result) => self.lsp_installed(&result),
             UserEvent::ConfigChecked(id, checked) => self.config_checked(id, checked, false),
+            UserEvent::ConfigReread(reread) => self.config_reread(*reread),
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),
@@ -675,6 +688,7 @@ impl App {
             UserEvent::GitOutput => self.refresh_git_output(),
             UserEvent::GitProgress => self.clone_progressed(),
             UserEvent::GitCommitStageAll(ok, never) => self.stage_all_confirmed(ok, never),
+            UserEvent::GitCommitUnmarked(agreed) => self.unmarked_confirmed(agreed),
             UserEvent::GitCommitAndPush(stages) => {
                 self.agree_stage_all(stages);
                 self.git_commit_and_push();
@@ -872,7 +886,13 @@ impl App {
             UserEvent::GitTrust(root, fingerprint, trusted) => {
                 self.answer_git_trust(&root, fingerprint, trusted);
             }
-            UserEvent::FormatterReady => self.formatter_ready(),
+            UserEvent::FormatterReady => {
+                // Windows 上打开设置时环境连同 `PATH` 一起重新读取，按旧的 `PATH` 所做的检查作废。
+                if cfg!(windows) && self.settings.open {
+                    self.reset_lsp_settings();
+                }
+                self.formatter_ready();
+            }
             UserEvent::ToolsProbed => self.tools_probed(),
             UserEvent::StdinRead => self.poll_stdin(),
             UserEvent::ReopenEncoding(id, encoding) => self.reopen_with_encoding(id, encoding),
