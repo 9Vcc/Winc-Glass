@@ -277,8 +277,9 @@ impl Layer {
             }
             self.starts.push(self.segments.len());
             let [_, y, _, h] = m.rect;
-            for r in band(y - m.weight, page.height)..=band(y + h + m.weight, page.height) {
-                self.rows[r].push(i as u16)
+            let rows = band(y - m.weight, page.height)..=band(y + h + m.weight, page.height);
+            for row in &mut self.rows[rows] {
+                row.push(i as u16);
             }
         }
         Some(())

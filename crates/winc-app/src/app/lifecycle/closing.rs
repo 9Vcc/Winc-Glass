@@ -506,19 +506,7 @@ impl App {
     }
 
     fn close_modal_open(&self) -> bool {
-        if self.overlays.alert.is_some() {
-            return true;
-        }
-        #[cfg(target_os = "macos")]
-        if self
-            .window
-            .handle
-            .as_deref()
-            .is_some_and(crate::macos::has_sheet)
-        {
-            return true;
-        }
-        false
+        self.overlays.alert.is_some()
     }
 
     fn resume_saved_page_closes(&mut self) {

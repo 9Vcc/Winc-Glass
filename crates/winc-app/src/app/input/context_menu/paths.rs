@@ -524,8 +524,3 @@ impl App {
         self.editor.active().and_then(|d| d.path.clone())
     }
 }
-
-/// 返回复制路径时给出的文字。
-fn path_to_copy(path: &Path) -> String {
-    winc_backend::native_lossy(path).into_owned()
-}

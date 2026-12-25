@@ -804,4 +804,3 @@ pub(super) fn may_share_name(a: &Path, b: &Path) -> bool {
     (a.file_name().zip(b.file_name()))
         .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b) || !(a.is_ascii() || b.is_ascii()))
 }
-
