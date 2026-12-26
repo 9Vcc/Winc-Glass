@@ -1113,10 +1113,7 @@ impl App {
                     return;
                 }
                 MenuCommand::RenameTerminal => {
-                    self.focus_editor_terminal_document(id);
-                    if self.activate_editor_terminal() {
-                        self.open_terminal_rename(self.terminal.active);
-                    }
+                    self.open_editor_terminal_rename(id);
                     return;
                 }
                 _ => {}
