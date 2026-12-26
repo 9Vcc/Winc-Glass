@@ -23,6 +23,7 @@ mod lifecycle;
 mod overflow;
 mod page;
 mod palette;
+mod pickers;
 mod runs;
 mod secrets;
 mod snippets;
