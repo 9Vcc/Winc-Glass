@@ -655,6 +655,7 @@ impl SettingsPage {
                     t!("settings-group-updates"),
                     vec![S::CheckUpdates, S::UpdateSource, S::Updates],
                 ),
+                group(t!("settings-group-privacy"), vec![S::Telemetry]),
                 group(
                     t!("settings-group-links"),
                     vec![
@@ -700,7 +701,7 @@ impl Setting {
             | S::ConfirmClose
             | S::CloseWhenEmpty => SettingsPage::General,
             S::Proxy | S::ProxyGit | S::ProxyAi => SettingsPage::General,
-            S::CheckUpdates | S::UpdateSource => SettingsPage::About,
+            S::CheckUpdates | S::UpdateSource | S::Telemetry => SettingsPage::About,
             S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
                 SettingsPage::Appearance
             }
