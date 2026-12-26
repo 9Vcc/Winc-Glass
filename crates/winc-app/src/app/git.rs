@@ -1079,7 +1079,6 @@ impl App {
                 reread = true;
                 continue;
             }
-            let had_refs = outcome.refs.is_some();
             match outcome.status {
                 Ok(status) => {
                     // `HEAD`、分支或标签变化（提交、切换、新建、删除）时，重新读取已打开的日志。
@@ -1193,9 +1192,6 @@ impl App {
                     self.git.missing = false;
                     self.fetch_last_commit();
                     refreshed = true;
-                    if had_refs {
-                        self.start_waiting_logs();
-                    }
                     if forced_reload || head_moved {
                         self.git.log_reload_due = None;
                         self.reload_logs();
@@ -1215,7 +1211,6 @@ impl App {
                     self.git.decorations.clear();
                     self.git.problem = Some(e);
                     self.git.missing = outcome.missing;
-                    self.start_waiting_logs();
                 }
             }
             self.git.generation += 1;
