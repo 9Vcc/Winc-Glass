@@ -42,7 +42,7 @@ fn lsp_command_validation_only_reads_the_text() {
 fn drive_relative_lsp_commands_are_rejected() {
     let root = std::env::temp_dir();
     let error = Shell::with_vars(Vec::new())
-        .lsp_command("python", &root, Some("C:server"))
+        .lsp_command(&Default::default(), "python", &root, Some("C:server"))
         .unwrap_err();
     assert_eq!(error.to_string(), winc_i18n::t!("lsp-command-relative"));
 }
