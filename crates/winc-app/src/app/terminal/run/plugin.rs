@@ -857,7 +857,7 @@ fn on_this_machine(folder: &Path) -> bool {
 }
 
 fn same_host(path: &Path, folder: &Path) -> bool {
-    winc_editor::host::same_system(path, folder)
+    winc_editor::host::same_host(path, folder)
 }
 
 /// 把 `output.path` 展开后位于命令目录 `folder` 之内的绝对路径换成相对于该目录、以 `/` 分隔的

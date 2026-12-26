@@ -2908,6 +2908,7 @@ dependencies = [
 name = "winc-config"
 version = "0.0.0"
 dependencies = [
+ "miniz_oxide 0.8.9",
  "regex",
  "winc-backend",
  "winc-i18n",
@@ -2957,6 +2958,7 @@ version = "0.0.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
+ "miniz_oxide 0.8.9",
  "sys-locale",
  "unic-langid",
 ]
@@ -3085,6 +3087,7 @@ version = "0.0.0"
 dependencies = [
  "cpui-render",
  "icu_segmenter",
+ "objc2-core-foundation",
  "winc-core",
  "winc-emoji",
  "winc-i18n",

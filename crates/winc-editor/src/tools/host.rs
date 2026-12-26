@@ -46,7 +46,7 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// `a` 与 `b` 是否位于同一主机：同一台远端主机，或者都在本机。
 #[must_use]
-pub fn same_system(a: &Path, b: &Path) -> bool {
+pub fn same_host(a: &Path, b: &Path) -> bool {
     match (winc_backend::locate(a), winc_backend::locate(b)) {
         (Some(a), Some(b)) => a.target == b.target,
         (None, None) => true,

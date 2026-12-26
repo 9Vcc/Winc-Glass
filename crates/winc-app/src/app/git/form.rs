@@ -482,6 +482,16 @@ impl App {
         self.request_redraw();
     }
 
+    /// 表单对话框的键盘焦点是否在输入框上。
+    pub(in crate::app) fn dialog_text_focused(&self) -> bool {
+        self.overlays.form_dialog.as_ref().is_some_and(|d| {
+            matches!(
+                d.focus,
+                DialogPart::Branch | DialogPart::Second | DialogPart::Third
+            )
+        })
+    }
+
     /// 关闭表单对话框，焦点还给打开之前的地方。
     pub(in crate::app) fn close_form_dialog(&mut self) {
         if self.picker_chooses_form_base() {
@@ -796,7 +806,7 @@ impl App {
         // 所选目录与仓库不在同一系统中时不允许新建工作树：一侧的 `git` 无法使用另一侧的路径。
         let elsewhere = (dialog.folder.as_deref())
             .zip(self.git.root.as_deref())
-            .is_some_and(|(folder, root)| !winc_editor::host::same_system(root, folder));
+            .is_some_and(|(folder, root)| !winc_editor::host::same_host(root, folder));
         let creating = |plan: FormPlan| {
             if elsewhere {
                 FormPlan {

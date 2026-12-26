@@ -97,14 +97,14 @@ pub fn worktree_anchor(main: &Path) -> PathBuf {
 /// 以下情况同样使用 `main` 旁边的目录：
 ///
 /// - `folder` 以 `~/` 开头，而 `home` 未知；
-/// - `folder` 与 `main` 不在同一主机上（[`crate::host::same_system`]）。
+/// - `folder` 与 `main` 不在同一主机上（[`crate::host::same_host`]）。
 pub fn worktree_parent(main: &Path, folder: Option<&str>, home: Option<&Path>) -> PathBuf {
     let repo = repo_name(main);
     let configured = folder.and_then(|folder| match folder.strip_prefix("~/") {
         Some(rest) => home.map(|home| home.join(rest)),
         None => Some(main.join(folder)),
     });
-    match configured.filter(|dir| crate::host::same_system(main, dir)) {
+    match configured.filter(|dir| crate::host::same_host(main, dir)) {
         Some(dir) => dir.join(repo),
         None => main
             .parent()
