@@ -22,10 +22,10 @@ impl App {
         {
             return Some(*selected == Some(i));
         }
-        if let (Some(MenuTarget::PageSelect(_, _, _, selected)), MenuCommand::PageOption(i)) =
+        if let (Some(MenuTarget::PageSelect(_, _, _, _, selected)), MenuCommand::PageOption(i)) =
             (target, command)
         {
-            return Some(selected.map(usize::from) == Some(i));
+            return selected.map(|selected| usize::from(selected) == i);
         }
         if let Some(&MenuTarget::MarkdownBlock(element, _)) = target {
             return match command {

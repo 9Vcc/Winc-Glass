@@ -814,6 +814,16 @@ impl App {
         if let Some(action) = hit(&self.hits.placeholder, x, y) {
             return Target::Placeholder(action);
         }
+        if let Some((_, range)) = self.hits.page_popover_at(x, y) {
+            if let Some(index) = range.into_iter().find(|&i| {
+                self.hits.plugin_page.get(i).is_some_and(|(rect, _)| {
+                    rect.contains(x, y) && self.page_hit_at(i, (x, y)).is_some()
+                })
+            }) {
+                return Target::PluginPage(index);
+            }
+            return Target::Blocked;
+        }
         if let Some(index) = self
             .hits
             .plugin_page
@@ -990,12 +1000,17 @@ impl App {
         if self.plugins.is_some()
             && let Some(doc) = self.page_at(x, y).or_else(|| self.docked_page_at(x, y))
         {
+            let popover = self.hits.page_popover_at(x, y).map(|(rect, _)| rect);
             let (revision, view, ..) = self.page_hit_stamp(doc);
             return self
                 .preview
                 .pages
                 .bars(doc, revision, view)
-                .find(|b| b.clip.contains(x, y) && x >= b.track.right() - SCROLLBAR_HIT)
+                .find(|b| {
+                    b.clip.contains(x, y)
+                        && x >= b.track.right() - SCROLLBAR_HIT
+                        && popover.is_none_or(|pop| pop.contains(b.clip.x + 1.0, b.clip.y + 1.0))
+                })
                 .map(|b| (b.bar, grab(y, b.thumb.y, b.thumb.h)));
         }
         // 搜索视图的结果列表与文件树占用侧栏中的同一区域，先判断结果列表。

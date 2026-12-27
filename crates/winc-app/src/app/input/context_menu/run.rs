@@ -66,6 +66,11 @@ impl App {
                     }
                 }
             }
+            MenuTarget::PageImage(doc, source) => {
+                if command == MenuCommand::CopyImage && self.page_visible(doc) {
+                    self.copy_page_image(doc, &source);
+                }
+            }
             MenuTarget::PreviewProviders(doc, choices, _) => {
                 if self.editor.active().is_some_and(|d| d.id == doc)
                     && let MenuCommand::PageOption(i) = command
@@ -81,7 +86,7 @@ impl App {
                     self.plugin_note_chosen(&notes, index);
                 }
             }
-            MenuTarget::PageSelect(doc, id, options, _) => {
+            MenuTarget::PageSelect(doc, id, options, ..) => {
                 if let MenuCommand::PageOption(index) = command {
                     self.choose_page_option(doc, &id, &options, index);
                 }

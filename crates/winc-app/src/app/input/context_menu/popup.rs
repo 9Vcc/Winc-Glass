@@ -56,6 +56,8 @@ pub(crate) struct PopupCell {
 pub(crate) enum PopupRow {
     /// 分隔线。
     Separator,
+    /// 分组标题，不能选中。
+    Header(String),
     /// 一条命令：文字、左边的图标、快捷键的显示文字、是否可用、是否打勾、是否为可以打勾的选项
     /// 或开关、是否危险样式、编号（同系统菜单的 tag）、文字是否为字体名（见 [`FontSamples`]）。
     Item {
@@ -95,7 +97,7 @@ impl PopupRow {
     /// 是否可以悬停和选中；分隔线和不可用的命令返回 `false`。
     pub(crate) fn selectable(&self) -> bool {
         match self {
-            PopupRow::Separator | PopupRow::Query(_) => false,
+            PopupRow::Separator | PopupRow::Header(_) | PopupRow::Query(_) => false,
             PopupRow::Item { enabled, .. } => *enabled,
             PopupRow::Grid(cells) => !cells.is_empty(),
             PopupRow::Submenu { .. } | PopupRow::Entry { .. } => true,
@@ -622,6 +624,9 @@ impl App {
                         checked: false,
                         rows: children,
                     });
+                }
+                MenuEntry::Header(title) => {
+                    rows.push(PopupRow::Header(title.clone()));
                 }
                 MenuEntry::Separator => {
                     // 开头、结尾和连着的分隔线不画。

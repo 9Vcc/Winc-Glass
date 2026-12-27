@@ -95,9 +95,11 @@ impl App {
             MenuTarget::Tab(doc.id)
         } else if self.plugins.is_some()
             && let Some(doc) = self.page_at(x, y).or_else(|| self.docked_page_at(x, y))
-            && let Some(selection) = self.page_copy_target(doc)
+            && let Some(target) = self
+                .page_image_context_target(doc, x, y)
+                .or_else(|| self.page_copy_target(doc))
         {
-            selection
+            target
         } else if self.tabs.new_tab.contains(x, y) {
             MenuTarget::NewTabContext
         } else if self.panels.sidebar.visible
@@ -222,8 +224,11 @@ impl App {
         }
         let entries = match &target {
             MenuTarget::PageCopy(..) => vec![MenuEntry::Item(MenuCommand::Copy, true)],
+            MenuTarget::PageImage(..) => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::PreviewProviders(_, options, _) => targets::page_options(options.len()),
-            MenuTarget::PageSelect(_, _, options, _) => targets::page_options(options.len()),
+            MenuTarget::PageSelect(_, _, options, groups, _) => {
+                targets::page_grouped_options(options.len(), groups.as_deref())
+            }
             MenuTarget::PluginNotes(menu) => menu.entries(),
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {

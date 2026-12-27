@@ -299,3 +299,37 @@ pub(super) fn page_options(count: usize) -> Vec<MenuEntry> {
         .map(|i| MenuEntry::Item(MenuCommand::PageOption(i), true))
         .collect()
 }
+
+/// 按分组组织页面下拉框选项：同组归并到同一分组标题下（按首次出现顺序），保留原始选项序号。
+pub(super) fn page_grouped_options(
+    count: usize,
+    groups: Option<&[Option<String>]>,
+) -> Vec<MenuEntry> {
+    let Some(groups) = groups.filter(|g| g.len() == count && g.iter().any(Option::is_some)) else {
+        return page_options(count);
+    };
+    let mut order: Vec<Option<&str>> = Vec::new();
+    let mut buckets: Vec<Vec<usize>> = Vec::new();
+    for (i, group) in groups.iter().enumerate() {
+        let key = group.as_deref().filter(|s| !s.trim().is_empty());
+        if let Some(pos) = order.iter().position(|&k| k == key) {
+            buckets[pos].push(i);
+        } else {
+            order.push(key);
+            buckets.push(vec![i]);
+        }
+    }
+    let mut entries = Vec::with_capacity(count + order.len() * 2);
+    for (at, (group, indices)) in order.into_iter().zip(buckets).enumerate() {
+        if at > 0 {
+            entries.push(MenuEntry::Separator);
+        }
+        if let Some(title) = group {
+            entries.push(MenuEntry::Header(title.to_owned()));
+        }
+        for i in indices {
+            entries.push(MenuEntry::Item(MenuCommand::PageOption(i), true));
+        }
+    }
+    entries
+}

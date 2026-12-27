@@ -90,7 +90,10 @@ pub(super) fn draw(
         } else {
             t!("plugin-view-failed")
         };
-        ui_text(frame, app, clip.x + 8., clip, label, p.text_dim, clip);
+        let w = frame.measure(Font::ui(app.fonts.ui), label);
+        let x = (clip.x + (clip.w - w) * 0.5).max(clip.x + 12.).round();
+        let row = Rect::new(clip.x, clip.y + (clip.h - 24.).max(0.) * 0.42, clip.w, 24.);
+        ui_text(frame, app, x, row, label, p.text_dim, clip);
     }
     if app.preview_page() == Some(paint.doc) {
         app.preview_errors(paint.doc, id, |r, label| {
