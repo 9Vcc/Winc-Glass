@@ -14,6 +14,9 @@ const FONT_WEIGHT_STEP: u16 = 100;
 /// 设置页中行高与字号之比每 1 倍分成的档数：每档 0.1 倍，12 号字下约 1 像素。
 const LINE_HEIGHT_DIVISIONS: f32 = 10.0;
 
+/// 设置页中鼠标滚轮灵敏度每 1 倍分成的档数：每档 0.25 倍。
+const WHEEL_SPEED_DIVISIONS: f32 = 4.0;
+
 /// 设置页中等待模型响应的时间每次调整的量（秒）：取自调参，逐秒调整过细。
 const AI_TIMEOUT_STEP: u64 = 10;
 
@@ -26,27 +29,47 @@ pub(super) fn step(value: f32, up: bool, range: RangeInclusive<f32>) -> f32 {
     next.clamp(*range.start(), *range.end())
 }
 
-/// 把行高与字号之比 `current` 调大（`up` 为 `true`）或调小一档，限制在
-/// [`Config::LINE_HEIGHT_RANGE`] 内。
+/// 按 `1 / divisions` 一档把 `current` 调大（`up` 为 `true`）或调小一档，限制在 `range` 内。
 ///
-/// 不在档位上的值（默认的 20/13、配置中写的 1.55）移到该方向上最近的一档。
-fn step_line_height(current: f32, up: bool) -> f32 {
-    // 按档位序号计算，结果与直接写出的小数相同（1.6 而非 1.6000001）；序号的浮点误差在
-    // 0.001 档以内时视为已在档位上。
-    let index = current * LINE_HEIGHT_DIVISIONS;
+/// 不在档位上的值移到该方向上最近的一档；按档位序号计算，避免浮点累加误差。
+fn step_fraction(current: f32, divisions: f32, up: bool, range: RangeInclusive<f32>) -> f32 {
+    // 序号的浮点误差在 0.001 档以内时视为已在档位上。
+    let index = current * divisions;
     let next = if up {
         (index + 1e-3).floor() + 1.0
     } else {
         (index - 1e-3).ceil() - 1.0
     };
-    let range = Config::LINE_HEIGHT_RANGE;
-    (next / LINE_HEIGHT_DIVISIONS).clamp(*range.start(), *range.end())
+    (next / divisions).clamp(*range.start(), *range.end())
+}
+
+/// 把行高与字号之比 `current` 调大（`up` 为 `true`）或调小一档，限制在
+/// [`Config::LINE_HEIGHT_RANGE`] 内。
+fn step_line_height(current: f32, up: bool) -> f32 {
+    step_fraction(
+        current,
+        LINE_HEIGHT_DIVISIONS,
+        up,
+        Config::LINE_HEIGHT_RANGE,
+    )
 }
 
 /// 返回行高与字号之比的显示文字：保留两位小数，第二位为 0 时省去（`1.54`、`1.6`、`2.0`）。
 fn line_height_text(ratio: f32) -> String {
     let mut text = format!("{ratio:.2}");
     if text.ends_with('0') {
+        text.pop();
+    }
+    text
+}
+
+/// 返回鼠标滚轮速度的显示文字：保留最多两位小数并省去末尾的零（`0.25`、`1`、`1.5`）。
+fn wheel_speed_text(speed: f32) -> String {
+    let mut text = format!("{speed:.2}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
         text.pop();
     }
     text
@@ -63,6 +86,10 @@ impl App {
             Setting::EditorLineHeight => (
                 self.config.editor_line_height.unwrap_or(LINE_HEIGHT_RATIO),
                 Config::LINE_HEIGHT_RANGE,
+            ),
+            Setting::MouseWheelSpeed => (
+                self.config.mouse_wheel_scroll_sensitivity.unwrap_or(1.0),
+                Config::WHEEL_SPEED_RANGE,
             ),
             Setting::UiSize => (
                 self.config.ui_size.unwrap_or(UI_FONT),
@@ -131,6 +158,7 @@ impl App {
 
         let text = match setting {
             Setting::EditorLineHeight | Setting::TerminalLineHeight => line_height_text(value),
+            Setting::MouseWheelSpeed => wheel_speed_text(value),
             Setting::MaxTabs if value == 0.0 => t!("settings-max-tabs-unlimited").to_owned(),
             _ => format!("{value:.0}"),
         };
@@ -199,6 +227,15 @@ impl App {
                 let current = self.config.editor_line_height.unwrap_or(LINE_HEIGHT_RATIO);
                 self.config.editor_line_height = Some(step_line_height(current, up));
                 self.apply_font_sizes();
+            }
+            Setting::MouseWheelSpeed => {
+                let current = self.config.mouse_wheel_scroll_sensitivity.unwrap_or(1.0);
+                self.config.mouse_wheel_scroll_sensitivity = Some(step_fraction(
+                    current,
+                    WHEEL_SPEED_DIVISIONS,
+                    up,
+                    Config::WHEEL_SPEED_RANGE,
+                ));
             }
             Setting::UiSize => {
                 let current = self.config.ui_size.unwrap_or(UI_FONT);

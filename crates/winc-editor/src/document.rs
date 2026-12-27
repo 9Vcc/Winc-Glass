@@ -666,6 +666,8 @@ pub struct Document {
     pub(crate) import_rule: Option<ImportRule>,
     /// 粘滞滚动上一次向上查找的结果，键为（版本、Tab 宽度）；键不变时下一次直接复用。
     sticky_memo: ScopeMemo,
+    /// 当前窗格里该文档的自动换行覆盖，随 [`Parked`] 按窗格切换；未指定时沿用窗口和语言默认值。
+    pub(crate) word_wrap_override: Option<bool>,
     /// 后台断行需要的设置；`None` 表示当前的断行结果可用或不需要换行。
     pub(crate) wrap_wanted: Option<WrapKey>,
     /// 已交给后台、尚未收到结果的断行设置。
@@ -853,6 +855,7 @@ impl Document {
             fold_cache: None,
             import_rule: None,
             sticky_memo: ScopeMemo::default(),
+            word_wrap_override: None,
             wrap_wanted: None,
             wrap_pending: None,
             wrap_cancel: None,

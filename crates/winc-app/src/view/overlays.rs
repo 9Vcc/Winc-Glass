@@ -348,32 +348,24 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         draw_workspace_symbol_rows(app, frame, &parts);
         return;
     }
-    // 没有打开目录、也没有写出存在的文件：说明可以输入完整路径或命令。
-    if app.editor.root().is_none() && app.overlays.picker.hits.is_empty() {
+    let draw_empty = |frame: &mut Frame<'_>, message: &str| {
         let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
         let x = list.x + PICKER_TEXT_X;
         let room = (list.right() - PICKER_TEXT_X - x).max(0.0);
-        let message = t!("workspace-picker-no-folder");
         let message = truncate_end(frame, message, app.fonts.ui, room);
         ui_text(frame, app, x, row, &message, p.text_dim, list);
+    };
+    // 没有打开目录、也没有写出存在的文件：说明可以输入完整路径或命令。
+    if app.editor.root().is_none() && app.overlays.picker.hits.is_empty() {
+        draw_empty(frame, t!("workspace-picker-no-folder"));
         return;
     }
     if app.picker_indexing() {
-        let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
-        ui_text(
-            frame,
-            app,
-            list.x + PICKER_TEXT_X,
-            row,
-            t!("workspace-picker-indexing"),
-            p.text_dim,
-            list,
-        );
+        draw_empty(frame, t!("workspace-picker-indexing"));
         return;
     }
 
     if app.overlays.picker.hits.is_empty() {
-        let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
         let message = match app.overlays.picker.goto {
             _ if !picker_goes_to_line(app) => None,
             Some(goto) => Some(goto_message(goto)),
@@ -388,21 +380,14 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
                 }
             }
             _ if app.overlays.picker.index.failed() => t!("workspace-picker-unlisted").to_owned(),
+            _ if !app.workspace_watch_enabled() => t!("workspace-picker-watch-disabled").to_owned(),
             _ if app.index_deferred() => t!("workspace-picker-no-folder").to_owned(),
             _ if app.overlays.picker.index.quick_open_len() == 0 => {
                 t!("workspace-picker-folder-empty").to_owned()
             }
             _ => t!("workspace-picker-no-matching-files").to_owned(),
         };
-        ui_text(
-            frame,
-            app,
-            list.x + PICKER_TEXT_X,
-            row,
-            &message,
-            p.text_dim,
-            list,
-        );
+        draw_empty(frame, &message);
         return;
     }
 

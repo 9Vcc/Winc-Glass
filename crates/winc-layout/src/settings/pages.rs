@@ -217,6 +217,7 @@ impl SettingsPage {
                     S::StatusBar,
                     S::Animations,
                     S::SmoothScrolling,
+                    S::MouseWheelSpeed,
                     S::SystemTitleBar,
                     S::WindowOpacity,
                     S::WindowBlur,
@@ -710,6 +711,7 @@ impl Setting {
             | S::StatusBar
             | S::Animations
             | S::SmoothScrolling
+            | S::MouseWheelSpeed
             | S::SystemTitleBar
             | S::WindowOpacity
             | S::WindowBlur => SettingsPage::Appearance,

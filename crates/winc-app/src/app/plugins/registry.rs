@@ -500,7 +500,7 @@ pub(super) fn prepare(
     let archive = Archive::open(bytes).map_err(|_| invalid())?;
     extract(entry, &archive, &dir, cancel)?;
     let text = super::manifest_text(&dir.join("plugin.json"))?;
-    let manifest = Json::parse(&text).ok_or_else(invalid)?;
+    let (manifest, _) = Json::parse_jsonc(&text).ok_or_else(invalid)?;
     if manifest.get("manifestVersion").and_then(Json::as_number) != Some(1.0)
         || manifest.get("type").and_then(Json::as_str) != Some("declarative")
         || manifest.get("main").is_some()

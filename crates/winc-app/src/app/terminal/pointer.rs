@@ -177,20 +177,31 @@ impl App {
         !self.pointer.modifiers.shift_key() && self.terminal_wants_mouse()
     }
 
-    /// 坐标 `(x, y)` 所在终端当前是否需要鼠标：开了鼠标上报、没按住 ⇧。
-    pub(in crate::app) fn terminal_reports_mouse_at(&self, x: f32, y: f32) -> bool {
-        if self.pointer.modifiers.shift_key() {
-            return false;
-        }
-        let tab = match self.terminal_group_at(x, y) {
+    /// 返回坐标 `(x, y)` 所在终端分组当前的活动标签。
+    fn terminal_tab_at(&self, x: f32, y: f32) -> Option<&super::TermTab> {
+        match self.terminal_group_at(x, y) {
             Some(at) if at != self.terminal.group_at => self
                 .terminal
                 .groups
                 .get(at)
                 .and_then(|group| group.tabs.get(group.active)),
             _ => self.terminal.tab(),
-        };
-        tab.is_some_and(|t| t.ended.is_none() && input::wants_mouse(t.modes))
+        }
+    }
+
+    /// 坐标 `(x, y)` 所在终端当前是否需要鼠标：开了鼠标上报、没按住 ⇧。
+    pub(in crate::app) fn terminal_reports_mouse_at(&self, x: f32, y: f32) -> bool {
+        if self.pointer.modifiers.shift_key() {
+            return false;
+        }
+        self.terminal_tab_at(x, y)
+            .is_some_and(|t| t.ended.is_none() && input::wants_mouse(t.modes))
+    }
+
+    /// 坐标 `(x, y)` 所在终端是否处于备用屏且仍在运行：备用屏没有回滚缓冲，滚轮由程序处理。
+    pub(in crate::app) fn terminal_alternate_screen_at(&self, x: f32, y: f32) -> bool {
+        self.terminal_tab_at(x, y)
+            .is_some_and(|t| t.ended.is_none() && t.modes.has(Modes::ALT_SCREEN))
     }
 
     /// 把一次鼠标事件上报给程序。
