@@ -153,7 +153,7 @@ pub(super) struct PluginUpdateState {
     /// 按来源分组的待更新插件。
     queue: std::collections::VecDeque<Vec<git::PluginGitUpdate>>,
     /// 已准备好、等待依次确认或安装的插件。
-    pending: std::collections::VecDeque<InstallPlugin>,
+    pub(super) pending: std::collections::VecDeque<InstallPlugin>,
     /// 当前步骤和插件标识，批量下载时使用组内第一个插件的标识。
     current: Option<(String, Step)>,
     #[cfg(test)]

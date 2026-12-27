@@ -658,12 +658,18 @@ impl App {
             PluginGitOutcome::Prepared(prepared) => self.plugin_prepared(Ok(*prepared)),
             PluginGitOutcome::Choose(choice) => self.choose_plugins(*choice),
             PluginGitOutcome::Batch(results) => {
-                let mut prepared = Vec::new();
+                let (mut prepared, mut errors) = (Vec::new(), Vec::new());
                 for result in results {
                     match result {
                         Ok(plugin) => prepared.push(plugin),
-                        Err(error) => self.notify(NoticeKind::Error, error),
+                        Err(error) => errors.push(error),
                     }
+                }
+                if self.plugin_install_failed(errors, !prepared.is_empty()) {
+                    if let Some(plugins) = &mut self.plugins {
+                        plugins.updates.pending.extend(prepared);
+                    }
+                    return;
                 }
                 self.queue_plugin_installs(prepared);
             }
@@ -681,10 +687,8 @@ impl App {
                         DialogPart::Branch
                     };
                     self.request_redraw();
-                } else if self.is_settings_window() {
-                    self.show_settings_error(&error);
-                } else {
-                    self.notify(NoticeKind::Error, error);
+                } else if self.plugin_install_failed(vec![error], false) {
+                    return;
                 }
             }
         }

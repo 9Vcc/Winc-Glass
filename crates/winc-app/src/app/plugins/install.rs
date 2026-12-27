@@ -1441,8 +1441,9 @@ impl App {
             Ok(PluginOperation::Created(result)) => self.new_plugin_created(result),
             Ok(_) => {}
             Err(error) => {
-                self.notify(NoticeKind::Error, error);
-                self.plugin_update_installed(None);
+                if !self.plugin_install_failed(vec![error], false) {
+                    self.plugin_update_installed(None);
+                }
             }
         }
         if let Some(proxy) = &self.link.proxy {

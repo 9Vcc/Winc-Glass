@@ -486,22 +486,27 @@ fn program_label(plugin: &Plugin, permission: &Permission) -> String {
     )
 }
 
-/// 返回社区插件确认框的说明：风险提示、来源、插件可以启动的程序 `programs` 与插件提供的内容
+/// 返回插件确认框的说明：风险提示、来源、插件可以启动的程序 `programs` 与插件提供的内容
 /// `lines`。每个程序占一行，便于逐项查看，其余每类一行；不启动程序时由风险提示说明，不再列出。`runs` 为
-/// 插件是否启动程序，`source` 为安装来源的地址。
+/// 插件是否启动程序，`source` 为安装来源，官方插件不提示第三方风险。
 pub(in crate::app) fn consent_detail(
     runs: bool,
-    source: Option<&str>,
+    source: Option<&winc_config::PluginSource>,
     (programs, lines): (&[String], &[ProvidesLine]),
 ) -> String {
-    let mut detail = match runs {
-        true => t!("settings-plugin-consent-body"),
-        false => t!("settings-plugin-consent-declarative"),
+    let mut detail = match (source.is_some_and(official::is_ours), runs) {
+        (true, true) => t!("settings-plugin-consent-official-body"),
+        (true, false) => t!("settings-plugin-consent-official-declarative"),
+        (false, true) => t!("settings-plugin-consent-body"),
+        (false, false) => t!("settings-plugin-consent-declarative"),
     }
     .to_owned();
-    if let Some(url) = source {
+    if let Some(source) = source {
         detail.push_str("\n\n");
-        detail.push_str(&t!("settings-plugin-consent-source", url = url));
+        detail.push_str(&t!(
+            "settings-plugin-consent-source",
+            url = source.url.as_str()
+        ));
     }
     if !programs.is_empty() {
         detail.push_str("\n\n");

@@ -24,7 +24,7 @@ const INDEX_API_URL: &str =
 const MAX_INDEX: usize = 16 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
 
-/// 一个经过来源校验的声明式插件。多个插件可以同仓库、同提交。
+/// 一个经过来源校验的插件。多个插件可以同仓库、同提交。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub(super) id: String,
@@ -34,6 +34,8 @@ pub struct Entry {
     pub(super) commit: String,
     pub(super) date: String,
     pub(super) official: bool,
+    /// 是否为代码插件，市场中只有官方插件可以是代码插件。
+    code: bool,
     pub(super) digest: String,
     pub(super) status: RegistryStatus,
     identity: (u64, u64),
@@ -197,6 +199,7 @@ impl Entry {
             path: path.into(),
             commit: commit.into(),
             official,
+            code: item.get("kind").and_then(Json::as_str) == Some("code"),
             digest: digest.into(),
             date,
             names,
@@ -346,12 +349,16 @@ pub(super) fn parse_index(body: &[u8]) -> Result<Index, CommunityError> {
     let mut positions = BTreeMap::new();
     let mut entries = Vec::with_capacity(items.len());
     for item in items {
-        match item.get("kind").and_then(Json::as_str) {
-            Some("code") => continue,
-            Some("declarative") => {}
-            _ => return Err(invalid_index()),
+        if !matches!(
+            item.get("kind").and_then(Json::as_str),
+            Some("code" | "declarative")
+        ) {
+            return Err(invalid_index());
         }
         let entry = Entry::parse(item, false).ok_or_else(invalid_index)?;
+        if entry.code && !entry.official {
+            continue;
+        }
         if positions.insert(entry.id.clone(), entries.len()).is_some() {
             return Err(invalid_index());
         }
@@ -501,9 +508,10 @@ pub(super) fn prepare(
     extract(entry, &archive, &dir, cancel)?;
     let text = super::manifest_text(&dir.join("plugin.json"))?;
     let (manifest, _) = Json::parse_jsonc(&text).ok_or_else(invalid)?;
+    let kind = if entry.code { "code" } else { "declarative" };
     if manifest.get("manifestVersion").and_then(Json::as_number) != Some(1.0)
-        || manifest.get("type").and_then(Json::as_str) != Some("declarative")
-        || manifest.get("main").is_some()
+        || manifest.get("type").and_then(Json::as_str) != Some(kind)
+        || manifest.get("main").is_some() != entry.code
     {
         return Err(invalid());
     }
