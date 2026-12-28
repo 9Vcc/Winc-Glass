@@ -680,6 +680,21 @@ impl App {
 
     /// 复制选区（`cut` 为 `true` 时剪切）；没有选区时操作光标所在的整行。
     pub(in crate::app) fn copy(&mut self, cut: bool) {
+        // 日志面板与编辑器可同时显示，优先按焦点复制详情选区或完整提交号。
+        if self.log_focused() {
+            if cut {
+                return;
+            }
+            match self.log_selected_text() {
+                Some(text) => {
+                    if self.try_copy_text(text) {
+                        self.flash(t!("editor-selection-copied"));
+                    }
+                }
+                None => self.press_log(crate::app::git::log::LogTarget::CopyOid),
+            }
+            return;
+        }
         // 三栏合并左右只读栏有选区时复制该选区（只读，剪切不修改）。
         if self.copy_merge_side() {
             return;
@@ -688,21 +703,6 @@ impl App {
         if self.hex_active() {
             if !cut {
                 self.copy_hex(false);
-            }
-            return;
-        }
-        // 日志标签：详情中有选中文字时复制选中的文字，否则复制选中提交的完整提交号，
-        // 效果同点击详情中的提交号。
-        if self.log_focused() {
-            if cut {
-                return;
-            }
-            match self.log_selected_text() {
-                Some(text) => {
-                    self.set_clipboard(text, false);
-                    self.flash(t!("editor-selection-copied"));
-                }
-                None => self.press_log(crate::app::git::log::LogTarget::CopyOid),
             }
             return;
         }

@@ -1076,6 +1076,18 @@ impl TextField {
         };
     }
 
+    /// 文档各自保留查找内容，窗口只保留一份查找历史。其他文档可能已更新或清空历史，
+    /// 仅当当前位置仍对应同一条内容时继续翻阅。
+    pub(crate) fn take_history_from(&mut self, other: &mut Self) {
+        self.history.entries = std::mem::take(&mut other.history.entries);
+        self.history.cursor = self.history.cursor.filter(|&i| {
+            self.history
+                .entries
+                .get(i)
+                .is_some_and(|entry| entry == self.text())
+        });
+    }
+
     /// 把当前文字记入输入历史；查找、替换和关闭查找条时调用。
     pub fn remember(&mut self) {
         self.history.record(&self.text);

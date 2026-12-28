@@ -61,6 +61,12 @@ impl App {
         {
             return true;
         }
+        if self.log_focused() && matches!(action, Copy | Cut | Paste) {
+            if action == Copy {
+                self.copy(false);
+            }
+            return true;
+        }
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if (action.group() == winc_keymap::Group::Edit
             || matches!(action, Save | SaveWithoutFormatting))

@@ -131,6 +131,8 @@ pub struct Hits {
     pub(crate) conflict_card: Option<(Rect, Vec<(Rect, ConflictAction)>)>,
     /// 侧栏标题行项目名的可点击区域，绘制时填入。
     pub(crate) project: Rect,
+    /// 侧栏顶部项目按钮的预留右边界，供搜索与提交工具栏布局使用。
+    pub(crate) project_right: f32,
     /// 差异标签中的可点击区域（标题栏按钮、折叠的行），绘制时更新。
     pub(crate) diff: Vec<(Rect, DiffTarget)>,
     /// 状态栏右侧各可点击项的区域。
@@ -307,6 +309,7 @@ impl Hits {
             search_open_folder,
             conflict_card,
             project,
+            project_right,
             diff,
             status,
             status_buttons,
@@ -403,6 +406,7 @@ impl Hits {
         *search_open_folder = None;
         *conflict_card = None;
         *project = Rect::default();
+        *project_right = 0.0;
         diff.clear();
         status.clear();
         status_buttons.clear();

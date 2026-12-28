@@ -216,6 +216,7 @@ impl App {
             snippet: None,
             vim: None,
             bars: crate::app::editor::InputBars {
+                sessions: Default::default(),
                 search: Search::default(),
                 find: Default::default(),
                 goto_input: None,

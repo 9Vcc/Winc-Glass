@@ -203,20 +203,17 @@ fn draw_panel_header(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
     let p = &*app.palette;
     let header = parts.header;
 
-    let has_results = !app.panels.global.engine.results.is_empty();
-
     for (rect, tool) in parts.tools {
-        // 没有结果时「清除」「全部折叠」置灰；显示方式随时可以切换，下次搜索沿用。对话框只搜
-        // 目录，没有打开目录时置灰。
-        let enabled = match tool {
-            PanelTool::Refresh | PanelTool::Layout => true,
-            PanelTool::OpenDialog => app.editor.workspace.is_some(),
-            PanelTool::Clear | PanelTool::OpenInEditor | PanelTool::CollapseAll => has_results,
-        };
+        if rect.w == 0.0 {
+            continue;
+        }
+        let enabled = app.panel_tool_enabled(tool);
+        let open = tool == PanelTool::More
+            && app.overlays.menu_button == Some(crate::app::MenuButton::SearchMore);
         let hovered = enabled && app.pointer.hover == Hover::Panel(PanelButton::Tool(tool));
-        draw_button(frame, p, rect, header, hovered, false);
+        draw_button(frame, p, rect, header, hovered, open);
 
-        let color = match (enabled, hovered) {
+        let color = match (enabled, hovered || open) {
             (false, _) => p.text_dim,
             (true, true) => p.text,
             (true, false) => p.text_muted,
@@ -224,6 +221,7 @@ fn draw_panel_header(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
         let c = center(rect);
 
         match tool {
+            PanelTool::More => icons::more(frame, c, color, header),
             PanelTool::Refresh => icons::refresh(frame, c, color, header),
             PanelTool::Clear => icons::clear_results(frame, c, color, header),
             PanelTool::OpenInEditor => icons::open_file(frame, c, color, header),
@@ -1382,22 +1380,8 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::Panel(PanelButton::Tool(tool)) => {
             let parts = app.panel_parts();
             let rect = parts.tools.iter().find(|(_, t)| *t == tool)?.0;
-            let label = match tool {
-                PanelTool::Refresh => t!("workspace-search-tool-refresh"),
-                PanelTool::Clear => t!("workspace-search-tool-clear"),
-                PanelTool::OpenInEditor => t!("workspace-search-tool-open-in-editor"),
-                PanelTool::OpenDialog => {
-                    let name = t!("workspace-search-tool-open-dialog");
-                    return Some((rect, with_key(name, Some(Action::OpenSearchDialog))));
-                }
-                PanelTool::Layout if app.search_tree() => t!("workspace-tip-show-as-list"),
-                PanelTool::Layout => t!("workspace-tip-show-as-tree"),
-                PanelTool::CollapseAll if app.panels.global.all_collapsed() => {
-                    t!("workspace-search-tool-expand-all")
-                }
-                PanelTool::CollapseAll => t!("workspace-search-tool-collapse-all"),
-            };
-            Some((rect, label.to_owned()))
+            let action = (tool == PanelTool::OpenDialog).then_some(Action::OpenSearchDialog);
+            Some((rect, with_key(app.panel_tool_label(tool), action)))
         }
         Hover::Panel(
             button @ (PanelButton::Expand

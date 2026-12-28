@@ -416,6 +416,7 @@ impl App {
             summary,
             g.field_heights(),
             self.editor.workspace.is_some(),
+            self.hits.project_right,
         )
     }
 
@@ -749,6 +750,32 @@ impl App {
         self.glide_pane(ScrollTarget::Results, before);
     }
 
+    pub(crate) fn panel_tool_enabled(&self, tool: PanelTool) -> bool {
+        match tool {
+            PanelTool::Refresh | PanelTool::Layout | PanelTool::More => true,
+            PanelTool::OpenDialog => self.editor.workspace.is_some(),
+            PanelTool::Clear | PanelTool::OpenInEditor | PanelTool::CollapseAll => {
+                !self.panels.global.engine.results.is_empty()
+            }
+        }
+    }
+
+    pub(crate) fn panel_tool_label(&self, tool: PanelTool) -> &'static str {
+        match tool {
+            PanelTool::Refresh => t!("workspace-search-tool-refresh"),
+            PanelTool::Clear => t!("workspace-search-tool-clear"),
+            PanelTool::OpenInEditor => t!("workspace-search-tool-open-in-editor"),
+            PanelTool::OpenDialog => t!("workspace-search-tool-open-dialog"),
+            PanelTool::More => t!("workspace-tip-more-actions"),
+            PanelTool::Layout if self.search_tree() => t!("workspace-tip-show-as-list"),
+            PanelTool::Layout => t!("workspace-tip-show-as-tree"),
+            PanelTool::CollapseAll if self.panels.global.all_collapsed() => {
+                t!("workspace-search-tool-expand-all")
+            }
+            PanelTool::CollapseAll => t!("workspace-search-tool-collapse-all"),
+        }
+    }
+
     /// 处理搜索面板上按钮 `button` 的点击。
     pub(in crate::app) fn press_panel_button(&mut self, button: PanelButton) {
         let g = &mut self.panels.global;
@@ -760,6 +787,21 @@ impl App {
             | PanelButton::OpenOnly
             | PanelButton::Tool(PanelTool::OpenDialog)
                 if self.editor.workspace.is_none() => {}
+            PanelButton::Tool(PanelTool::More) => {
+                use crate::app::input::context_menu::{MenuButton, MenuTarget, menu_below};
+                if let Some((rect, _)) = self
+                    .panel_parts()
+                    .tools
+                    .into_iter()
+                    .find(|(_, tool)| *tool == PanelTool::More)
+                {
+                    self.open_button_menu(
+                        MenuButton::SearchMore,
+                        MenuTarget::SearchTools,
+                        menu_below(rect),
+                    );
+                }
+            }
             PanelButton::Tool(PanelTool::Refresh) => self.run_global_search(),
             PanelButton::Tool(PanelTool::Clear) => {
                 g.engine.clear();

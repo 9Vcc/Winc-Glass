@@ -878,6 +878,23 @@ impl App {
             }
             MenuTarget::CommitButton => self.commit_button_menu(),
             MenuTarget::LastCommit => self.last_commit_menu(),
+            MenuTarget::SearchTools => {
+                let parts = self.panel_parts();
+                let shown = parts
+                    .tools
+                    .iter()
+                    .take_while(|(_, tool)| *tool != winc_layout::PanelTool::More)
+                    .count();
+                winc_layout::PanelTool::ALL[shown..]
+                    .iter()
+                    .map(|&tool| {
+                        MenuEntry::Item(
+                            MenuCommand::SearchTool(tool),
+                            self.panel_tool_enabled(tool),
+                        )
+                    })
+                    .collect()
+            }
             MenuTarget::TreeTools => self.tree_tools_menu(),
             MenuTarget::TabList => (0..self.editor.tab_count())
                 .map(|i| MenuEntry::Item(MenuCommand::ShowTab(i), true))

@@ -257,32 +257,41 @@ impl Clipboard {
             return false;
         }
         self.wrote();
-        self.whole_line = whole_line.then(|| text.clone());
+        let line = whole_line.then(|| text.clone());
         #[cfg(test)]
-        {
-            self.editor_html = (mark_editor_html && html.is_some()).then(|| text.clone());
+        let source = {
+            let source = (mark_editor_html && html.is_some()).then(|| text.clone());
             self.copied = Some(text);
             self.copied_html = html;
             self.copied_files.clear();
             self.copied_image = None;
-            true
-        }
+            source
+        };
         #[cfg(not(test))]
-        {
-            self.editor_html = None;
+        let source = 'write: {
+            // Cutefish 的 XWayland 桥接会请求 arboard 无法应答的 UTF-8 别名。
+            // 编辑器复制优先保证纯文本可读，显式富文本复制仍由系统后端处理。
+            #[cfg(target_os = "linux")]
+            if (html.is_none() || mark_editor_html) && crate::wayland::copy_cutefish_text(&text) {
+                break 'write None;
+            }
             let Some(system) = self.system() else {
                 return false;
             };
             if let Some(html) = html
                 && system.set_html(html, Some(text.clone())).is_ok()
             {
-                if mark_editor_html {
-                    self.editor_html = Some(text);
-                }
-                return true;
+                break 'write mark_editor_html.then_some(text);
             }
-            system.set_text(text).is_ok()
-        }
+            if system.set_text(text).is_err() {
+                return false;
+            }
+            None
+        };
+        // 写入失败时原剪贴板仍有效，整行复制和源码 HTML 的标记也必须保留。
+        self.whole_line = line;
+        self.editor_html = source;
+        true
     }
 
     /// 最近一次写入的 HTML 是否来自编辑区代码复制且纯文本仍与 `text` 相同。

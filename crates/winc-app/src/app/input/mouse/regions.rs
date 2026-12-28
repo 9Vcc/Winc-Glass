@@ -883,32 +883,13 @@ impl App {
             self.pointer.modifiers.alt_key(),
         );
         if alt && !l.gutter.contains(x, y) {
-            if shift {
-                self.start_column_select(x, y);
-                return;
-            }
-            if count > 1 {
+            if count > 1 && !shift {
                 self.add_selection_at(pos, SelectUnit::of(count));
-                return;
-            }
-            // 添加光标可能滚动视图，按下处的行列在此之前换算。
-            let columns = Self::alt_drag_selects_columns()
-                .then(|| self.line_at_units(x.max(l.text.x), y))
-                .flatten();
-            let before = self.editor.active().map(|d| d.selections().0.len());
-            self.toggle_cursor(pos);
-            // 点在已有的光标上是移除，不继续拖动。
-            let added = self.editor.active().map(|d| d.selections().0.len()) > before;
-            if added && columns.is_none() {
-                self.start_text_drag(Drag::AddSelect {
-                    unit: SelectUnit::Char,
-                    origin: (pos, pos),
-                });
-            }
-            if let Some(anchor) = columns {
-                self.start_text_drag(Drag::ColumnClick {
+            } else {
+                self.start_text_drag(Drag::AltClick {
                     origin: (x, y),
-                    anchor,
+                    pos,
+                    shift,
                 });
             }
             return;
@@ -958,6 +939,7 @@ impl App {
                         origin: pos,
                         units,
                         columns: false,
+                        pending: None,
                     }),
                     None => self.start_text_drag(Drag::Select {
                         by_word: false,
@@ -968,40 +950,25 @@ impl App {
         }
     }
 
-    /// 在窗口坐标 (`x`, `y`)（逻辑像素）处开始列选择：先在这里放一个光标，拖动时框出一列。
-    pub(super) fn start_column_drag(&mut self, x: f32, y: f32) {
+    /// 列选择共用按下位置。拖动从按下处开始，单击从主光标或上次列选择的锚点开始。
+    pub(super) fn select_columns(&mut self, (x, y): (f32, f32), drag_to: Option<(f32, f32)>) {
         self.set_focus(Focus::Editor);
         self.ime.preedit.clear();
-        let x = x.max(self.layout.text.x);
-        if let Some(anchor) = self.line_at_units(x, y) {
-            if let Some(doc) = self.editor.active_mut() {
-                doc.record_cursors();
-            }
-            self.start_text_drag(Drag::Columns { anchor });
-            self.drag_columns(x, y, anchor);
-        }
-    }
-
-    /// 在窗口坐标 (`x`, `y`)（逻辑像素）处进行 `⇧⌥` 列选择：单击时从主光标（或上次列选择）框出列，
-    /// 拖动时从按下处框出一列。
-    pub(super) fn start_column_select(&mut self, x: f32, y: f32) {
-        self.set_focus(Focus::Editor);
-        self.ime.preedit.clear();
-        let text_x = x.max(self.layout.text.x);
-        let Some(press) = self.line_at_units(text_x, y) else {
+        let Some(press) = self.line_at_units(x.max(self.layout.text.x), y) else {
             return;
         };
         let tab_width = self.editor.active_tab_width();
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
-        let anchor = doc.column_anchor_units(tab_width);
         doc.record_cursors();
-        doc.select_columns_units(anchor, press, tab_width);
-        self.cursors_changed();
-        self.start_text_drag(Drag::ColumnClick {
-            origin: (x, y),
-            anchor: press,
-        });
+        if let Some((x, y)) = drag_to {
+            self.start_text_drag(Drag::Columns { anchor: press });
+            self.drag_columns(x, y, press);
+        } else {
+            let anchor = doc.column_anchor_units(tab_width);
+            doc.select_columns_units(anchor, press, tab_width);
+            self.cursors_changed();
+        }
     }
 }

@@ -433,7 +433,7 @@ impl App {
             && self.active_shows_text()
             && self.editor.active().is_some_and(|d| d.diff.is_none())
         {
-            self.start_column_drag(x, y);
+            self.select_columns((x, y), Some((x, y)));
             return;
         }
         // 差异里可编辑一侧的文字上同样框出一列。

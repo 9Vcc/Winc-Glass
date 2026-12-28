@@ -111,8 +111,7 @@ impl App {
             {
                 Some(Listed::PageTree)
             }
-            Focus::GitPanel if self.log_active() => Some(Listed::Log),
-            Focus::Editor if self.log_active() && !self.git.panel.docked => Some(Listed::Log),
+            _ if self.log_focused() => Some(Listed::Log),
             Focus::Editor
                 if self
                     .editor
@@ -153,6 +152,15 @@ impl App {
         };
         let typed = text.chars().next().unwrap_or(' ');
         let ctrl = modifiers.control_key();
+        // 日志是只读列表。复制详情选区或提交号，不把操作交给面板后方的编辑器。
+        if listed == Listed::Log
+            && prefix.is_none()
+            && !modifiers.shift_key()
+            && ((!ctrl && typed == 'y') || (ctrl && base == "c" && claims('c')))
+        {
+            self.copy(false);
+            return true;
+        }
         if listed == Listed::Tree
             && prefix.is_none()
             && !ctrl
@@ -235,6 +243,12 @@ impl App {
             Listed::Results => self.results_key(&key),
             Listed::Outline => self.outline_key(&key),
             Listed::Changes => self.commit_list_key(&key),
+            Listed::Log
+                if self.log_list_focused()
+                    && matches!(named, NamedKey::ArrowLeft | NamedKey::ArrowRight) =>
+            {
+                self.go_to_log_relative(named == NamedKey::ArrowRight);
+            }
             Listed::Log => self.log_key(&key),
             Listed::Dialog | Listed::Dock => self.search_list_key(&key),
             Listed::PageTree => {

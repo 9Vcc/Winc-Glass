@@ -113,6 +113,9 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
         editor::draw_split(app, frame);
         preview::markdown::draw_diagram_view(app, frame);
         git::merge::draw_side_panes(app, frame);
+        if !front && app.layout.search.h > 0.0 {
+            draw_search(app, frame);
+        }
     }
 }
 

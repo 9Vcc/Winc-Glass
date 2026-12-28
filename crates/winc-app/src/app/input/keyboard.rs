@@ -89,6 +89,9 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
+        if self.pointer.drag.pending_selection() && !is_modifier(&event.logical_key) {
+            self.end_pointer_drag();
+        }
         self.clear_ime_empty_wait();
         // 模态提示框先于下层的筛选、取色和拖动处理按键。
         let altgr = self.types_altgr(event);
@@ -237,12 +240,13 @@ impl App {
         // 就地重命名期间按键照常输入，不交给 Vim 层。插件预览中只有焦点所在的树形列表使用列表
         // 按键。
         let preview = self.preview_has_focus();
+        let log = self.log_focused();
         if self.vim.is_some()
             && !self.lsp_renaming()
             && self.input.pending_chord.is_none()
             && !self.alt_shortcut(event, &base)
-            && (!preview && self.vim_key_event(event)
-                || (!preview || self.page_tree_focused())
+            && (!preview && !log && self.vim_key_event(event)
+                || (!preview || log || self.page_tree_focused())
                     && self.vim_list_key(&event.logical_key, &base))
         {
             return;

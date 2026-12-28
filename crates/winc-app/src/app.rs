@@ -634,6 +634,8 @@ enum Drag {
         origin: usize,
         units: (usize, usize),
         columns: bool,
+        /// 触控板可能延迟抬起。切入列选择前等待指针确实离开按修饰键时的位置。
+        pending: Option<(f32, f32)>,
     },
     /// 拖选整行：三击或点击行号栏后，按整行扩大选区；`line` 是按下的那一行。
     SelectLine {
@@ -643,11 +645,11 @@ enum Drag {
     Columns {
         anchor: (usize, usize),
     },
-    /// `⇧⌥` 单击已框出列，或 IDEA 方案中 `⌥` 单击已添加光标，若继续拖动则转为从按下处 `anchor`
-    /// 开始框选一列。
-    ColumnClick {
+    /// 等待区分多光标单击和拖选。按下时保留原选区，避免快捷键作用到尚未确认的光标。
+    AltClick {
         origin: (f32, f32),
-        anchor: (usize, usize),
+        pos: usize,
+        shift: bool,
     },
     /// `⌥` 拖动：添加一个选区，按 `unit` 扩展，`origin` 是按下时选中的范围（字符偏移）。
     AddSelect {
@@ -838,7 +840,7 @@ enum Drag {
     DiffColumns {
         anchor: (usize, usize),
     },
-    /// 同 [`Drag::ColumnClick`]，在差异右侧按下，继续拖动时转为 [`Drag::DiffColumns`]。
+    /// 在差异右侧按下，继续拖动时转为 [`Drag::DiffColumns`]。
     DiffColumnClick {
         origin: (f32, f32),
         anchor: (usize, usize),
@@ -853,6 +855,18 @@ enum Drag {
 }
 
 impl Drag {
+    /// 等待后续位移确认的多光标或列选择，键盘操作优先于尚未结束的点击。
+    fn pending_selection(self) -> bool {
+        matches!(
+            self,
+            Self::AltClick { .. }
+                | Self::SelectSwitch {
+                    pending: Some(_),
+                    ..
+                }
+        )
+    }
+
     /// 是否为编辑区中的文本拖动：拖选、按行或列选择、添加选区、拖动文字。
     fn on_text(self) -> bool {
         matches!(
@@ -861,7 +875,7 @@ impl Drag {
                 | Drag::SelectSwitch { .. }
                 | Drag::SelectLine { .. }
                 | Drag::Columns { .. }
-                | Drag::ColumnClick { .. }
+                | Drag::AltClick { .. }
                 | Drag::AddSelect { .. }
                 | Drag::MoveText { .. }
         )
@@ -1352,6 +1366,7 @@ impl App {
     /// 在每帧绘制之前推进搜索：继续搜索一个时间片（上一帧之后按键时查过的这一帧不再续查）；
     /// 等待中的跳转已有结果时执行跳转，并按搜索结果过滤行。
     pub(in crate::app) fn advance_search(&mut self) {
+        self.sync_document_find();
         self.bars.search.begin_frame();
         self.preview.table_search.begin_frame();
         self.search_frame();

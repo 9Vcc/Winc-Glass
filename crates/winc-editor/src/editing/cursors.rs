@@ -407,7 +407,8 @@ impl Document {
 
     /// `⌥` 单击：在位置 `pos`（`char` 偏移）处添加一个光标，成为主选区；`pos` 落在已有的某个
     /// 选区上（含两端）且不止一个选区时，改为移除该选区。
-    pub fn toggle_cursor(&mut self, pos: usize) {
+    /// 返回光标数量是否增加，供拖选判断能否继续扩展新增的选区。
+    pub fn toggle_cursor(&mut self, pos: usize) -> bool {
         let pos = pos.min(self.text.end_pos());
         self.record_cursors();
         let (mut all, primary) = self.selections();
@@ -423,11 +424,12 @@ impl Document {
                 let primary = primary.min(all.len() - 1);
                 self.set_selections(all, primary);
             }
-            return;
+            return false;
         }
+        let before = all.len();
         all.push(Selection::point(pos));
-        let last = all.len() - 1;
-        self.set_selections(all, last);
+        self.set_selections(all, before);
+        self.extra_selections().len() == before
     }
 
     /// `⌥` 双击、三击：添加选区 `selection` 并设为主选区，与它重叠的选区（包括第一次单击添加的

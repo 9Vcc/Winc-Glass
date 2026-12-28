@@ -100,6 +100,8 @@ pub enum MenuButton {
     LastCommit,
     /// 文件树工具栏收起按钮以后的「⋯」。
     TreeMore,
+    /// 搜索面板收起的工具。
+    SearchMore,
     /// 插件工具栏收起按钮以后的「⋯」。
     PluginOverflow,
     /// 栏上打开菜单的内置按钮。
@@ -845,6 +847,10 @@ pub enum MenuCommand {
     CommitCoAuthor(usize),
     /// 文件树工具栏的「⋯」：刷新目录。
     TreeRefresh,
+    /// 搜索面板收起的工具。
+    SearchTool(winc_layout::PanelTool),
+    /// 提交面板的刷新按钮。
+    CommitRefresh,
     /// 文件树工具栏的「⋯」：折叠所有目录。
     TreeCollapseAll,
     /// 文件树工具栏的「⋯」：定位当前文件。

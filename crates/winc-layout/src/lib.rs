@@ -216,17 +216,7 @@ impl Layout {
             editor.h,
         );
 
-        let search = if search_rows.0 > 0.0 {
-            let w = SEARCH_WIDTH.min(editor.w - 48.0).max(0.0);
-            Rect::new(
-                editor.right() - SCROLLBAR_HIT - 8.0 - w,
-                editor.y + 8.0,
-                w,
-                search_rows.0 + search_rows.1,
-            )
-        } else {
-            Rect::default()
-        };
+        let search = Self::search_rect(editor, search_rows);
 
         Layout {
             window,
@@ -266,6 +256,21 @@ impl Layout {
             column: Rect::default(),
             git_panel: Rect::default(),
             git_divider: Rect::default(),
+        }
+    }
+
+    /// 按当前窗格的编辑区和该文档的查找、替换行高放置查找条。
+    pub fn search_rect(editor: Rect, search_rows: (f32, f32)) -> Rect {
+        if search_rows.0 > 0.0 {
+            let w = SEARCH_WIDTH.min(editor.w - 48.0).max(0.0);
+            Rect::new(
+                editor.right() - SCROLLBAR_HIT - 8.0 - w,
+                editor.y + 8.0,
+                w,
+                search_rows.0 + search_rows.1,
+            )
+        } else {
+            Rect::default()
         }
     }
 

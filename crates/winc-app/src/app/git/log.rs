@@ -867,8 +867,10 @@ impl App {
                     .log_doc()
                     .and_then(|d| d.log.as_deref()?.selected_oid().map(str::to_owned));
                 if let Some(oid) = oid {
-                    self.flash(t!("git-log-copied-oid", commit = short(&oid)));
-                    self.set_clipboard(oid, false);
+                    let message = t!("git-log-copied-oid", commit = short(&oid));
+                    if self.try_copy_text(oid) {
+                        self.flash(message);
+                    }
                 }
             }
             LogTarget::CopyRef(i) => {

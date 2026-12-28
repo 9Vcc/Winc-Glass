@@ -298,6 +298,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CommitFix => t!("cmd-fix"),
         MenuCommand::CommitMessage(_) | MenuCommand::CommitCoAuthor(_) => "",
         MenuCommand::CommitNoVerify => t!("menu-commit-no-verify"),
+        MenuCommand::SearchTool(_) => "",
+        MenuCommand::CommitRefresh => t!("workspace-tip-git-refresh"),
         MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),
         MenuCommand::TreeCollapseAll => t!("menu-tree-collapse-all"),
         MenuCommand::ToggleOpenEditors => t!("workspace-open-editors"),

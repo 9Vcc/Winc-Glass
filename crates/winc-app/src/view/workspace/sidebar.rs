@@ -51,12 +51,13 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     if app.panels.sidebar.view == SidebarView::Search {
+        let bar = ContextBar::new(app, frame);
+        app.hits.project_right = bar.tools_start(app.layout.sidebar_header, 0.0);
         let right = if app.editor.workspace.is_some() {
             app.panel_parts().tools[0].0.x - 4.0
         } else {
             app.layout.sidebar_header.right() - 8.0
         };
-        let bar = ContextBar::new(app, frame);
         draw_context_bar(app, frame, &bar, right);
         if let Some(caret) = panel::draw_panel(app, frame) {
             app.ime.cursor = Some(caret);
@@ -94,8 +95,9 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
 /// 绘制提交视图：标题行左边是上下文栏，右端是工具按钮，下面是工作区的改动。
 fn draw_commit_view(app: &mut App, frame: &mut Frame<'_>) {
     // 项目栏的右端在工具按钮之前；上下文栏自己会在右边留出 4 的间距。
-    let right = app.commit_parts().tools[0].0.x - 4.0;
     let bar = ContextBar::new(app, frame);
+    app.hits.project_right = bar.tools_start(app.layout.sidebar_header, 0.0);
+    let right = app.commit_parts().tools[0].0.x - 4.0;
     draw_context_bar(app, frame, &bar, right);
     if let Some(caret) = git::commit::draw_commit(app, frame) {
         app.ime.cursor = Some(caret);
@@ -114,11 +116,7 @@ fn draw_project_header(app: &mut App, frame: &mut Frame<'_>) {
     let name_min = bar.left + bar.name_offset() + TREE_NAME_MIN;
     let plugins = crate::view::bar_buttons::sidebar_buttons_width(app);
     (app.hits.tree_tools, app.hits.tree_more) = if bar.opened {
-        let only_more = header.right() - 8.0 - BUTTON_SMALL - 4.0;
-        let name_right = (bar.left + bar.project_full() + plugins + 8.0)
-            .min(only_more)
-            .max(name_min);
-        tree_tools(header, name_right)
+        tree_tools(header, bar.tools_start(header, plugins))
     } else {
         (Vec::new(), None)
     };
@@ -216,6 +214,14 @@ impl ContextBar {
         self.tag
             .as_ref()
             .map_or(0.0, |(_, width)| UNSAVED_GAP + width)
+    }
+
+    /// 优先保留完整项目名。只剩菜单时才截短名称，并保留切换项目的入口。
+    fn tools_start(&self, header: Rect, plugins: f32) -> f32 {
+        let only_more = header.right() - 8.0 - BUTTON_SMALL - 4.0;
+        (self.left + self.project_full() + plugins + 8.0)
+            .min(only_more)
+            .max(self.left + self.name_offset() + TREE_NAME_MIN)
     }
 
     /// 项目按钮完整显示时的宽度。
