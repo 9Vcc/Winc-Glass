@@ -77,7 +77,7 @@ fn join_local(local: &str, rest: &[u8]) -> Option<PathBuf> {
 /// 远端的名字 `name` 在 Windows 上是否原样表示同一个文件。
 ///
 /// `\\`、`:` 会被当成分隔符或盘符，`<>"|?*` 不能出现在名字里，末尾的 `.` 和空格会被系统去掉，
-/// `CON`、`NUL`、`COM1` 这类名字（带不带扩展名）指向设备：这些名字换算后会指向别的文件。
+/// `CON`、`NUL`、`COM1` 这类名字（带不带扩展名）指向设备。控制字符也不能用于文件名。
 fn windows_name(name: &str) -> bool {
     const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
     let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
@@ -85,7 +85,7 @@ fn windows_name(name: &str) -> bool {
         stem.strip_prefix(prefix)
             .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
     };
-    !name.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+    !name.contains(|c| c < ' ' || matches!(c, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
         && !name.ends_with(['.', ' '])
         && !DEVICES.contains(&stem.as_str())
         && !numbered("COM")
@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn names_windows_would_change_are_refused() {
         for bad in [
-            "a.", "a ", "a:b", "a\\b", "x?.txt", "CON", "nul.txt", "COM1", "lpt9.log",
+            "a.", "a ", "a\nb", "a:b", "a\\b", "x?.txt", "CON", "nul.txt", "COM1", "lpt9.log",
         ] {
             assert!(!windows_name(bad), "{bad}");
         }

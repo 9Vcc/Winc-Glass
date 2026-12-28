@@ -667,6 +667,8 @@ pub struct LspServer {
     pub settings: Option<Json>,
     /// 初始化请求中的 `initializationOptions`。修改后重新启动服务器。
     pub initialization_options: Option<Json>,
+    /// 仅用户配置可授权手动保存时执行的服务器命令。逐项精确匹配，默认不执行。
+    pub commands_on_save: Vec<String>,
     /// 启动服务器时加上的环境变量。修改后重新启动服务器。
     pub env: BTreeMap<String, String>,
 }

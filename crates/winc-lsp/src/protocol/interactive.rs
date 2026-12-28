@@ -57,13 +57,11 @@ impl InteractiveOptions {
     /// 全文修复和整理导入在未列出 `codeActionKinds` 时仍需显式声明；服务器显式列出
     /// `codeActionKinds` 时按前缀层级匹配。
     pub fn offers_action(&self, kind: &str) -> bool {
+        if self.code_action_kinds.is_some() {
+            return self.offers_configured_action(kind);
+        }
         if !self.code_actions {
             return false;
-        }
-        if let Some(kinds) = &self.code_action_kinds {
-            return kinds.iter().any(|declared| {
-                code_action_kind_within(kind, declared) || code_action_kind_within(declared, kind)
-            });
         }
         if code_action_kind_within(kind, "source.fixAll") {
             self.fix_all
@@ -364,14 +362,24 @@ impl CodeAction {
         self.edit.is_none() && self.command.is_none() && self.original.is_some()
     }
 
-    /// 是否为类别 `kind`（如 `source.fixAll`）或其子类别中可用、带编辑（或可延迟获取编辑）的操作。
-    pub fn edits_within(&self, kind: &str, can_resolve: bool) -> bool {
+    /// 是否为指定类别或其子类别中可用的操作。只有命令时须由调用方明确授权。
+    pub fn can_apply_within(
+        &self,
+        kind: &str,
+        can_resolve: bool,
+        allow_command: impl FnOnce(&str) -> bool,
+    ) -> bool {
         self.disabled.is_none()
             && self
                 .kind
                 .as_deref()
                 .is_some_and(|k| code_action_kind_within(k, kind))
-            && (self.edit.is_some() || (can_resolve && self.needs_resolve()))
+            && (self.edit.is_some()
+                || can_resolve && self.needs_resolve()
+                || self
+                    .command
+                    .as_ref()
+                    .is_some_and(|cmd| allow_command(&cmd.name)))
     }
 }
 

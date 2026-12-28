@@ -327,11 +327,9 @@ impl App {
             return;
         };
         let language = doc.highlighter.language();
-        let ignore_case = Filter::ignores_case(&name, language);
-        let (Some(local), Some(filter)) = (
-            Finder::new(&name, true, ignore_case),
-            Filter::new(&name, language),
-        ) else {
+        let Some((local, filter)) =
+            Filter::for_definition(&name, language, doc.text().rope(), doc.selection.head)
+        else {
             return;
         };
         let filter = filter.with_file_types(self.editor.file_associations());

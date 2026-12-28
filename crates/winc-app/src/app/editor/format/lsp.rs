@@ -5,6 +5,8 @@
 //! 整理导入只由语言服务器执行。
 //! 请求、超时与结果应用接入统一的 [`Running`] 队列，手动调用与保存时自动执行共用同一套状态机。
 
+mod commands;
+
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -22,8 +24,6 @@ use crate::app::lsp::edits::changes;
 
 /// 全文修复的代码操作类别。
 pub(super) const FIX_ALL: &str = "source.fixAll";
-/// 整理导入的代码操作类别。
-const ORGANIZE_IMPORTS: &str = "source.organizeImports";
 
 /// 返回由语言服务器执行 `task` 时的第一步。
 pub(super) fn task_step(task: Task) -> LspTaskStep {
@@ -53,233 +53,23 @@ fn runs_tool(known: &[Arc<Server>], server: &str, tool: &str) -> bool {
 pub(super) struct LspCall {
     /// 任务在 `FormatState` 与 `Feature::FormatTask` 之间的唯一标识。
     pub(super) token: u64,
-    /// 当前负责该请求的服务器显示名（用于状态栏与超时提示）。
-    pub(super) tool: String,
     /// 应答的时限：保存时为 [`SAVE_TIMEOUT`]，手动触发为 [`TIMEOUT`]。
-    pub(super) timeout: Duration,
+    timeout: Duration,
+    /// 允许下一次保存命令编辑的文档修订号。只随本任务成功应用的编辑前进。
+    revision: u64,
+    /// 直接编辑和命令回调已经修改的行数。
+    applied_lines: usize,
 }
 
 impl App {
-    /// 当前文档所属语言是否在 `format.codeActionsOnSave` 中显式禁用了 `source.fixAll`（`"never"`）。
-    pub(super) fn fix_all_disabled_on_save(&mut self, id: DocumentId) -> bool {
-        let project = self.project_format();
-        let Some(doc) = self.editor.document(id) else {
-            return false;
-        };
-        let lang = doc.highlighter.language().id;
-        let merged = winc_config::CodeActionsOnSave::resolve(
-            &self.config.code_actions_on_save,
-            project.as_ref().map(|p| &p.code_actions_on_save),
-            lang,
-        );
-        merged.get(FIX_ALL) == Some(&winc_config::CodeActionOnSave::Never)
-    }
-
-    /// 计算文档 `id` 在本次保存时应执行的 `codeActionsOnSave` 操作列表：`(类别, 是否显式配置)`。
-    ///
-    /// - 合并用户与项目的 `format.codeActionsOnSave`（全局与按语言覆盖）；
-    /// - 兼容旧开关 `format.organizeImportsOnSave`（未被 `codeActionsOnSave` 显式覆盖时按 `explicit` 处理）；
-    /// - 手动保存（`auto_save == false`）执行 `explicit` 和 `always`，自动保存只执行 `always`；
-    /// - `respect_fix_ran` 为真时过滤掉本轮 `Task::Fix` 已通过 LSP 执行过的 `source.fixAll`；
-    /// - 若 `log_skips` 为真，把服务器未声明支持的已配置类别记入 LSP 日志，便于排查。
-    fn resolve_save_code_actions(
-        &self,
-        project: Option<&Config>,
-        id: DocumentId,
-        auto_save: bool,
-        respect_fix_ran: bool,
-        log_skips: bool,
-    ) -> Vec<(String, bool)> {
-        let Some(doc) = self.editor.document(id) else {
-            return Vec::new();
-        };
-        if doc.is_large() || doc.in_provisional() {
-            return Vec::new();
-        }
-        let lang = doc.highlighter.language().id;
-        if self.excluded_on_save(project, lang) {
-            return Vec::new();
-        }
-        let merged = winc_config::CodeActionsOnSave::resolve(
-            &self.config.code_actions_on_save,
-            project.map(|p| &p.code_actions_on_save),
-            lang,
-        );
-        let mut entries: std::collections::BTreeMap<String, (winc_config::CodeActionOnSave, bool)> =
-            merged
-                .into_iter()
-                .map(|(kind, mode)| (kind, (mode, true)))
-                .collect();
-        // 兼容旧开关 `organizeImportsOnSave`：未被 `codeActionsOnSave` 显式指定（含 `never`）时按 `explicit` 补入。
-        let legacy_organize = project
-            .and_then(|c| c.organize_imports_on_save)
-            .or(self.config.organize_imports_on_save)
-            == Some(true);
-        if legacy_organize && !entries.contains_key(ORGANIZE_IMPORTS) {
-            entries.insert(
-                ORGANIZE_IMPORTS.to_owned(),
-                (winc_config::CodeActionOnSave::Explicit, false),
-            );
-        }
-        let fix_already_ran =
-            respect_fix_ran && !auto_save && self.format.lsp_fix_ran.contains(&id);
-        let mut out = Vec::new();
-        for (kind, (mode, configured)) in entries {
-            let active = match mode {
-                winc_config::CodeActionOnSave::Always => true,
-                winc_config::CodeActionOnSave::Explicit => !auto_save,
-                winc_config::CodeActionOnSave::Never => false,
-            };
-            if !active {
-                continue;
-            }
-            if fix_already_ran && kind == FIX_ALL {
-                continue;
-            }
-            let step = LspTaskStep::Source(kind.clone(), configured);
-            if self.lsp_task_server(&step, id, false, |_| true).is_some() {
-                out.push((kind, configured));
-            } else if log_skips {
-                let dirty = doc.is_dirty();
-                if let Some(key) = self.lsp_find_in(id, |key, _| Some(key.clone())) {
-                    self.lsp_append_log(
-                        &key,
-                        format!(
-                            "codeActionsOnSave: skipped '{kind}' (server does not support this codeActionKind or document sync; dirty={dirty})"
-                        ),
-                    );
-                }
-            }
-        }
-        out
-    }
-
-    /// 文档 `id` 在本次手动保存时是否有待执行的 `codeActionsOnSave`（含整理导入）。
-    pub(super) fn has_save_code_actions(&self, project: Option<&Config>, id: DocumentId) -> bool {
-        !self
-            .resolve_save_code_actions(project, id, false, false, false)
-            .is_empty()
-    }
-
-    /// 自动保存前启动所有配置为 `"always"` 的 `codeActionsOnSave`，返回自动保存是否交由异步队列继续。
-    pub(in crate::app) fn start_auto_save_code_actions(&mut self, id: DocumentId) -> bool {
-        let project = self.project_format();
-        let actions = self.resolve_save_code_actions(project.as_ref(), id, true, false, true);
-        if actions.is_empty() {
-            return false;
-        }
-        self.format.auto_saves.insert(id);
-        self.format.code_actions.insert(id, actions.into());
-        if self.start_next_save_code_action(id) {
-            true
-        } else {
-            self.format.auto_saves.remove(&id);
-            self.format.code_actions.remove(&id);
-            false
-        }
-    }
-
-    /// 手动保存流程进入 `codeActionsOnSave` 阶段：计算队列并启动第一步，返回保存流程是否继续等待异步任务。
-    pub(super) fn start_save_code_actions(&mut self, id: DocumentId) -> bool {
-        let project = self.project_format();
-        let actions = self.resolve_save_code_actions(project.as_ref(), id, false, true, true);
-        if actions.is_empty() {
-            return false;
-        }
-        if self.join_task(id, true) {
-            // 若命中了正在运行中的自动保存 codeAction，将其余待执行的手动保存操作补进队列，
-            // 避免当前步骤结束后漏跑 `"explicit"` 或后续 `"always"` 操作。
-            let running_kind = (self.format.running.iter())
-                .find(|r| r.id == id)
-                .and_then(|r| r.code_action.as_deref());
-            let rest: std::collections::VecDeque<_> = actions
-                .into_iter()
-                .filter(|(kind, _)| Some(kind.as_str()) != running_kind)
-                .collect();
-            if !rest.is_empty() {
-                self.format.code_actions.insert(id, rest);
-            }
-            return true;
-        }
-        self.format.code_actions.insert(id, actions.into());
-        self.start_next_save_code_action(id)
-    }
-
-    /// 从文档 `id` 的队列中取出下一个 `codeActionsOnSave` 类别并基于当前最新文档发起请求。
-    fn start_next_save_code_action(&mut self, id: DocumentId) -> bool {
-        loop {
-            let next = self
-                .format
-                .code_actions
-                .get_mut(&id)
-                .and_then(|q| q.pop_front());
-            let Some((kind, configured)) = next else {
-                self.format.code_actions.remove(&id);
-                return false;
-            };
-            let source = (self.editor.document(id)).and_then(|doc| doc.format_source().ok());
-            let Some(sent) = source else {
-                self.format.code_actions.remove(&id);
-                return false;
-            };
-            let step = LspTaskStep::Source(kind.clone(), configured);
-            if self.start_lsp_task(step, id, sent, true, None, None, Some(kind)) {
-                return true;
-            }
-        }
-    }
-
-    /// 应用某一步 `codeActionsOnSave` 的结果，然后继续执行队列中的下一步或进入格式化/写盘。
-    pub(super) fn save_code_action_done(
-        &mut self,
-        id: DocumentId,
-        kind: &str,
-        source: RunningSource,
-        result: Result<FormatOutput, FormatError>,
-    ) {
-        let auto_save = self.format.auto_saves.contains(&id);
-        let note = match (source, result) {
-            (RunningSource::Rope(sent), Ok(FormatOutput::Rope(done))) => {
-                let (tool, count) = (done.tool.as_str(), done.lines);
-                let applied = self.apply_formatted(id, &sent, done.changes);
-                (!auto_save && applied && count > 0).then(|| {
-                    if winc_lsp::code_action_kind_within(kind, ORGANIZE_IMPORTS) {
-                        t!("format-organize-note", tool = tool, count = count)
-                    } else {
-                        t!("format-fix-note", tool = tool, count = count)
-                    }
-                })
-            }
-            (_, Err(FormatError::Failed(error))) if !auto_save => Some(
-                if winc_lsp::code_action_kind_within(kind, ORGANIZE_IMPORTS) {
-                    t!("format-organize-failed", error = error)
-                } else {
-                    t!("format-fix-failed", error = error)
-                },
-            ),
-            _ => None,
-        };
-        self.format.notes.extend(note.map(|note| (id, note)));
-        if self.start_next_save_code_action(id) {
-            return;
-        }
-        if self.format.auto_saves.remove(&id) {
-            // 异步期间文件可能被外部删除、发生冲突或已被丢弃，落盘前重新确认静默保存前提。
-            if !self.discarding_document(id)
-                && self.editor.document(id).is_some_and(|doc| {
-                    doc.is_dirty() && doc.can_save_quietly() && !doc.deleted_on_disk()
-                })
-            {
-                self.write_document_with(id, None, true, true);
-            }
-        } else {
-            self.format_or_save(id);
-        }
+    /// 任务标识在文档切换后仍指向原来的请求。
+    pub(super) fn lsp_task_index(&self, token: u64) -> Option<usize> {
+        (self.format.running.iter()).position(|r| r.lsp.as_ref().is_some_and(|c| c.token == token))
     }
 
     /// 返回第一个可以对文档 `id` 执行 `step`、且名称符合 `fits` 的已就绪服务器，没有时返回 `None`。
     /// `selection` 为 `true` 时只格式化选中部分。
-    fn lsp_task_server(
+    pub(super) fn lsp_task_server(
         &self,
         step: &LspTaskStep,
         id: DocumentId,
@@ -287,7 +77,7 @@ impl App {
         fits: impl Fn(&str) -> bool,
     ) -> Option<ServerKey> {
         let doc = self.editor.document(id)?;
-        if doc.in_provisional() || (*step != LspTaskStep::Format && selection) {
+        if doc.in_provisional() {
             return None;
         }
         let dirty = doc.is_dirty();
@@ -296,11 +86,8 @@ impl App {
         })
     }
 
-    /// 尝试把文档 `id`（原快照为 `sent`）的 `step`（格式化，或查询全文修复、整理导入等代码操作）交给
-    /// 已就绪且声明了对应能力的语言服务器处理。返回 `true` 表示已入队并发出请求，`false` 表示无可用
-    /// 服务器。
-    ///
-    /// `selected` 是只格式化的部分的字符偏移，给出 `only` 时只交给该服务器。
+    /// 由语言服务器处理文档 `id` 的格式化或代码操作，返回任务是否已接手。
+    /// `sent` 为发出请求时的快照，`selected` 为选区的字符偏移，`only` 限定服务器。
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start_lsp_task(
         &mut self,
@@ -313,12 +100,23 @@ impl App {
         code_action: Option<String>,
     ) -> bool {
         let selection = selected.is_some();
-        let server =
-            (only.clone()).or_else(|| self.lsp_task_server(&step, id, selection, |_| true));
-        let Some(tool) = server.map(|key| key.name()) else {
+        if save
+            && code_action.is_none()
+            && let LspTaskStep::Source(kind, _) = &step
+        {
+            if self.fix_all_disabled_on_save(id) {
+                return false;
+            }
+            // 自动保存已发出同一操作时，手动接管只补齐其余步骤。
+            if self.format.save_action_started(id, kind) {
+                self.save_step_done(Task::Fix, id, None);
+                return true;
+            }
+        }
+        let Some(doc) = self.editor.document(id) else {
             return false;
         };
-        let dirty = self.editor.document(id).is_some_and(|doc| doc.is_dirty());
+        let (dirty, revision) = (doc.is_dirty(), doc.revision);
         let step_for_caps = step.clone();
         let supported = move |caps: &Capabilities| supports(caps, &step_for_caps, selection, dirty);
 
@@ -346,7 +144,8 @@ impl App {
                     Some(Request::Interactive(InteractiveRequest::Format(options)))
                 })
             }
-            LspTaskStep::Source(kind, _) | LspTaskStep::ResolveSource(kind) => {
+            LspTaskStep::ResolveSource(_) | LspTaskStep::ExecuteSource => return false,
+            LspTaskStep::Source(kind, _) => {
                 let kind = kind.clone();
                 self.send_lsp_task(only, id, token, step.clone(), move |doc, caps| {
                     supported(caps).then_some(())?;
@@ -360,8 +159,9 @@ impl App {
         }
 
         let timeout = if save { SAVE_TIMEOUT } else { TIMEOUT };
-        if save && code_action.is_none() && !is_format {
-            self.format.lsp_fix_ran.insert(id);
+        if save && let LspTaskStep::Source(kind, _) = step {
+            let actions = self.format.code_actions.entry(id).or_default();
+            actions.started.insert(kind);
         }
         self.format.running.push(Running {
             id,
@@ -376,8 +176,9 @@ impl App {
             call: None,
             lsp: Some(LspCall {
                 token,
-                tool,
                 timeout,
+                revision,
+                applied_lines: 0,
             }),
         });
         true
@@ -418,11 +219,6 @@ impl App {
         let Some(server) = server else {
             return false;
         };
-        // 若用户在 `codeActionsOnSave` 中对当前语言显式禁用了 `source.fixAll`（`"never"`），
-        // 则跳过由旧开关 `fixOnSave` 触发的 LSP `source.fixAll`。
-        if launch.save && launch.task == Task::Fix && self.fix_all_disabled_on_save(id) {
-            return false;
-        }
         // 选择工具期间文档可能已修改，请求针对当前内容。
         let Some(doc) = self.editor.document(id) else {
             return false;
@@ -454,202 +250,108 @@ impl App {
         encoding: PositionEncoding,
         result: Result<Response, RequestError>,
     ) {
-        let Some(at) = (self.format.running.iter())
-            .position(|r| r.lsp.as_ref().is_some_and(|c| c.token == token))
-        else {
+        let Some(at) = self.lsp_task_index(token) else {
             return;
         };
+        let running = &self.format.running[at];
+        let (RunningSource::Rope(sent), Some(call)) = (&running.source, &running.lsp) else {
+            return;
+        };
+        let (id, task, save) = (running.id, running.task, running.save);
         let tool = key.name();
-        if let Some(call) = self.format.running[at].lsp.as_mut() {
-            call.tool.clone_from(&tool);
-        }
-        let id = self.format.running[at].id;
-        let task = self.format.running[at].task;
-        let save = self.format.running[at].save;
-        let timeout_secs = self.format.running[at]
-            .lsp
-            .as_ref()
-            .map_or(SAVE_TIMEOUT.as_secs(), |c| c.timeout.as_secs());
-        let RunningSource::Rope(sent) = &self.format.running[at].source else {
-            return;
+        let timeout_secs = call.timeout.as_secs();
+        let applied_lines = call.applied_lines;
+        // 命令的编辑已在执行期间应用。收尾时只报告行数，不能重复应用。
+        let completed = |lines| {
+            Ok(FormatOutput::Rope(Formatted {
+                changes: Vec::new(),
+                lines,
+                tool: tool.clone(),
+            }))
         };
-        let sent = sent.clone();
-
-        match (step, result) {
+        let outcome = match (step, result) {
             (
                 LspTaskStep::Format,
                 Ok(Response::Interactive(InteractiveResponse::Format(edits))),
             ) => {
-                self.format.running[at].lsp = None;
                 let line_ending = self
                     .editor
                     .document(id)
                     .map_or(LineEnding::Lf, |d| d.line_ending);
-                let outcome = match changes(&sent, encoding, line_ending, edits) {
-                    Some(changes) => Ok(FormatOutput::Rope(formatted_from_changes(changes, tool))),
-                    None => Err(lsp_task_failed(Task::Format)),
-                };
-                self.formatting_done(id, outcome);
+                changes(sent, encoding, line_ending, edits)
+                    .map(|changes| FormatOutput::Rope(formatted_from_changes(changes, tool)))
+                    .ok_or_else(|| lsp_task_failed(Task::Format))
             }
             (
                 LspTaskStep::Source(kind, _),
-                Ok(Response::Interactive(InteractiveResponse::Actions(actions))),
+                Ok(Response::Interactive(InteractiveResponse::Actions(mut actions))),
             ) => {
-                let is_save_action = self.format.running[at].code_action.is_some();
-                let can_resolve = self
-                    .lsp_server_caps(&key)
-                    .is_some_and(|caps| caps.interactive.resolve_action);
-                let skipped_reason = is_save_action
-                    .then(|| {
-                        actions.iter().find_map(|a| {
-                            let matches_kind = a
-                                .kind
-                                .as_deref()
-                                .is_some_and(|k| winc_lsp::code_action_kind_within(k, &kind));
-                            if !matches_kind || a.edits_within(&kind, can_resolve) {
-                                return None;
-                            }
-                            if a.disabled.is_some() {
-                                Some("action is disabled")
-                            } else if a.edit.is_none() && a.command.is_some() {
-                                Some("command-only action is not auto-executed on save")
-                            } else {
-                                Some("action has no resolvable edit")
-                            }
-                        })
-                    })
-                    .flatten();
-                let Some(action) = pick_action(actions, &kind, can_resolve) else {
-                    if let Some(reason) = skipped_reason {
-                        self.lsp_append_log(
-                            &key,
-                            format!("codeActionsOnSave: skipped '{kind}' ({reason})"),
-                        );
+                let Some(index) = self.save_action_index(&key, token, &actions, &kind) else {
+                    if save && !actions.is_empty() {
+                        self.lsp_append_log(&key, format!(
+                            "codeActionsOnSave: skipped '{kind}' (no usable edit or authorized command in lsp.servers.{}.commandsOnSave)",
+                            winc_config::plugin::server_name(&key.program)
+                        ));
                     }
-                    self.format.running[at].lsp = None;
-                    let clean = Formatted {
-                        changes: Vec::new(),
-                        lines: 0,
-                        tool,
-                    };
-                    self.formatting_done(id, Ok(FormatOutput::Rope(clean)));
-                    return;
+                    return self.formatting_done(id, completed(0));
                 };
-                if action.needs_resolve() {
-                    let unchanged = self
-                        .editor
-                        .document(id)
-                        .and_then(|d| d.text().rope())
-                        .is_some_and(|r| *r == sent);
-                    if unchanged
-                        && self.request_lsp_format_task_to(
-                            id,
-                            key.clone(),
-                            token,
-                            LspTaskStep::ResolveSource(kind.clone()),
-                            move |_, caps| {
-                                caps.interactive.resolve_action.then(|| {
-                                    Request::Interactive(InteractiveRequest::ResolveAction(
-                                        Box::new(action.clone()),
-                                    ))
-                                })
-                            },
-                        )
-                    {
-                        return;
-                    }
-                    self.format.running[at].lsp = None;
-                    let outcome = if !unchanged {
-                        // 查询期间文档已被编辑：交由 `formatting_done` 统一判定版本变化。
-                        Ok(FormatOutput::Rope(Formatted {
-                            changes: Vec::new(),
-                            lines: 0,
-                            tool,
-                        }))
-                    } else {
-                        Err(lsp_task_failed(Task::Fix))
-                    };
-                    self.formatting_done(id, outcome);
+                let action = actions.swap_remove(index);
+                if !action.needs_resolve() {
+                    return self.apply_lsp_source(at, &key, encoding, &kind, action);
+                }
+                if self.editor.document(id).and_then(|d| d.text().rope()) != Some(sent) {
+                    // 文档已变化，不能再解析原操作。由保存流程统一处理并发修改。
+                    completed(0)
+                } else if self.request_lsp_format_task_to(
+                    id,
+                    key,
+                    token,
+                    LspTaskStep::ResolveSource(kind),
+                    move |_, caps| {
+                        caps.interactive.resolve_action.then(|| {
+                            Request::Interactive(InteractiveRequest::ResolveAction(Box::new(
+                                action.clone(),
+                            )))
+                        })
+                    },
+                ) {
                     return;
+                } else {
+                    Err(lsp_task_failed(Task::Fix))
                 }
-                if action.command.is_some() {
-                    self.lsp_append_log(
-                        &key,
-                        format!(
-                            "codeActionsOnSave: applied edits for '{kind}', skipped server command"
-                        ),
-                    );
-                }
-                self.apply_lsp_fix_edit(at, &key, encoding, &sent, action.edit);
             }
             (
                 LspTaskStep::ResolveSource(kind),
                 Ok(Response::Interactive(InteractiveResponse::ResolvedAction(action))),
             ) => {
-                let eligible = action.disabled.is_none()
-                    && action
+                if action.disabled.is_some()
+                    || action
                         .kind
                         .as_deref()
-                        .is_none_or(|k| winc_lsp::code_action_kind_within(k, &kind));
-                if !eligible || action.edit.is_none() {
-                    self.lsp_append_log(
-                        &key,
-                        format!(
-                            "codeActionsOnSave: skipped resolved '{kind}' (disabled, mismatched kind, or command-only)"
-                        ),
-                    );
-                } else if action.command.is_some() {
-                    self.lsp_append_log(
-                        &key,
-                        format!(
-                            "codeActionsOnSave: applied resolved edits for '{kind}', skipped server command"
-                        ),
-                    );
+                        .is_some_and(|k| !winc_lsp::code_action_kind_within(k, &kind))
+                {
+                    self.lsp_append_log(&key, format!(
+                        "codeActionsOnSave: skipped resolved '{kind}' (disabled or mismatched kind)"
+                    ));
+                    completed(0)
+                } else {
+                    return self.apply_lsp_source(at, &key, encoding, &kind, *action);
                 }
-                let edit = eligible.then_some(action.edit).flatten();
-                self.apply_lsp_fix_edit(at, &key, encoding, &sent, edit);
             }
-            (_, Err(RequestError::Closed)) if save => {
-                self.format.running[at].lsp = None;
-                self.formatting_done(id, Err(FormatError::Cancelled));
+            (
+                LspTaskStep::ExecuteSource,
+                Ok(Response::Interactive(InteractiveResponse::Executed)),
+            ) => completed(applied_lines),
+            (_, Err(RequestError::Closed)) if save => Err(FormatError::Cancelled),
+            (_, Err(RequestError::Timeout)) => Err(FormatError::Failed(t!(
+                "format-timeout",
+                tool = tool.as_str(),
+                count = timeout_secs
+            ))),
+            (_, Err(RequestError::Server(err))) if !err.message.trim().is_empty() => {
+                Err(FormatError::Failed(err.message))
             }
-            (_, Err(error)) => {
-                self.format.running[at].lsp = None;
-                let err = match error {
-                    RequestError::Timeout => FormatError::Failed(t!(
-                        "format-timeout",
-                        tool = tool.as_str(),
-                        count = timeout_secs
-                    )),
-                    RequestError::Server(err) if !err.message.trim().is_empty() => {
-                        FormatError::Failed(err.message)
-                    }
-                    _ => lsp_task_failed(task),
-                };
-                self.formatting_done(id, Err(err));
-            }
-            _ => {
-                self.format.running[at].lsp = None;
-                self.formatting_done(id, Err(lsp_task_failed(task)));
-            }
-        }
-    }
-
-    /// 提取并应用代码操作（直接返回或延迟解析后）的编辑结果。
-    fn apply_lsp_fix_edit(
-        &mut self,
-        at: usize,
-        key: &ServerKey,
-        encoding: PositionEncoding,
-        sent: &Rope,
-        edit: Option<WorkspaceEdit>,
-    ) {
-        let id = self.format.running[at].id;
-        let tool = key.name();
-        self.format.running[at].lsp = None;
-        let outcome = match self.extract_fix_changes(id, key, encoding, sent, edit) {
-            Some(changes) => Ok(FormatOutput::Rope(formatted_from_changes(changes, tool))),
-            None => Err(lsp_task_failed(Task::Fix)),
+            _ => Err(lsp_task_failed(task)),
         };
         self.formatting_done(id, outcome);
     }
@@ -720,52 +422,37 @@ impl App {
     /// 检查等待语言服务器的格式化/修复请求是否超时或已脱离会话，返回下一个时限。
     pub(super) fn lsp_calls_tick(&mut self, now: Instant) -> Option<Instant> {
         let mut next: Option<Instant> = None;
-        let mut expired = Vec::new();
-        let mut orphaned = Vec::new();
-        let waiting_tokens: Vec<u64> = self
-            .format
-            .running
-            .iter()
-            .filter_map(|r| r.lsp.as_ref().map(|c| c.token))
-            .filter(|&token| self.lsp_format_task_waiting(token))
-            .collect();
-
-        for running in &mut self.format.running {
-            let Some(call) = running.lsp.as_ref() else {
+        let mut finished = Vec::new();
+        for running in &self.format.running {
+            let Some(call) = &running.lsp else {
                 continue;
             };
-            if !waiting_tokens.contains(&call.token) {
-                orphaned.extend(
-                    running
-                        .lsp
-                        .take()
-                        .map(|_| (running.id, running.task, running.save)),
-                );
-                continue;
-            }
             let at = running.started + call.timeout;
-            if now >= at {
-                expired.extend(running.lsp.take().map(|c| (running.id, c)));
+            if now >= at || !self.lsp_format_task_waiting(call.token) {
+                finished.push((
+                    running.id,
+                    running.task,
+                    running.save,
+                    call.token,
+                    call.timeout,
+                ));
             } else {
                 next = Some(next.map_or(at, |n| n.min(at)));
             }
         }
 
-        for (id, task, save) in orphaned {
-            let err = if save {
+        // 收尾可能启动同一文档的下一步，遍历结束后再更新运行队列。
+        for (id, task, save, token, timeout) in finished {
+            let error = if let Some(key) = self.lsp_format_task_cancel(token) {
+                let count = timeout.as_secs();
+                self.lsp_append_log(&key, format!("format: request timed out after {count}s"));
+                FormatError::Failed(t!("format-timeout", tool = key.name(), count = count))
+            } else if save {
                 FormatError::Cancelled
             } else {
                 lsp_task_failed(task)
             };
-            self.formatting_done(id, Err(err));
-        }
-        for (id, mut call) in expired {
-            if let Some(key) = self.lsp_format_task_cancel(call.token) {
-                call.tool = key.name();
-            }
-            let count = call.timeout.as_secs();
-            let error = t!("format-timeout", tool = call.tool.as_str(), count = count);
-            self.formatting_done(id, Err(FormatError::Failed(error)));
+            self.formatting_done(id, Err(error));
         }
         next
     }
@@ -790,6 +477,7 @@ fn supports(caps: &Capabilities, step: &LspTaskStep, selection: bool, dirty: boo
         && match step {
             LspTaskStep::Format if selection => caps.interactive.range_formatting,
             LspTaskStep::Format => caps.interactive.formatting,
+            LspTaskStep::Source(_, _) if selection => false,
             LspTaskStep::Source(kind, configured) => {
                 if *configured {
                     caps.interactive.offers_configured_action(kind)
@@ -797,16 +485,6 @@ fn supports(caps: &Capabilities, step: &LspTaskStep, selection: bool, dirty: boo
                     caps.interactive.offers_action(kind)
                 }
             }
-            LspTaskStep::ResolveSource(kind) => caps.interactive.offers_configured_action(kind),
+            LspTaskStep::ResolveSource(_) | LspTaskStep::ExecuteSource => false,
         }
-}
-
-/// 从服务器返回的候选列表中挑选一条类别 `kind` 的操作：优先取类别恰为 `kind` 的操作，
-/// 其次取第一条带编辑或支持延迟解析的子类别操作。只带命令的操作不适用，命令的修改范围无法预先检查。
-fn pick_action(mut actions: Vec<CodeAction>, kind: &str, can_resolve: bool) -> Option<CodeAction> {
-    let idx = actions
-        .iter()
-        .position(|a| a.edits_within(kind, can_resolve) && a.kind.as_deref() == Some(kind))
-        .or_else(|| (actions.iter()).position(|a| a.edits_within(kind, can_resolve)))?;
-    Some(actions.swap_remove(idx))
 }

@@ -5,7 +5,9 @@
 
 use std::time::{Duration, Instant};
 
-use winc_lsp::{InteractiveResponse, PositionEncoding, Request, RequestError, RequestId, Response};
+use winc_lsp::{
+    Completion, InteractiveResponse, PositionEncoding, Request, RequestError, RequestId, Response,
+};
 
 use super::*;
 
@@ -79,6 +81,8 @@ pub(in crate::app) enum LspTaskStep {
     Source(String, bool),
     /// 延迟获取所选操作的编辑内容（`codeAction/resolve`），带有查询时的类别。
     ResolveSource(String),
+    /// 手动保存中获准的服务器命令。命令可能有副作用，不能重发或改问其他服务器。
+    ExecuteSource,
 }
 
 /// 收到应答后要执行的操作。
@@ -198,8 +202,10 @@ impl Feature {
     fn retries_content_modified(&self) -> bool {
         matches!(
             self,
-            Self::FormatTask { .. }
-                | Self::Hover
+            Self::FormatTask {
+                step: LspTaskStep::Source(..) | LspTaskStep::ResolveSource(_) | LspTaskStep::Format,
+                ..
+            } | Self::Hover
                 | Self::Signature
                 | Self::Navigate { .. }
                 | Self::Symbols
@@ -485,33 +491,28 @@ impl App {
         self.lsp_find_in(id, f)
     }
 
-    /// 格式化/修复请求 `token` 是否仍在等待任一服务器的应答。
-    pub(in crate::app) fn lsp_format_task_waiting(&self, token: u64) -> bool {
-        self.lsp.sessions.values().any(|session| {
-            session.requests.values().any(|pending| {
+    /// 同一格式化任务可以依次查询多台服务器，但同时只等待一个请求。
+    fn format_task_request(&self, token: u64) -> Option<(&ServerKey, Lane)> {
+        self.lsp.sessions.iter().find_map(|(key, session)| {
+            session.requests.iter().find_map(|(&lane, pending)| {
                 matches!(pending.feature, Feature::FormatTask { token: t, .. } if t == token)
+                    .then_some((key, lane))
             })
         })
     }
 
-    /// 取消格式化/修复请求 `token`，并返回对应的服务器键。
+    /// 格式化或修复请求是否仍在等待服务器的应答。
+    pub(in crate::app) fn lsp_format_task_waiting(&self, token: u64) -> bool {
+        self.format_task_request(token).is_some()
+    }
+
+    /// 取消格式化或修复请求，返回实际处理此请求的服务器。
     pub(in crate::app) fn lsp_format_task_cancel(&mut self, token: u64) -> Option<ServerKey> {
-        let mut found = None;
-        for (key, session) in &mut self.lsp.sessions {
-            let lane = session.requests.iter().find_map(|(&lane, pending)| {
-                matches!(pending.feature, Feature::FormatTask { token: t, .. } if t == token)
-                    .then_some(lane)
-            });
-            if let Some(pending) = lane.and_then(|lane| session.requests.remove(&lane)) {
-                found = Some((key.clone(), pending.id));
-                break;
-            }
-        }
-        if let Some((key, id)) = found {
-            self.lsp_hub().borrow_mut().cancel(&key, id);
-            return Some(key);
-        }
-        None
+        let (key, lane) = self.format_task_request(token)?;
+        let key = key.clone();
+        let pending = self.lsp.sessions.get_mut(&key)?.requests.remove(&lane)?;
+        self.lsp_hub().borrow_mut().cancel(&key, pending.id);
+        Some(key)
     }
 
     /// 返回服务器 `key` 协商的能力；服务器未就绪或正在关闭时返回 `None`。
@@ -678,7 +679,16 @@ impl App {
                 send_changes(client, doc, record);
             }
             let uri = record.uri.clone();
-            let Some(request) = hub.request(key, owner, uri, doc.revision, request) else {
+            let save_token = match feature {
+                Feature::FormatTask {
+                    token,
+                    step: LspTaskStep::ExecuteSource,
+                } => Some(token),
+                _ => None,
+            };
+            let Some(request) =
+                hub.request_with_save(key, owner, uri, doc.revision, request, save_token)
+            else {
                 continue;
             };
             sent.push((index, request, caps.encoding));
@@ -760,7 +770,7 @@ impl App {
             return;
         }
         if let Some((rest, make)) = &pending.retry
-            && unanswered(&pending.feature, &result)
+            && self.unanswered(&key, &pending.feature, &result)
             && let Some(doc) = self.editor.document(pending.doc)
             && doc.revision == pending.revision
             && (doc.selection == pending.selection
@@ -842,13 +852,9 @@ impl App {
         }
         match pending.feature {
             Feature::Completion => {
-                let lists = (parts.into_iter())
-                    .filter_map(|part| match part.result {
-                        Ok(Response::Completion(Some(list))) => {
-                            Some((part.key, part.encoding, list))
-                        }
-                        _ => None,
-                    })
+                let lists = parts
+                    .into_iter()
+                    .filter_map(|part| completion_reply(part.key, part.encoding, part.result))
                     .collect();
                 self.lsp_completion_result(lists);
             }
@@ -1071,10 +1077,9 @@ impl App {
             }
 
             Feature::Completion => {
-                let lists = match result {
-                    Ok(Response::Completion(Some(list))) => vec![(key, encoding, list)],
-                    _ => Vec::new(),
-                };
+                let lists = completion_reply(key, encoding, result)
+                    .into_iter()
+                    .collect();
                 self.lsp_completion_result(lists);
             }
 
@@ -1102,36 +1107,59 @@ impl App {
             }
         }
     }
+
+    /// 应答是否没有可用的结果，可以改问下一个服务器：服务器出错、不支持，或结果为空。
+    ///
+    /// 超时不改问：已经等待了一个请求时限，再问下一个会使等待加倍。
+    fn unanswered(
+        &self,
+        key: &ServerKey,
+        feature: &Feature,
+        result: &Result<Response, RequestError>,
+    ) -> bool {
+        match result {
+            Err(RequestError::Timeout) => false,
+            Err(_) => true,
+            Ok(
+                Response::Definition(places)
+                | Response::Navigation(places)
+                | Response::References(places)
+                | Response::Interactive(InteractiveResponse::Locations(places)),
+            ) => places.is_empty(),
+            Ok(Response::Interactive(InteractiveResponse::TypeHierarchyItems(items))) => {
+                items.is_empty()
+            }
+            Ok(Response::Interactive(InteractiveResponse::Signature(signature))) => {
+                signature.is_none()
+            }
+            Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) => symbols.is_empty(),
+            Ok(Response::Interactive(InteractiveResponse::Folding(ranges))) => ranges.is_empty(),
+            Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => match feature {
+                Feature::FormatTask {
+                    step: LspTaskStep::Source(kind, _),
+                    token,
+                } => self.save_action_index(key, *token, actions, kind).is_none(),
+                _ => actions.is_empty(),
+            },
+            Ok(_) => false,
+        }
+    }
 }
 
-/// 应答是否没有可用的结果，可以改问下一个服务器：服务器出错、不支持，或结果为空。
-///
-/// 超时不改问：已经等待了一个请求时限，再问下一个会使等待加倍。
-fn unanswered(feature: &Feature, result: &Result<Response, RequestError>) -> bool {
-    match result {
-        Err(RequestError::Timeout) => false,
-        Err(_) => true,
-        Ok(
-            Response::Definition(places)
-            | Response::Navigation(places)
-            | Response::References(places)
-            | Response::Interactive(InteractiveResponse::Locations(places)),
-        ) => places.is_empty(),
-        Ok(Response::Interactive(InteractiveResponse::TypeHierarchyItems(items))) => {
-            items.is_empty()
-        }
-        Ok(Response::Interactive(InteractiveResponse::Signature(signature))) => signature.is_none(),
-        Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) => symbols.is_empty(),
-        Ok(Response::Interactive(InteractiveResponse::Folding(ranges))) => ranges.is_empty(),
-        Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => match feature {
-            Feature::FormatTask {
-                step: LspTaskStep::Source(kind, _),
-                ..
-            } => !(actions.iter()).any(|action| action.edits_within(kind, true)),
-            _ => actions.is_empty(),
-        },
-        Ok(_) => false,
-    }
+/// 协议中的 `null` 同样是完整的空补全列表。保留每台服务器的空应答，失败的请求不参与合并。
+fn completion_reply(
+    key: ServerKey,
+    encoding: PositionEncoding,
+    result: Result<Response, RequestError>,
+) -> Option<(ServerKey, PositionEncoding, Completion)> {
+    let Ok(Response::Completion(list)) = result else {
+        return None;
+    };
+    let list = list.unwrap_or(Completion {
+        incomplete: false,
+        items: Vec::new(),
+    });
+    Some((key, encoding, list))
 }
 
 /// 把各服务器的代码操作按顺序合在一起，每项带有给出它的服务器此次运行的唤醒标识。

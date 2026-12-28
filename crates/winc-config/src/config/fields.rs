@@ -178,7 +178,10 @@ pub(super) static PROJECT_SECTIONS: &[(&str, &[Field])] = &[
 ];
 
 pub(super) fn user_only(key: &str) -> bool {
-    matches!(key, "command" | "commands" | "args" | "env" | "lspCommands")
+    matches!(
+        key,
+        "command" | "commands" | "args" | "env" | "lspCommands" | "commandsOnSave"
+    )
 }
 
 /// 顶层的单值设置，写在各节之后。

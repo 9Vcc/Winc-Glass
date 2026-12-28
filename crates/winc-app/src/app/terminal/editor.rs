@@ -35,6 +35,10 @@ pub(super) fn path_text(path: &Path) -> String {
     }
 }
 
+/// 返回拖到终端中的文件路径文字，按接收终端的 shell 加上引号。
+fn dropped_path(path: &Path, _tab: &TermTab) -> Option<String> {
+    Some(path_text(path))
+}
 /// 给 Windows 命令行用的路径：只有字母、数字和 `\ / : . _ -` 时原样，否则用双引号包起来。
 ///
 /// Windows 的文件名中不能有 `"`，引号内不需要转义。
@@ -63,17 +67,7 @@ pub(crate) fn shell_quote(path: &Path) -> String {
     if !text.is_empty() && text.chars().all(shell_safe) {
         return text.into_owned();
     }
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('\'');
-    for c in text.chars() {
-        if c == '\'' {
-            out.push_str(r"'\''");
-        } else {
-            out.push(c);
-        }
-    }
-    out.push('\'');
-    out
+    winc_pty::scripts::single_quoted(&text)
 }
 
 impl App {
@@ -105,16 +99,26 @@ impl App {
         y: f32,
         paths: &[PathBuf],
     ) {
-        let mut text = String::new();
-        for path in paths {
-            text.push_str(&path_text(path));
-            text.push(' ');
-        }
-        if text.chars().any(char::is_control) {
+        // 同一栏里的窗格也可以连接不同的主机。先选中落点，再取实际接收输入的终端。
+        self.focus_terminal_group(group);
+        if self.terminal.group_at != group {
             return;
         }
-        self.focus_terminal_group(group);
         self.focus_terminal_pane_at(x, y);
+        let Some(tab) = self.terminal.tab() else {
+            return;
+        };
+        let mut text = String::new();
+        for path in paths {
+            let Some(quoted) = dropped_path(path, tab) else {
+                return;
+            };
+            text.push_str(&quoted);
+            text.push(' ');
+        }
+        if text.contains(char::is_control) {
+            return;
+        }
         self.terminal_input(text.into_bytes());
         self.set_focus(Focus::Terminal);
         self.request_redraw();

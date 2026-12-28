@@ -50,6 +50,25 @@ fn span(line: usize, start: usize, end: usize) -> Range {
     }
 }
 
+/// 文本查找应从 RPC 返回类型跳到消息声明，跳过同名方法。
+#[test]
+fn proto_rpc_return_type_jumps_to_the_message() {
+    let mut app = App::for_test(Editor::default(), Config::default());
+    app.new_file();
+    let source =
+        "package pkg;\nmessage Ping {}\nservice API { rpc Ping(.pkg.Ping) returns (.pkg.Ping); }";
+    let doc = app.editor.active_mut().unwrap();
+    doc.set_language("user.proto");
+    doc.execute(winc_editor::Command::Insert(source.into()), 20, 4);
+    doc.selection = winc_core::Selection::point(source.rfind("Ping").unwrap());
+
+    app.text_definition();
+
+    let selection = app.editor.active().unwrap().selection;
+    assert_eq!(selection.from(), source.find("Ping").unwrap());
+    assert_eq!(selection.to() - selection.from(), "Ping".len());
+}
+
 #[test]
 fn lsp_definition_loads_a_pending_target() {
     let dir = tempfile::tempdir().unwrap();

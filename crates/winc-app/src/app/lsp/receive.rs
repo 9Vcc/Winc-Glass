@@ -136,7 +136,12 @@ impl App {
                     };
                     responses.push((key, wake, pending, result));
                 }
-                Delivery::ApplyEdit { wake, ticket, edit } => edits.push((wake, ticket, edit)),
+                Delivery::ApplyEdit {
+                    wake,
+                    ticket,
+                    save_token,
+                    edit,
+                } => edits.push((wake, ticket, save_token, edit)),
                 Delivery::ShowDocument { wake, id, request } => shows.push((wake, id, request)),
                 Delivery::SemanticRefresh(key) => {
                     let docs: Vec<_> = (self.lsp.sessions.get(&key))
@@ -175,8 +180,16 @@ impl App {
             self.close_lsp_problems();
         }
         // 服务器发起的编辑先于同步处理：尚未发送的修改说明编辑依据的是旧文本，据此拒绝。
-        for (wake, ticket, edit) in edits {
-            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(ticket));
+        for (wake, ticket, save_token, edit) in edits {
+            let Some(token) = save_token else {
+                self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(ticket));
+                continue;
+            };
+            let Some(key) = hub.borrow().find(wake).map(|(key, _)| key.clone()) else {
+                continue;
+            };
+            let result = self.apply_save_command_edit(&key, token, edit);
+            hub.borrow_mut().reply_edit(&key, ticket, result);
         }
         self.sync_lsp_documents();
         for (key, wake, pending, result) in responses {

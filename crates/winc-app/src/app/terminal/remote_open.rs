@@ -1,5 +1,4 @@
-//! SSH 终端中 `winc` 命令发出的打开请求：在请求来源终端所连的主机上打开目录或文件；以及
-//! 终端所连的主机。
+//! 终端启动时的连接目标，以及远端终端中 `winc` 命令发出的打开请求。
 //!
 //! 请求由集成脚本经 OSC 777 发出，辅助进程核对会话随机数和路径后转为 [`Event::Open`]。
 
@@ -8,6 +7,23 @@ use std::path::Path;
 use super::*;
 use crate::app::NoticeKind;
 
+impl TermTab {
+    /// 记下启动终端时连接的远端目标并更新标签上的主机名。
+    pub(super) fn set_launch_target(
+        &mut self,
+        target: Option<winc_backend::Target>,
+        open_host: Option<&winc_backend::Target>,
+    ) {
+        self.set_host_shown(target.is_some() && target.as_ref() != open_host);
+        self.set_remote_target(target);
+    }
+
+    /// 记下启动终端时连接的远端目标并更新标签上的主机名。
+    pub(crate) fn set_remote_target(&mut self, target: Option<winc_backend::Target>) {
+        self.remote_target = target;
+        self.refresh_remote_label();
+    }
+}
 impl App {
     fn terminal_pane(&self, id: u16) -> Option<&TermTab> {
         self.terminal
@@ -16,14 +32,14 @@ impl App {
             .find(|pane| pane.id == id)
     }
 
-    /// 终端 `id`（可以是拆分出的）启动时连接的 SSH 主机；本机终端为 `None`。
+    /// 终端 `id`（可以是拆分出的）启动时连接的远端目标。本机启动的终端没有远端目标。
     ///
     /// 取来源终端的连接，不取活动终端或工作区：两者可能在另一台主机上。
     pub(super) fn terminal_remote_target(&self, id: u16) -> Option<winc_backend::Target> {
         self.terminal_pane(id)?.remote_target.clone()
     }
 
-    /// 终端报告的绝对路径属于启动时连接的主机。独立 SSH 终端用自己的目录解析相对路径。
+    /// 终端报告的绝对路径属于启动时连接的主机。独立远端终端用自己的目录解析相对路径。
     pub(in crate::app) fn terminal_root(&self, id: u16) -> Option<PathBuf> {
         let pane = self.terminal_pane(id)?;
         let root = self.editor.root();
@@ -74,7 +90,7 @@ impl App {
     /// 在终端 `id` 所连的主机上打开 `path`：目录按窗口设置打开，文件在本窗口打开并转到
     /// `line` 行 `col` 列（从 1 起，0 表示未指定）。
     ///
-    /// 来源终端不是 Unix 主机上的 SSH 终端或路径不合法时忽略请求，主机已断开时提示错误。
+    /// 来源终端没有远端目标、目标是 Windows 主机或路径不合法时忽略请求，连接已断开时提示错误。
     pub(super) fn terminal_open(
         &mut self,
         id: u16,
