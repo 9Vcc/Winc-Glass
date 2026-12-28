@@ -86,7 +86,7 @@ struct Tab {
     eof: bool,
     /// 读到了、这一轮的工作量用完时还没交给终端仿真的输出，下一轮先处理。
     unfed: Vec<u8>,
-    /// 本地进程已回收，等最后的输出处理完后再报告退出码和信号。
+    /// 本地或远端程序已结束，等最后的输出和事件处理完后再报告退出码和信号。
     exit: Option<(i32, Option<u8>)>,
     /// 开始等待同步输出结束的时刻；不在同步中时为 `None`。
     sync_since: Option<Instant>,
@@ -140,13 +140,26 @@ impl Tab {
         self.pty.is_some() || self.remote.is_some()
     }
 
-    /// 程序以 `code` 退出：结束 `banner` 开始的命令块，丢弃没写出去的输入。
-    fn exited(&mut self, code: i32) {
-        if self.banner {
-            self.term.feed(format!("\x1b]133;D;{code}\x07").as_bytes());
+    /// 主程序收到退出通知后可能关闭标签，依赖来源终端的打开请求必须先送达。
+    fn collect_events(&mut self, id: u16, messages: &mut Vec<FromHelper>) {
+        let exit = self.exit.take_if(|_| self.unfed.is_empty());
+        if let Some((code, _)) = exit {
+            if self.banner {
+                self.term.feed(format!("\x1b]133;D;{code}\x07").as_bytes());
+            }
+            self.term.process_exited();
+            self.input.clear();
         }
-        self.term.process_exited();
-        self.input.clear();
+        for event in coalesce(self.term.take_events()) {
+            messages.push(FromHelper::Event { tab: id, event });
+        }
+        if let Some((code, signal)) = exit {
+            messages.push(FromHelper::Exited {
+                tab: id,
+                code,
+                signal,
+            });
+        }
     }
 }
 
@@ -566,8 +579,12 @@ impl Helper {
             None => None,
         });
         // 远端主机上的 shell：脚本已在那台主机上，这里只生成随机数。
-        let nonce = nonce.or_else(|| integration::inject_remote(&path, &mut args));
-        let name = program.rsplit(|&b| b == b'/').next().unwrap_or(&program);
+        let nonces = nonce
+            .map(|nonce| integration::Nonces {
+                nonce,
+                browser: None,
+            })
+            .or_else(|| integration::inject_remote(&path, &mut args));        let name = program.rsplit(|&b| b == b'/').next().unwrap_or(&program);
         let argv0 = if login {
             [b"-", name].concat()
         } else {
@@ -601,7 +618,7 @@ impl Helper {
                 #[cfg(not(windows))]
                 let repaints = false;
                 #[cfg_attr(not(windows), allow(unused_mut))]
-                let mut term = self.terminal(size, scrollback, banner, (replay, repaints), nonce);
+                let mut term = self.terminal(size, scrollback, banner, (replay, repaints), nonces);
                 #[cfg(windows)]
                 term.set_msys(msys);
                 let tab = Tab::new(term, Some(pty), !banner.is_empty(), record);
@@ -638,7 +655,7 @@ impl Helper {
         scrollback: u32,
         banner: &[u8],
         (replay, repaints): (&[u8], bool),
-        nonce: Option<String>,
+        nonces: Option<integration::Nonces>,
     ) -> Terminal {
         let mut term = Terminal::new(
             usize::from(size.cols),
@@ -649,8 +666,11 @@ impl Helper {
         term.set_theme(self.theme);
         restore_output(&mut term, replay, repaints);
         term.feed(banner);
-        if let Some(nonce) = nonce {
-            term.set_nonce(nonce);
+        if let Some(nonces) = nonces {
+            term.set_nonce(nonces.nonce);
+            if let Some(browser) = nonces.browser {
+                term.set_browser_nonce(browser);
+            }
         }
         term
     }
@@ -779,21 +799,10 @@ impl Helper {
         let mut messages = Vec::new();
 
         for (&id, tab) in &mut self.tabs {
-            if let Some((code, signal)) = tab.exit {
+            if tab.exit.is_some() && !tab.unfed.is_empty() {
                 read_output(tab, &mut self.buf, READ_BUDGET);
-                if tab.unfed.is_empty() {
-                    tab.exit = None;
-                    tab.exited(code);
-                    messages.push(FromHelper::Exited {
-                        tab: id,
-                        code,
-                        signal,
-                    });
-                }
             }
-            for event in coalesce(tab.term.take_events()) {
-                messages.push(FromHelper::Event { tab: id, event });
-            }
+            tab.collect_events(id, &mut messages);
             // 命令块不等额度，变了就发：后台标签没有额度，它的命令结束时也要知道。重排、清回滚以后
             // 行号变了、那一帧还没发出去时标上 `early`，主程序等那一帧到了再换上。
             if let Some(blocks) = tab.term.take_blocks() {

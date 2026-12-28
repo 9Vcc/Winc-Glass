@@ -329,12 +329,7 @@ impl App {
                 let Some(forward) = found(i) else {
                     return;
                 };
-                let url = format!("http://{}", local_text(forward.local));
-                if let Err(error) = crate::system::open_url(&url) {
-                    let error = error.to_string();
-                    let message = t!("terminal-link-open-failed", error = error);
-                    self.notify(NoticeKind::Error, message);
-                }
+                self.open_local_url(&format!("http://{}", local_text(forward.local)));
             }
             MenuCommand::PortCopy(i) => {
                 if let Some(forward) = found(i) {
