@@ -715,7 +715,9 @@ impl App {
                 self.git_commit_and_sync();
             }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
-            UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
+            UserEvent::ReplaceAllConfirmed(version, replacement) => {
+                self.replace_all_confirmed(version, replacement)
+            }
             UserEvent::RunApproved(plan) => self.approved_run(plan.0, plan.1),
             UserEvent::Debug => self.poll_debug(),
             UserEvent::DebugApproved(entry) => self.approved_debug(*entry),

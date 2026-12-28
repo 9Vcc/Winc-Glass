@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use memchr::memmem::Finder;
 use winc_core::edit::{
-    BracketMemo, Change, EditKind, Transaction, selected_lines, shift_selection,
+    self, BracketMemo, Change, EditKind, Transaction, selected_lines, shift_selection,
 };
 use winc_core::selection::merge;
 use winc_core::{Lines, Selection, movement};
@@ -801,11 +801,9 @@ impl Document {
             // 合并行时同一行的几个光标等同于一个光标。
             let joined = matches!(command, Command::JoinLines)
                 && selections[members.clone()].iter().all(Selection::is_empty);
-            self.selection = if members.len() == 1 || joined {
-                selections[members.start]
-            } else {
-                self.line_span(selections[members.clone()].iter().copied())
-            };
+            let group = (members.len() > 1 && !joined)
+                .then(|| self.line_span(&selections[members.clone()]));
+            self.selection = group.map_or(selections[members.start], |(span, _)| span);
             let piece;
             let command = match &pieces {
                 Some(pieces) => {
@@ -818,9 +816,21 @@ impl Document {
                 }
                 None => &command,
             };
-            let Some(transaction) =
-                self.transaction(command, tab_width, auto_pairs, Some((&brackets, scan)))
-            else {
+            // 独立光标可以落在文件末尾的空行上，合并后的选区却无法表示选中了这行。
+            let transaction = match (command, group) {
+                (Command::MoveLines { down }, Some((span, lines))) => {
+                    edit::move_line_block(&self.text, span, lines, *down)
+                }
+                (Command::CopyLines { down }, Some((span, lines))) => Some(edit::copy_line_block(
+                    &self.text,
+                    span,
+                    lines,
+                    *down,
+                    self.line_ending.as_str(),
+                )),
+                _ => self.transaction(command, tab_width, auto_pairs, Some((&brackets, scan))),
+            };
+            let Some(transaction) = transaction else {
                 continue;
             };
             transaction.apply(&mut Tracked {
@@ -1009,22 +1019,21 @@ impl Document {
         (pieces.len() == count && count > 1).then_some(pieces)
     }
 
-    /// 返回覆盖 `selections` 所在各行的选区：从第一行行首到最后一行行尾，最后一行是空行时到
-    /// 它的下一行行首。
-    ///
-    /// 不能直接从最前一处选到最后一处：最后一个光标在行首时，按行操作会把那一行当作没选中。空行
-    /// 的行尾就是行首，同样不能作为终点。
-    fn line_span(&self, selections: impl Iterator<Item = Selection>) -> Selection {
-        let (first, last) = selections.fold((usize::MAX, 0), |(a, b), s| {
-            let (first, last) = selected_lines(&self.text, s);
-            (a.min(first), b.max(last))
-        });
-        let end = if self.text.line_len(last) == 0 && last + 1 < self.text.line_count() {
-            self.text.line_start(last + 1)
+    /// 组内选区已按位置排序且互不重叠。整行选区的终点保留到下一行行首，
+    /// 使换行长度变化后仍能从事务取得新边界。空行也要选到下一行才算选中。
+    fn line_span(&self, selections: &[Selection]) -> (Selection, (usize, usize)) {
+        let first = self.text.line_of(selections[0].from());
+        let tail = selections[selections.len() - 1];
+        let (_, last) = selected_lines(&self.text, tail);
+        let end = if self.text.line_len(last) == 0 {
+            self.text.line_span(last).end
         } else {
-            self.text.line_end(last)
+            self.text.line_end(last).max(tail.to())
         };
-        Selection::new(self.text.line_start(first), end)
+        (
+            Selection::new(self.text.line_start(first), end),
+            (first, last),
+        )
     }
 
     /// 返回各选区连续上下移动时保持的显示列，与 [`Self::selections`] 返回的全部选区一一

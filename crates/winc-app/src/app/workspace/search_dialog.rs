@@ -344,7 +344,15 @@ impl App {
         let open_only = g.open_only;
         // 只搜索打开的文件时，目录仍是文件掩码，不能改为遍历整个目录。「排除」里有路径时同样如此：
         // 路径相对于工作区的根目录，而不是所选的目录。
-        let whole = open_only || exclude.contains(['/', '\\']);
+        // 多根目录的完整掩码由搜索引擎解析，保留其根目录和排除规则的相对基准。
+        let mask_root = g
+            .engine
+            .scoped_mask(&include)
+            .map(|(root, _)| root.to_owned());
+        let whole = open_only
+            || mask_root.is_some()
+            || self.has_extra_folders()
+            || exclude.contains(['/', '\\']);
         let dir = (!whole && !include.is_empty() && !include.contains([',', '*', '?', '[', '{']))
             .then(|| {
                 let root = self.editor.root()?;
@@ -363,14 +371,18 @@ impl App {
         };
         let masked = dir.is_none() && !include.is_empty();
         let before = d.query_of();
-        let moved = d.scope != scope || (dir.is_some() && d.dir != dir);
+        let moved =
+            d.scope != scope || (dir.is_some() && d.dir != dir) || d.engine.mask_root != mask_root;
         (d.case_sensitive, d.whole_word, d.regex) = (case, word, regex);
         (d.scope, d.mask_on) = (scope, masked || !exclude.is_empty() || ignored);
         if d.mask_on {
             d.mask.set_text(if masked { &include } else { "" });
             d.exclude.set_text(&exclude);
             d.include_ignored = ignored;
+        } else if d.engine.scoped_mask(d.mask.text()).is_some() {
+            d.mask.set_text("");
         }
+        d.engine.mask_root = mask_root;
         // 查询文字不变时，搜索条件有任何变化也要重新搜索。
         if moved || before != d.query_of() {
             d.engine.clear();
@@ -389,7 +401,12 @@ impl App {
     pub(in crate::app) fn open_search_dialog_in_dir(&mut self, dir: PathBuf) {
         let seed = self.files_search_seed();
         let d = &mut self.search_dialog;
-        let moved = d.scope != SearchScope::Directory || d.dir.as_ref() != Some(&dir);
+        let scoped = d.engine.scoped_mask(d.mask.text()).is_some();
+        d.engine.mask_root = None;
+        let moved = scoped || d.scope != SearchScope::Directory || d.dir.as_ref() != Some(&dir);
+        if scoped {
+            d.mask.set_text("");
+        }
         d.scope = SearchScope::Directory;
         d.dir = Some(dir);
         if moved {
@@ -553,76 +570,60 @@ impl App {
         self.list_results();
         self.search_dialog.rows.reset();
         self.search_dialog.outdated = false;
+        self.search_dialog.due = None;
+        self.search_dialog.rerun = false;
         let scope = self.search_dialog.scope;
-        if scope == SearchScope::File {
-            let doc = self
-                .search_dialog
-                .file_doc
-                .and_then(|id| self.editor.document(id))
-                .or_else(|| self.active_searchable_document());
-            let Some(doc) = doc else {
-                self.search_dialog.open_digest = None;
-                self.search_dialog.due = None;
-                self.search_dialog.rerun = false;
-                self.search_dialog.engine.clear();
-                self.sync_search_dialog(true);
-                return;
-            };
-            let doc_id = doc.id;
-            let mut files = Vec::new();
-            let mut untitled = Vec::new();
-            match &doc.path {
-                Some(path) => {
-                    let rope = doc.is_dirty().then(|| doc.text().rope().cloned()).flatten();
-                    files.push((path.clone(), rope));
-                }
-                None => {
-                    if let Some(text) = doc.text().rope() {
-                        untitled.push(winc_editor::Untitled {
-                            id: doc.id,
-                            name: doc.name().into_owned(),
-                            text: text.clone(),
-                        });
-                    }
-                }
+        let open = match scope {
+            SearchScope::File => {
+                let doc = self
+                    .search_dialog
+                    .file_doc
+                    .and_then(|id| self.editor.document(id))
+                    .or_else(|| self.active_searchable_document());
+                let id = doc.map(|doc| doc.id);
+                let files = Self::open_search_documents(doc);
+                self.search_dialog.file_doc = id;
+                Some(files)
             }
-            self.search_dialog.file_doc = Some(doc_id);
-            self.search_dialog.open_digest =
-                self.open_search_digest(SearchScope::File, Some(doc_id));
-            return self.search_dialog_in_open(files, untitled);
-        }
-        if scope == SearchScope::Open {
-            self.search_dialog.open_digest = self.open_search_digest(SearchScope::Open, None);
-            let (files, untitled) = self.open_search_documents();
-            return self.search_dialog_in_open(files, untitled);
-        }
-        self.search_dialog.open_digest = self.open_search_digest(scope, None);
-        let Some(mut root) = self.editor.root().map(std::path::Path::to_path_buf) else {
-            return;
+            SearchScope::Open => Some(Self::open_search_documents(self.searchable_documents())),
+            SearchScope::Directory | SearchScope::Project => None,
         };
-        let mut extra = self.extra_folders();
-        if scope == SearchScope::Directory
-            && let Some(dir) = &self.search_dialog.dir
-        {
-            root = dir.clone();
-            extra.clear();
-        }
-        let dirty = self.dirty_ropes();
-        let proxy = self.link.proxy.clone();
-        let d = &mut self.search_dialog;
-        d.due = None;
-        d.rerun = false;
-        if d.query.text().is_empty() {
-            d.engine.clear();
+        self.search_dialog.open_digest =
+            self.open_search_digest(scope, self.search_dialog.file_doc);
+        let wake = self.search_wake();
+        let mut query = self.search_dialog.query_of();
+        let dir = self
+            .search_dialog
+            .dir
+            .as_deref()
+            .filter(|_| scope == SearchScope::Directory);
+        let root = dir.or_else(|| self.editor.root());
+        let extra = if dir.is_some() {
+            Vec::new()
         } else {
-            let wake = move || {
-                if let Some(proxy) = &proxy {
-                    let _ = proxy.send_event(UserEvent::Searched);
-                }
-            };
-            let query = d.query_of();
-            d.engine.set_extra_folders(extra);
-            d.engine.start(&root, &query, dirty, wake);
+            self.extra_folders()
+        };
+        self.search_dialog.engine.set_extra_folders(extra);
+        if query.text.is_empty()
+            || open
+                .as_ref()
+                .is_some_and(|(files, untitled)| files.is_empty() && untitled.is_empty())
+        {
+            self.search_dialog.engine.clear();
+        } else if let Some((files, untitled)) = open {
+            if scope == SearchScope::File {
+                // 单文件搜索不应被掩码过滤，尤其是未命名文档。
+                query.include.clear();
+                query.exclude.clear();
+            }
+            self.search_dialog
+                .engine
+                .start_in_open(root, &query, files, untitled, wake);
+        } else if let Some(root) = root {
+            let dirty = self.dirty_ropes();
+            self.search_dialog.engine.start(root, &query, dirty, wake);
+        } else {
+            self.search_dialog.engine.clear();
         }
         self.sync_search_dialog(true);
     }
@@ -638,8 +639,7 @@ impl App {
                 (doc.id, doc.revision, &doc.path).hash(&mut hasher);
             }
             SearchScope::Open => {
-                let docs = self.editor.documents.iter();
-                for doc in docs.filter(|d| !d.terminal && d.title.is_none() && d.edits_text()) {
+                for doc in self.searchable_documents() {
                     (doc.id, doc.revision, &doc.path).hash(&mut hasher);
                 }
             }
@@ -658,37 +658,6 @@ impl App {
         let path = (self.editor.document(id)).and_then(|doc| doc.path.as_deref());
         let d = &mut self.search_dialog;
         d.outdated |= path.is_some_and(|path| d.engine.results.iter().any(|f| f.path == path));
-    }
-
-    /// 只在打开的文件 `files` 和未命名的文档 `untitled` 中搜索，查询为空或没有文件时清空结果。
-    fn search_dialog_in_open(
-        &mut self,
-        files: Vec<(PathBuf, Option<ropey::Rope>)>,
-        untitled: Vec<winc_editor::Untitled>,
-    ) {
-        let root = self.editor.root().map(std::path::Path::to_path_buf);
-        let proxy = self.link.proxy.clone();
-        let d = &mut self.search_dialog;
-        d.due = None;
-        d.rerun = false;
-        if d.query.text().is_empty() || (files.is_empty() && untitled.is_empty()) {
-            d.engine.clear();
-        } else {
-            let wake = move || {
-                if let Some(proxy) = &proxy {
-                    let _ = proxy.send_event(UserEvent::Searched);
-                }
-            };
-            let mut query = d.query_of();
-            if d.scope == SearchScope::File {
-                // 单文件搜索不受文件掩码和「排除」过滤，避免未命名文档或指定文件被误过滤。
-                query.include.clear();
-                query.exclude.clear();
-            }
-            d.engine
-                .start_in_open(root.as_deref(), &query, files, untitled, wake);
-        }
-        self.sync_search_dialog(true);
     }
 
     /// 处理延迟的搜索和后台搜索的进展；返回下一次需要唤醒的时刻。

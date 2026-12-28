@@ -51,7 +51,7 @@ const SYNC_TIMEOUT: Duration = Duration::from_millis(150);
 ///
 /// 500 ms 取自调参：响应 SIGHUP 的程序一般在一个轮询周期内退出。
 const HANGUP_GRACE: Duration = Duration::from_millis(500);
-/// 关掉的终端里 shell 已经回收、前台作业还在时，检查前台作业是否退出的间隔。
+/// 关掉终端后，排空输出和检查前台作业是否退出的间隔。
 ///
 /// 作业不是辅助进程的子进程，退出时没有 SIGCHLD，只能按 50 ms 的间隔查看。
 const JOB_POLL: Duration = Duration::from_millis(50);
@@ -162,6 +162,9 @@ struct Closing {
     ///
     /// 回收以后再查 `try_wait` 拿不到状态，因此单独记下：`kill` 只发给进程组。
     reaped: bool,
+    /// 从端关闭后停止轮询，避免 POLLHUP 反复唤醒。
+    #[cfg(unix)]
+    eof: bool,
     /// 到这个时刻仍未退出就发 SIGKILL；已经发过时为 `None`。
     kill_at: Option<Instant>,
 }
@@ -235,6 +238,8 @@ impl Helper {
             pty,
             job,
             reaped: false,
+            #[cfg(unix)]
+            eof: false,
             kill_at: Some(Instant::now() + HANGUP_GRACE),
         });
     }
@@ -330,9 +335,12 @@ impl Helper {
             .filter_map(|t| t.sync_since.map(|s| s + SYNC_TIMEOUT));
         let kills = self.closing.iter().filter_map(|c| c.kill_at);
         let stops = (self.tabs.values()).filter_map(|t| t.stopping.map(|(_, at)| at));
-        let jobs = (self.closing.iter())
-            .filter(|c| c.reaped)
-            .map(|_| now + JOB_POLL);
+        // Unix 上退出前可能仍在写终端，尚无 SIGCHLD。Windows 的输出由读线程处理。
+        let jobs = self
+            .closing
+            .iter()
+            .any(|c| cfg!(unix) || c.reaped)
+            .then_some(now + JOB_POLL);
         let processes = (self.tabs.values())
             .filter(|t| t.process_due)
             .map(|t| t.process_checked.map_or(now, |at| at + PROCESS_INTERVAL));
@@ -663,14 +671,8 @@ impl Helper {
             }
             // Unix 只收到一次退出通知。关闭主端前取出剩余字节，限制后台进程仍在写入时的读取量。
             #[cfg(unix)]
-            while !tab.eof && tab.unfed.len() < READ_BUDGET {
-                let want = self.buf.len().min(READ_BUDGET - tab.unfed.len());
-                match pty.read(&mut self.buf[..want]) {
-                    Ok(0) => break,
-                    Ok(n) => tab.unfed.extend_from_slice(&self.buf[..n]),
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
+            if !tab.eof {
+                tab.eof = drain_output(pty, &mut self.buf, Some(&mut tab.unfed));
             }
             tab.exit = Some(exit);
             tab.input.clear();
@@ -682,6 +684,8 @@ impl Helper {
                     pty,
                     job,
                     reaped: true,
+                    #[cfg(unix)]
+                    eof: tab.eof,
                     kill_at: Some(at),
                 });
             }
@@ -706,6 +710,11 @@ impl Helper {
     /// SIGCHLD，不能只在 [`Helper::reap`] 里看。关闭的终端只有几个，`waitpid` 不阻塞。
     fn settle_closing(&mut self) {
         self.closing.retain_mut(|closing| {
+            // 终端已从 tabs 移除。macOS 可能等主端取走最后的输出才让进程退出。
+            #[cfg(unix)]
+            if !closing.eof {
+                closing.eof = drain_output(&closing.pty, &mut self.buf, None);
+            }
             closing.reaped = closing.reaped || closing.pty.try_wait().is_some();
             !closing.reaped
                 || closing.job.is_some_and(pty::job_alive)
@@ -1006,6 +1015,28 @@ fn feed(term: &mut Terminal, bytes: &[u8], total: &mut usize, budget: usize) -> 
         *total += piece.len() + term.take_work();
     }
     fed
+}
+
+/// 非阻塞地取走终端退出时的输出。仍有标签时留给仿真处理，标签已关闭时丢弃。
+/// 返回是否应停止轮询。每轮限量，避免持续写入的后台进程拖住其他终端。
+#[cfg(unix)]
+fn drain_output(pty: &Pty, buf: &mut [u8], mut pending: Option<&mut Vec<u8>>) -> bool {
+    let mut left = READ_BUDGET.saturating_sub(pending.as_ref().map_or(0, |bytes| bytes.len()));
+    while left > 0 {
+        let want = left.min(buf.len());
+        match pty.read(&mut buf[..want]) {
+            Ok(0) => return true,
+            Ok(n) => {
+                if let Some(bytes) = &mut pending {
+                    bytes.extend_from_slice(&buf[..n]);
+                }
+                left -= n;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return e.kind() != io::ErrorKind::WouldBlock,
+        }
+    }
+    false
 }
 
 /// 把伪终端里现有的输出交给终端仿真，一轮的工作量最多 `budget`，读到结尾时标记 [`Tab::eof`]。

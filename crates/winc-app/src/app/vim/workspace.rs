@@ -406,10 +406,10 @@ impl App {
     /// 把状态文件中属于 Vim 层操作的文档的大写标记设到该文档上，之后随编辑移动；文档尚未
     /// 读入时返回假。
     pub(super) fn vim_attach_marks(&mut self) -> bool {
-        let Some(index) = self.vim_target().or(self.editor.active) else {
+        let target = self.vim_target().or(self.editor.active);
+        let Some(doc) = target.and_then(|index| self.editor.documents.get_mut(index)) else {
             return true;
         };
-        let doc = &mut self.editor.documents[index];
         if doc.is_pending() {
             return false;
         }

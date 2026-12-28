@@ -596,30 +596,35 @@ impl App {
         self.request_redraw();
     }
 
-    /// 按输入框中的条件从头搜索整个目录，或只搜打开的文件（见 [`Self::searches_open_only`]）。
-    pub(in crate::app) fn run_global_search(&mut self) {
-        self.panels.global.due = None;
-
-        let root = self.editor.root().map(Path::to_path_buf);
-        let query = self.panels.global.current_query();
-
-        // 有未保存修改的文档按内存中的内容搜索。
-        let dirty = self.dirty_ropes();
-
+    /// 侧栏和对话框共用的后台搜索进展通知。
+    pub(super) fn search_wake(&self) -> impl Fn() + Send + Sync + use<> {
         let proxy = self.link.proxy.clone();
-        let wake = move || {
+        move || {
             if let Some(proxy) = &proxy {
                 let _ = proxy.send_event(UserEvent::Searched);
             }
-        };
+        }
+    }
 
-        (self.panels.global.engine).set_extra_folders(self.extra_folders());
+    /// 按输入框中的条件从头搜索整个目录，或只搜打开的文件（见 [`Self::searches_open_only`]）。
+    pub(in crate::app) fn run_global_search(&mut self) {
+        self.panels.global.due = None;
+        let root = self.editor.root();
+        let query = self.panels.global.current_query();
+        let wake = self.search_wake();
+        self.panels
+            .global
+            .engine
+            .set_extra_folders(self.extra_folders());
         if self.searches_open_only() {
-            let (files, untitled) = self.open_search_documents();
-            let engine = &mut self.panels.global.engine;
-            engine.start_in_open(root.as_deref(), &query, files, untitled, wake);
+            let (files, untitled) = Self::open_search_documents(self.searchable_documents());
+            self.panels
+                .global
+                .engine
+                .start_in_open(root, &query, files, untitled, wake);
         } else if let Some(root) = root {
-            self.panels.global.engine.start(&root, &query, dirty, wake);
+            let dirty = self.dirty_ropes();
+            self.panels.global.engine.start(root, &query, dirty, wake);
         }
         self.panels.global.search_start = self.panels.global.engine.version();
         self.panels.global.scroll = 0.0;

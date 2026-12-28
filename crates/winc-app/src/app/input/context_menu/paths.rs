@@ -148,39 +148,48 @@ impl App {
 
     /// 让全局搜索只搜索 `path` 所在的目录（`path` 是文件时取该文件所在的目录）。
     ///
-    /// 把「包含」填成 `./相对路径`，应用并展开过滤条件。规则按 glob 解析：路径中的特殊字符写成
-    /// 字符组，Windows 上的 `\` 换成 `/`。
+    /// 单目录使用 `./相对路径`。多目录必须带上所在根目录，包括在根目录本身上发起的搜索。
     pub(in crate::app) fn find_in_folder(&mut self, path: &Path) {
         let dir = self.folder_of(path);
         if self.search_style() == winc_config::SearchStyle::Dialog {
             self.open_search_dialog_in_dir(dir);
             return;
         }
-        let include = self
-            .relative_path(&dir)
-            .map(|relative| {
-                let mut pattern = String::from("./");
-                for c in relative.chars() {
-                    match c {
-                        '\\' if cfg!(windows) => pattern.push('/'),
-                        '*' | '?' | '[' | ']' | '{' | '}' | ',' | '\\' => {
-                            pattern.extend(['[', c, ']']);
-                        }
-                        _ => pattern.push(c),
-                    }
-                }
-                pattern
-            })
-            .unwrap_or_default();
+        let mask_root = if self.has_extra_folders() {
+            let Some(root) = self
+                .editor
+                .workspace
+                .as_ref()
+                .and_then(|ws| ws.folder_of(&dir))
+            else {
+                return;
+            };
+            Some(root.to_owned())
+        } else {
+            None
+        };
+        let include = if mask_root.is_some() {
+            winc_editor::ProjectSearch::folder_mask(&dir)
+        } else {
+            self.relative_path(&dir)
+                .map(|relative| {
+                    winc_editor::ProjectSearch::folder_mask(&Path::new(".").join(relative))
+                })
+                .unwrap_or_default()
+        };
 
+        self.panels.global.engine.mask_root = mask_root;
         if include != self.panels.global.include.text() {
             self.panels.global.include.set_text(&include);
         }
         self.panels.global.mask_off &= include.is_empty();
         self.panels.global.details_open |= !include.is_empty();
+        // 打开面板时，若选中的文字覆盖了查询，面板已用新掩码启动过搜索。
+        let version = self.panels.global.engine.version();
         self.open_global_search(false);
-
-        if !self.panels.global.query.text().is_empty() {
+        if self.panels.global.engine.version() == version
+            && !self.panels.global.query.text().is_empty()
+        {
             self.global_changed(true);
         }
     }

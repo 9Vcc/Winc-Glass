@@ -661,11 +661,7 @@ impl App {
             return;
         };
         let active = (self.vim_document().or(self.editor.active())).map(|doc| doc.id);
-        let same_side = match &state.side {
-            Some(held) => self.vim_side_holds(held),
-            None => self.vim_side().is_none(),
-        };
-        if state.doc != active || !same_side {
+        if state.doc != active || !self.vim_side_holds(state.side.as_deref()) {
             let left = state.doc;
             if let Some(left) = left {
                 self.vim_store_marks(left);
