@@ -51,7 +51,7 @@ impl App {
             Setting::ItalicComments => self.italic_comments(),
             Setting::WheelZoom => self.config.wheel_zoom != Some(false),
             Setting::HttpResponseBeside => self.config.http_split_response == Some(true),
-            Setting::OpenPlacesBeside => self.config.open_places_beside != Some(false),
+            Setting::OpenPlacesBeside => self.places_open_beside_on_click(),
             Setting::Outline => self.config.outline != Some(false),
             Setting::OpenEditors => self.open_editors_enabled(),
             Setting::LineNumbers => self.line_numbers_shown(),

@@ -949,7 +949,12 @@ impl App {
             .collect();
     }
 
-    /// 处理列表中的回车：关闭面板并跳转到所选的一处。
+    /// 单击位置浮窗中的结果时是否默认在旁边窗格打开。
+    pub(in crate::app) fn places_open_beside_on_click(&self) -> bool {
+        self.config.open_places_beside == Some(true)
+    }
+
+    /// 单击或按回车确认选中项，关闭浮窗并跳转到所选位置。
     pub(in crate::app) fn places_accept(&mut self) {
         let Some(&i) = self.overlays.picker.hits.get(self.overlays.picker.selected) else {
             return;
