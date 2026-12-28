@@ -2983,7 +2983,6 @@ dependencies = [
  "winc-core",
  "winc-i18n",
  "winc-keymap",
- "winc-lsp",
  "winc-syntax",
  "winc-theme",
  "winc-version",
@@ -3087,7 +3086,6 @@ version = "0.0.0"
 dependencies = [
  "cpui-render",
  "icu_segmenter",
- "objc2-core-foundation",
  "winc-core",
  "winc-emoji",
  "winc-i18n",

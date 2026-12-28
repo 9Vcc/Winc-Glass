@@ -179,7 +179,7 @@ pub(crate) struct TermTab {
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
     pub output: Option<String>,
-    /// 启动目录所在的远端目标，包括 SSH、容器和经服务器连接的 WSL 发行版。
+    /// 启动终端时连接的远端目标（SSH 主机或容器）。
     pub(crate) remote_target: Option<winc_backend::Target>,
     /// 标签上是否显示主机：终端的主机不是打开的目录所在的主机。
     host_shown: bool,
@@ -618,7 +618,7 @@ impl TermTab {
             return Some(if text.is_empty() { &self.process } else { text });
         }
         if self.remote_target.is_some() {
-            // 本机前台进程可能只是 `ssh` 或 `wsl.exe`，停在远端提示符时不视为有程序运行；
+            // 本机前台进程可能只是 `ssh`，停在远端提示符时不视为有程序运行；
             // 仅在 shell 集成上报了运行中的命令块或任务终端时才需要确认。
             return None;
         }

@@ -1147,7 +1147,7 @@ impl Picker {
     pub(crate) fn languages(&self) -> bool {
         matches!(self.mode, PickerMode::Languages)
     }
-    /// 是否列出 WSL 发行版。    /// 是否列出代码片段。
+    /// 是否列出代码片段。
     pub(crate) fn snippets(&self) -> bool {
         matches!(self.mode, PickerMode::Snippets)
     }

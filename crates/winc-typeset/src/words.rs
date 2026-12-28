@@ -1,18 +1,11 @@
 //! 词与词之间不写空格的文字（泰文、老挝文、高棉文、缅甸文）的词边界。
 //!
-//! 按 Unicode 换行算法（UAX #14）的词典扩展切分：macOS 调用系统 `CoreFoundation` 的
-//! `CFStringTokenizer`，其他平台由 `icu_segmenter` 完成；其他文字的可断处由排版自己的规则决定，
-//! 这里只给出两侧都是这类文字的边界。
+//! 按 Unicode 换行算法（UAX #14）的词典扩展切分，由 `icu_segmenter` 完成；其他文字的可断处由
+//! 排版自己的规则决定，这里只给出两侧都是这类文字的边界。
 
-#[cfg(target_os = "macos")]
-mod mac;
-
-#[cfg(not(target_os = "macos"))]
 use std::cell::OnceCell;
 
-#[cfg(not(target_os = "macos"))]
 use icu_segmenter::LineSegmenter;
-#[cfg(not(target_os = "macos"))]
 use icu_segmenter::options::LineBreakOptions;
 
 /// 是否属于词与词之间不写空格的文字：泰文、老挝文、缅甸文（含扩展区）、高棉文（含符号区）。
@@ -35,22 +28,15 @@ pub(crate) fn word_breaks(text: &str) -> Vec<usize> {
         let after = text[*at..].chars().next();
         before.is_some_and(spaceless) && after.is_some_and(spaceless)
     };
-    #[cfg(target_os = "macos")]
-    {
-        mac::raw_breaks(text).into_iter().filter(between).collect()
+    thread_local! {
+        static SEGMENTER: OnceCell<icu_segmenter::LineSegmenterBorrowed<'static>> =
+            const { OnceCell::new() };
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        thread_local! {
-            static SEGMENTER: OnceCell<icu_segmenter::LineSegmenterBorrowed<'static>> =
-                const { OnceCell::new() };
-        }
-        SEGMENTER.with(|cell| {
-            let segmenter =
-                cell.get_or_init(|| LineSegmenter::new_dictionary(LineBreakOptions::default()));
-            segmenter.segment_str(text).filter(between).collect()
-        })
-    }
+    SEGMENTER.with(|cell| {
+        let segmenter =
+            cell.get_or_init(|| LineSegmenter::new_dictionary(LineBreakOptions::default()));
+        segmenter.segment_str(text).filter(between).collect()
+    })
 }
 
 #[cfg(test)]

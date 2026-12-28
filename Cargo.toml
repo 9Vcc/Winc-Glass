@@ -41,8 +41,7 @@ cpui-icons = "0.4.1"
 # 行号会和编译器、git、grep 报的对不上（C 和 Python 源码里常见分页符 FF）。
 ropey = { version = "1.6", default-features = false, features = ["simd", "cr_lines"] }
 unicode-segmentation = "1"
-# 泰文、老挝文、高棉文、缅甸文的词边界（Markdown 预览按词折行）；仅非 macOS 平台使用
-# （macOS 直接调用系统 CoreFoundation 的 CFStringTokenizer，不嵌入词典）。
+# 泰文、老挝文、高棉文、缅甸文的词边界（Markdown 预览按词折行）。词典随程序发布，约 1.1 MB。
 icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-width = "0.2"
 winit = "0.30"

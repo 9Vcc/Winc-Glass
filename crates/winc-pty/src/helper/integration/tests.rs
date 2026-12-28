@@ -11,26 +11,28 @@ fn container_shells_get_a_nonce_without_rewriting_other_commands() {
     let start =
         winc_pty::scripts::remote_command(true, "1", None, true, "/home/me/.winc-server/shell");
     let start = format!("cd '/work' && {start}");
-    for (program, launch) in [(b"/usr/bin/docker".as_slice(), ["exec", "-it", "box", "sh", "-c"])] {
-        let launch = |command: &str| args(&[launch.as_slice(), &[command]].concat());
-        let mut shell = launch(&start);
-        let nonces = inject_remote(program, &mut shell).unwrap();
-        let browser = nonces.browser.as_deref().unwrap();
-        assert_eq!(browser.len(), 32);
-        assert_ne!(browser, nonces.nonce);
-        assert!(shell.last().unwrap().ends_with(nonces.nonce.as_bytes()));
-        assert!(
-            shell
-                .last()
-                .unwrap()
-                .windows(browser.len())
-                .any(|part| part == browser.as_bytes())
-        );
+    let (program, launch) = (
+        b"/usr/bin/docker".as_slice(),
+        ["exec", "-it", "box", "sh", "-c"],
+    );
+    let launch = |command: &str| args(&[launch.as_slice(), &[command]].concat());
+    let mut shell = launch(&start);
+    let nonces = inject_remote(program, &mut shell).unwrap();
+    let browser = nonces.browser.as_deref().unwrap();
+    assert_eq!(browser.len(), 32);
+    assert_ne!(browser, nonces.nonce);
+    assert!(shell.last().unwrap().ends_with(nonces.nonce.as_bytes()));
+    assert!(
+        shell
+            .last()
+            .unwrap()
+            .windows(browser.len())
+            .any(|part| part == browser.as_bytes())
+    );
 
-        let mut other = launch("echo @WINC_NONCE@");
-        assert_eq!(inject_remote(program, &mut other), None);
-        assert_eq!(other, launch("echo @WINC_NONCE@"));
-    }
+    let mut other = launch("echo @WINC_NONCE@");
+    assert_eq!(inject_remote(program, &mut other), None);
+    assert_eq!(other, launch("echo @WINC_NONCE@"));
 }
 
 #[test]

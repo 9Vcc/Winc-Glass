@@ -30,9 +30,7 @@ fn selected_lines(text: &impl Lines, (a, b): (usize, usize)) -> (usize, usize) {
 
 /// 混选不同来源的路径时，只要有一项无法恢复就必须提醒。
 fn has_unrecoverable(paths: &[PathBuf]) -> bool {
-    paths
-        .iter()
-        .any(|path| crate::system::has_no_trash(path))
+    paths.iter().any(|path| crate::system::has_no_trash(path))
 }
 
 impl App {

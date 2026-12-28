@@ -584,7 +584,8 @@ impl Helper {
                 nonce,
                 browser: None,
             })
-            .or_else(|| integration::inject_remote(&path, &mut args));        let name = program.rsplit(|&b| b == b'/').next().unwrap_or(&program);
+            .or_else(|| integration::inject_remote(&path, &mut args));
+        let name = program.rsplit(|&b| b == b'/').next().unwrap_or(&program);
         let argv0 = if login {
             [b"-", name].concat()
         } else {

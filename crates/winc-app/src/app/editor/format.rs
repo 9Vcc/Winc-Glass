@@ -1367,4 +1367,3 @@ fn fit(mut plan: Plan, launch: &Launch, formatter: &Formatter) -> Result<Plan, F
     }
     Ok(plan)
 }
-

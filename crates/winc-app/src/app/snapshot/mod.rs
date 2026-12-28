@@ -581,11 +581,6 @@ fn command_modifiers() -> winit::keyboard::ModifiersState {
     winit::keyboard::ModifiersState::CONTROL
 }
 
-/// 测试中的界面文字中回收站的叫法（中文）：「回收站」。
-fn trash_name() -> &'static str {
-    "回收站"
-}
-
 /// 在 `(x, y)` 处按下并释放左键。
 pub(super) fn click(app: &mut App, (x, y): (f32, f32)) {
     app.on_mouse_move(x, y);

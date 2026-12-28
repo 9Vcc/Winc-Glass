@@ -64,7 +64,8 @@ const REMOTE_START: &str = concat!(
     r#"case $3 in 0) export WINC_PYTHON=0 ;; 1) ;; "#,
     r#""~"*) export WINC_PYTHON_ENV="$HOME${3#"~"}" ;; *) export WINC_PYTHON_ENV="$3" ;; esac; "#,
     r#"[ "$5" = 1 ] && [ -x "$d/winc-browser.sh" ] && [ -n "$6" ] && [ -z "${BROWSER-}" ] && export BROWSER="$d/winc-browser.sh" WINC_BROWSER_NONCE="$6"; "#,
-    r#"WINC_NONCE=$7 WINC_REMOTE_OPEN=$5 exec sh "$d/launch.sh" "$d"; }; "#,    r#"exec "${SHELL:-/bin/sh}" -l"#,
+    r#"WINC_NONCE=$7 WINC_REMOTE_OPEN=$5 exec sh "$d/launch.sh" "$d"; }; "#,
+    r#"exec "${SHELL:-/bin/sh}" -l"#,
 );
 
 /// 返回脚本 `content` 写出去的内容：换行符统一为 LF，已是 LF 时不复制。
@@ -143,4 +144,5 @@ mod tests {
         assert!(names.contains(&"launch.sh") && names.contains(&"zsh/.zshenv"));
         assert!(names.contains(&"winc-open.sh") && names.contains(&"winc-browser.sh"));
         assert_eq!(names.len(), 9);
-    }}
+    }
+}
