@@ -96,24 +96,71 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
     }
 }
 
-/// 绘制面板中第 `i` 条结果所在行 `row` 的底色：选中的那一行铺选中色，鼠标悬停的那一行铺
-/// 悬停色。
-fn draw_pick_row(app: &App, frame: &mut Frame<'_>, row: Rect, i: usize, clip: Rect) {
+/// 绘制选择器行底色，返回是否选中或悬停。鼠标移到行内按钮时保留整行的悬停色。
+fn draw_pick_row(app: &App, frame: &mut Frame<'_>, row: Rect, i: usize, clip: Rect) -> bool {
     let p = &*app.palette;
-    let hovered = app.pointer.hover == Hover::PickerRow(i)
-        || matches!(
-            app.pointer.hover,
-            Hover::PickerPart(crate::app::PickerPart::ConfigureShortcut(hit))
-                if app.overlays.picker.hits.get(i) == Some(&hit)
-        );
+    let hovered = match app.pointer.hover {
+        Hover::PickerRow(r)
+        | Hover::PickerPart(PickerPart::ForgetFolder(r) | PickerPart::ForgetRemote(r)) => r == i,
+        Hover::PickerPart(PickerPart::ConfigureShortcut(hit)) => {
+            app.overlays.picker.hits.get(i) == Some(&hit)
+        }
+        _ => false,
+    };
     let color = if i == app.overlays.picker.selected {
         p.selected_inactive
     } else if hovered {
         p.hover
     } else {
-        return;
+        return false;
     };
     frame.rect_clipped(row.inset(6.0, 1.0), RADIUS_ROW, color, clip);
+    true
+}
+
+/// 选中或悬停时在行尾绘制移除按钮。始终为按钮留出空间，避免文字随鼠标移动。
+/// 返回行内文字的右边界。
+pub(super) fn draw_picker_remove(
+    app: &App,
+    frame: &mut Frame<'_>,
+    row: Rect,
+    clip: Rect,
+    part: PickerPart,
+    show: bool,
+    hits: &mut Vec<(Rect, PickerPart)>,
+) -> f32 {
+    let close = Rect::new(
+        row.right() - 8.0 - BUTTON_SMALL,
+        row.y + 2.0,
+        BUTTON_SMALL,
+        row.h - 4.0,
+    );
+    if show {
+        let over = app.pointer.hover == Hover::PickerPart(part);
+        let p = &*app.palette;
+        draw_button(frame, p, close, clip, over, false);
+        icons::close(frame, center(close), 6.5, p.text_muted, clip);
+        hits.push((close.intersect(clip), part));
+    }
+    close.x - 8.0
+}
+
+/// 绘制放大镜和右侧的数量或提示，返回与下方文件名对齐的输入区域。
+pub(super) fn picker_input_area(app: &App, frame: &mut Frame<'_>, bar: Rect, hint: &str) -> Rect {
+    let p = &*app.palette;
+    let x = bar.x + PICKER_ICON_X + icons::FILE_WIDTH / 2.0;
+    icons::magnifier(frame, (x, center(bar).1), p.text_dim, bar);
+
+    let start = bar.x + PICKER_TEXT_X;
+    let mut end = bar.right() - 14.0;
+    // 窄窗口中优先保留输入文字。
+    let room = end - 12.0 - start - 80.0;
+    if room > 0.0 && !hint.is_empty() {
+        let text = ellipsize(frame, hint, app.fonts.ui_small, room);
+        end -= frame.measure(Font::ui(app.fonts.ui_small), &text);
+        ui_text_small(frame, app, end, bar, &text, p.text_dim, bar);
+    }
+    Rect::new(start, bar.y, (end - 12.0 - start).max(0.0), bar.h)
 }
 
 /// 绘制快速打开卡片（⌘P）：上方是输入框，下方是结果列表。
@@ -152,17 +199,11 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     let parts = crate::app::workspace::picker::picker_parts(app, rect);
     let (bar, list) = (parts.bar, parts.list);
 
-    let hint_x = {
+    let text_area = {
         let app_mut = &mut *app;
         let p = &*app_mut.palette;
 
         draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
-
-        // 输入框一行：左侧是放大镜，中间是输入区，右侧显示条目总数。放大镜与下方各行的文件
-        // 图标处于同一条竖直轴线上。
-        let x = bar.x + PICKER_ICON_X + icons::FILE_WIDTH / 2.0;
-        let cy = bar.y + bar.h / 2.0;
-        icons::magnifier(frame, (x, cy), p.text_dim, bar);
 
         let total = if app_mut.overlays.picker.folders() {
             t!("workspace-picker-folders-new-window").to_owned()
@@ -226,23 +267,10 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
                 files
             }
         };
-        // 窄窗口下右侧说明让出输入框和放大镜的空间，避免挤压输入文字或盖住图标。
-        let max_hint = (bar.w - PICKER_TEXT_X - 14.0 - 12.0 - 80.0).max(0.0);
-        if max_hint == 0.0 || total.is_empty() {
-            bar.right() - 14.0
-        } else {
-            let total = ellipsize(frame, &total, app_mut.fonts.ui_small, max_hint);
-            let hint_w = frame.measure(Font::ui(app_mut.fonts.ui_small), &total);
-            let hint_x = bar.right() - 14.0 - hint_w;
-            ui_text_small(frame, app_mut, hint_x, bar, &total, p.text_dim, bar);
-            hint_x
-        }
+        let mut area = picker_input_area(app_mut, frame, bar, &total);
+        area.w = area.w.min((bar.w - PICKER_TEXT_X - 100.0).max(0.0));
+        area
     };
-
-    // 输入文本与下方各行的名称从同一个 x 位置开始，右端不伸到输入框右端的文字下面。
-    let text_x = bar.x + PICKER_TEXT_X;
-    let text_w = (hint_x - 12.0 - text_x).min(bar.w - PICKER_TEXT_X - 100.0);
-    let text_area = Rect::new(text_x, bar.y, text_w.max(0.0), bar.h);
 
     let plugin_placeholder = (app.overlays.picker.plugin()).map(|p| p.placeholder.clone());
     let placeholder = if let Some(text) = &plugin_placeholder {
@@ -477,12 +505,8 @@ fn draw_remote_rows(
         };
         let row = parts.row(i, scroll);
         let clip = row.intersect(list);
-        let forget = PickerPart::ForgetRemote(i);
         let selected = i == app.overlays.picker.selected;
-        draw_pick_row(app, frame, row, i, clip);
-        if !selected && app.pointer.hover == Hover::PickerPart(forget) {
-            frame.rect_clipped(row.inset(6.0, 1.0), RADIUS_ROW, p.hover, clip);
-        }
+        let active = draw_pick_row(app, frame, row, i, clip);
         let cy = icon_center_y(app, row, app.fonts.ui);
         // 各种图标的中心与文件图标的中心对齐。
         let middle = row.x + PICKER_ICON_X + icons::FILE_WIDTH / 2.0;
@@ -507,25 +531,19 @@ fn draw_remote_rows(
             p.text,
             clip,
         );
-        // 可以移除的行在行尾有「✕」，只在选中或悬停时显示，位置同最近目录面板中的一样。
-        let mut right = row.right() - 14.0;
-        if item.removable {
-            let close = Rect::new(
-                row.right() - 8.0 - BUTTON_SMALL,
-                row.y + 2.0,
-                BUTTON_SMALL,
-                row.h - 4.0,
-            );
-            let hovered = matches!(app.pointer.hover,
-                Hover::PickerRow(r) | Hover::PickerPart(PickerPart::ForgetRemote(r)) if r == i);
-            if selected || hovered {
-                let over = app.pointer.hover == Hover::PickerPart(forget);
-                draw_button(frame, p, close, clip, over, false);
-                icons::close(frame, center(close), 6.5, p.text_muted, clip);
-                hits.push((close, forget));
-            }
-            right = close.x - 8.0;
-        }
+        let mut right = if item.removable {
+            draw_picker_remove(
+                app,
+                frame,
+                row,
+                clip,
+                PickerPart::ForgetRemote(i),
+                active,
+                &mut hits,
+            )
+        } else {
+            row.right() - 14.0
+        };
         // 选中的一行在右端提示可用的按键，说明文字让出相应的位置。
         if let Some(hint) = item.hint.filter(|_| selected) {
             right -= frame.measure(Font::ui(app.fonts.ui_small), hint);
@@ -1080,14 +1098,16 @@ fn draw_folder_rows(
         };
         let row = parts.row(i, scroll);
         let clip = row.intersect(list);
-        let forget = PickerPart::ForgetFolder(i);
-        let selected = i == app.overlays.picker.selected;
-        let hovered = matches!(app.pointer.hover,
-            Hover::PickerRow(r) | Hover::PickerPart(PickerPart::ForgetFolder(r)) if r == i);
-        draw_pick_row(app, frame, row, i, clip);
-        if !selected && app.pointer.hover == Hover::PickerPart(forget) {
-            frame.rect_clipped(row.inset(6.0, 1.0), RADIUS_ROW, p.hover, clip);
-        }
+        let active = draw_pick_row(app, frame, row, i, clip);
+        let right = draw_picker_remove(
+            app,
+            frame,
+            row,
+            clip,
+            PickerPart::ForgetFolder(i),
+            active,
+            &mut hits,
+        );
 
         // 目录图标与文件列表的文件图标、输入框的放大镜在同一条竖直轴线上。
         let cy = icon_center_y(app, row, app.fonts.ui);
@@ -1115,20 +1135,6 @@ fn draw_folder_rows(
             }
         };
 
-        // 「✕」只在选中或悬停时显示，但位置始终预留，名称和上级目录不会因它出现而移动。
-        let close = Rect::new(
-            row.right() - 8.0 - BUTTON_SMALL,
-            row.y + 2.0,
-            BUTTON_SMALL,
-            row.h - 4.0,
-        );
-        if selected || hovered {
-            let over = app.pointer.hover == Hover::PickerPart(forget);
-            draw_button(frame, p, close, clip, over, false);
-            icons::close(frame, center(close), 6.5, p.text_muted, clip);
-            hits.push((close, forget));
-        }
-
         // 查询命中的字用强调色标出；截短了的文字下标对不上，不标。上级目录放不下时截短，同名
         // 目录保留区分彼此的部分（见 `fit_parent`）。
         let (in_name, in_parent) = app.folder_matched(i);
@@ -1137,7 +1143,7 @@ fn draw_folder_rows(
             Recent::File(_) => None,
         };
         let tag_w = tag.map_or(0.0, |tag| 6.0 + frame.measure(Font::ui(app.fonts.ui), tag));
-        let width = close.x - 8.0 - (row.x + PICKER_TEXT_X);
+        let width = right - (row.x + PICKER_TEXT_X);
         let parent_w = recent_parent_space(frame, parent, app.fonts.ui_small, width);
         let room = (width - tag_w - parent_w).max(0.0);
         let shown = ellipsize(frame, &name, app.fonts.ui, room);
@@ -1151,7 +1157,7 @@ fn draw_folder_rows(
         if let Some(tag) = tag {
             x = ui_text(frame, app, x + 6.0, row, tag, p.text_muted, clip);
         }
-        let room = close.x - 8.0 - (x + 8.0);
+        let room = right - (x + 8.0);
         if !parent.text.is_empty() && room > 20.0 {
             let shown = fit_parent(frame, parent, app.fonts.ui_small, room);
             let marks = if shown == parent.text {

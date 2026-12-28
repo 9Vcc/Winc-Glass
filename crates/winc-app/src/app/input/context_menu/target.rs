@@ -57,8 +57,11 @@ pub enum MenuTarget {
     Editor(DocumentId),
     /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
     Picture,
-    /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
-    Markdown(Option<MarkdownMenuLink>),
+    /// Markdown 预览中点中的链接，以及复制引用时所用的文档版本和源码选区。
+    Markdown(
+        Option<MarkdownMenuLink>,
+        Option<(DocStamp, winc_core::Selection)>,
+    ),
     /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项。带着弹出菜单时的文档
     /// 标识与版本号：菜单打开期间文档变了（外部重新读入、后台改动）时，块序号可能已经指向别的
     /// 块，菜单里的命令不再执行。

@@ -67,6 +67,14 @@ editor-bookmark-added = Bookmark added
 editor-bookmark-removed = Bookmark removed
 editor-bookmark-none = No bookmarks in this file
 editor-bookmark-none-workspace = No bookmarks in this workspace
+editor-bookmark-filter = Filter bookmarks by path or text
+editor-bookmark-no-match = No matching bookmarks
+editor-bookmark-clear-all = Clear All
+editor-bookmark-clear-confirm = Clear all bookmarks?
+editor-bookmark-clear-detail = { $count ->
+        [one] This removes the only bookmark in the list, even if hidden by the filter.
+       *[other] This removes all { $count } bookmarks in the list, including those hidden by the filter.
+    }
 editor-bookmark-cleared = Cleared { $count ->
         [one] { $count } bookmark
        *[other] { $count } bookmarks

@@ -321,6 +321,7 @@ impl Hover {
                         | PickerPart::Push
                         | PickerPart::Fetch
                         | PickerPart::ConfigureShortcut(_)
+                        | PickerPart::RemoveBookmarks(_)
                 )
                 | Hover::Combined(
                     git::combined::CombinedHit::OpenFile(_)

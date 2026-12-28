@@ -457,8 +457,11 @@ impl App {
 
         if parts.bar.contains(x, y) {
             self.set_focus(Focus::Picker);
-            // 位置浮窗的标题行没有输入框：筛选文字直接打字输入。
-            if self.overlays.picker.places().is_none() {
+            // 位置浮窗中只有书签列表提供可点击的筛选框。
+            let picker = &self.overlays.picker;
+            if picker.places().is_none_or(|p| {
+                p.kind == PlacesKind::Bookmarks && picker.input.view.area.contains(x, y)
+            }) {
                 self.click_field(x, y);
             }
             return true;

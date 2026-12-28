@@ -377,9 +377,10 @@ impl App {
         };
         let editor = self.layout.editor;
         let w = PLACES_WIDTH.min(editor.w - 24.0).max(0.0);
-        let chrome = BAR_HEIGHT + 2.0 * PICKER_PAD + PLACES_FOOTER;
-        let fit = |space: f32| ((space - chrome) / PICKER_ROW).floor().max(0.0) as usize;
         let hits = self.overlays.picker.hits.len();
+        let footer = if hits == 0 { 0.0 } else { PLACES_FOOTER };
+        let chrome = BAR_HEIGHT + 2.0 * PICKER_PAD + footer;
+        let fit = |space: f32| ((space - chrome) / PICKER_ROW).floor().max(0.0) as usize;
         let wanted = hits.clamp(1, PICKER_MAX_ROWS);
         let line_h = self.fonts.line_height;
         let (most, least) = PREVIEW_LINES;
@@ -1007,13 +1008,22 @@ pub(crate) fn picker_span(app: &App) -> f32 {
     picker_parts(app, app.picker_rect()).list.h
 }
 
-/// 返回卡片 `card` 的各部件：列出位置（定义、用法、书签）时是带底栏的位置浮窗，否则是快速
-/// 打开面板。
+/// 位置浮窗没有匹配项时只留一行提示。有匹配项时即使放不下预览，也要保留路径底栏。
+pub(crate) fn places_parts(card: Rect, hits: &[usize], preview: f32) -> PickerParts {
+    if hits.is_empty() {
+        PickerParts::new(card)
+    } else {
+        PickerParts::places(card, preview)
+    }
+}
+
+/// 返回卡片 `card` 的各部件。
 ///
 /// 绘制、点击和滚动都用这里的几何。
 pub(crate) fn picker_parts(app: &App, card: Rect) -> PickerParts {
-    if app.overlays.picker.places().is_some() {
-        PickerParts::places(card, app.overlays.picker.preview.1)
+    let picker = &app.overlays.picker;
+    if picker.places().is_some() {
+        places_parts(card, &picker.hits, picker.preview.1)
     } else if app.picker_is_git() {
         use crate::app::git::branch::picker::GIT_PICKER_ACTIONS;
         let actions = if app.picker_has_actions() {
@@ -1252,6 +1262,8 @@ pub struct Picker {
     pub(in crate::app) mode: PickerMode,
     /// 正在列出的插件来源，没有列出来源时为 `None`。
     pub(crate) source: Option<crate::app::plugins::pickers::SourceList>,
+    /// 书签列表生成时的摘要，移除前用于核对目标。
+    pub(in crate::app) bookmark_digest: u64,
     /// 位置浮窗中选中处的代码预览和预览区的高度（逻辑像素），高度为 0 时不显示。
     pub(crate) preview: (Preview, f32),
     /// 日志多选筛选器中尚未应用的候选项与选择。
@@ -1302,6 +1314,7 @@ impl Default for Picker {
             scroll: 0.0,
             symbols: None,
             mode: PickerMode::Text,
+            bookmark_digest: 0,
             preview: Default::default(),
             log_choices: None,
             tab_windows: None,

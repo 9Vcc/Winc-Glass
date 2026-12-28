@@ -718,6 +718,9 @@ impl App {
             UserEvent::ReplaceAllConfirmed(version, replacement) => {
                 self.replace_all_confirmed(version, replacement)
             }
+            UserEvent::ClearListedBookmarks(first, digest) => {
+                self.clear_listed_bookmarks(first, digest)
+            }
             UserEvent::RunApproved(plan) => self.approved_run(plan.0, plan.1),
             UserEvent::Debug => self.poll_debug(),
             UserEvent::DebugApproved(entry) => self.approved_debug(*entry),

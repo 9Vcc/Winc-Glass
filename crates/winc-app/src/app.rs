@@ -590,6 +590,8 @@ pub enum UserEvent {
     RelatedFound,
     /// 确认框上确认了全部替换；参数为弹出确认框时的结果版本号和替换文字。
     ReplaceAllConfirmed(u64, String),
+    /// 确认清空书签列表时，核对发起列出的文档和弹出确认框时的书签摘要。
+    ClearListedBookmarks(DocumentId, u64),
 }
 
 /// 正在进行的鼠标拖动。

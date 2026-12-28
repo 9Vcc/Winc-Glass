@@ -1173,14 +1173,11 @@ impl Editor {
     pub fn all_bookmarks(&self) -> BookmarkMap {
         let mut all = self.bookmarks.clone();
         for doc in &self.documents {
-            if let Some(path) = &doc.path
-                && doc.unsupported.is_none()
-                && !doc.is_pending()
-            {
+            if let Some(path) = doc.bookmark_path() {
                 if doc.bookmarks().is_empty() {
                     all.remove(path);
                 } else {
-                    all.insert(path.clone(), doc.bookmarks().clone());
+                    all.insert(path.to_path_buf(), doc.bookmarks().clone());
                 }
             }
         }

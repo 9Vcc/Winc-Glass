@@ -186,7 +186,15 @@ impl App {
         } else if self.picture_context_target(x, y) {
             MenuTarget::Picture
         } else if self.markdown_context_target(x, y) {
-            MenuTarget::Markdown(MarkdownMenuLink::at(self, x, y))
+            let reference = self
+                .preview
+                .markdown
+                .menu_source
+                .and_then(|at| self.markdown_reference_selection(Some(at)));
+            MenuTarget::Markdown(
+                MarkdownMenuLink::at(self, x, y),
+                DocStamp::of(self).zip(reference),
+            )
         } else if self.combined_active() && self.layout.editor.contains(x, y) {
             // 「未提交的更改」中段头、工具栏上没有菜单；差异上的菜单由那一段弹出。
             return;
@@ -197,6 +205,8 @@ impl App {
             };
             MenuTarget::Editor(id)
         } else if let Some(id) = self.editor_context_target(x, y) {
+            // 分栏中右键点回源码后，命令面板也应使用文档选区。
+            self.preview.markdown.focused = false;
             MenuTarget::Editor(id)
         } else {
             return;

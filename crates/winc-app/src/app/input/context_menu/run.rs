@@ -173,7 +173,7 @@ impl App {
                     self.copy_shown_picture();
                 }
             }
-            MenuTarget::Markdown(link) => match command {
+            MenuTarget::Markdown(link, reference) => match command {
                 MenuCommand::CopyLinkText => {
                     if let Some(link) = link {
                         self.set_clipboard(link.text.to_string(), false);
@@ -195,9 +195,16 @@ impl App {
                 }
                 MenuCommand::Cut => self.copy(true),
                 MenuCommand::Copy => self.copy(false),
+                MenuCommand::CopyReference => {
+                    if let Some((stamp, selection)) = reference
+                        && stamp.is_current(self)
+                    {
+                        self.copy_reference_from(false, Some(selection));
+                    }
+                }
                 MenuCommand::CopyMarkdown => {
                     if let Some(source) = self.markdown_selected_source() {
-                        self.set_clipboard(source, false);
+                        self.set_clipboard(source.to_string(), false);
                         self.flash(winc_i18n::t!("editor-selection-copied"));
                     }
                 }

@@ -77,6 +77,8 @@ pub enum PickerPart {
     NewWorktree,
     /// 最近目录列表第几行行尾的「✕」：从最近列表中移除该目录。
     ForgetFolder(usize),
+    /// 移除书签列表中指定的条目（筛选前的下标），没有下标时询问是否清空列表。
+    RemoveBookmarks(Option<usize>),
     /// 连接远端主机的面板中第几行行尾的「✕」：从最近的记录中移除这个目录或主机。
     ForgetRemote(usize),
     /// 命令面板某一行右侧的配置快捷键按钮（`hits` 中的下标）。
@@ -586,6 +588,7 @@ impl App {
                 self.open_worktree_dialog();
             }
             PickerPart::ForgetFolder(row) => self.forget_picker_folder(row),
+            PickerPart::RemoveBookmarks(item) => self.remove_picker_bookmarks(item),
             PickerPart::ForgetRemote(row) => self.forget_remote_row(row),
             PickerPart::ConfigureShortcut(hit) => self.open_palette_shortcut(hit),
         }

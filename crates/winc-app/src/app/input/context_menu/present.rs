@@ -382,7 +382,7 @@ impl App {
                 menu
             }
             // 可编辑的预览：选区即文档的选区，剪切、复制、粘贴按编辑区的方式处理。
-            MenuTarget::Markdown(link) if self.markdown_live() => {
+            MenuTarget::Markdown(link, reference) if self.markdown_live() => {
                 let selected = self
                     .editor
                     .active()
@@ -391,6 +391,11 @@ impl App {
                 menu.extend([
                     MenuEntry::Item(MenuCommand::Cut, selected),
                     MenuEntry::Item(MenuCommand::Copy, selected),
+                ]);
+                if reference.is_some() {
+                    menu.push(MenuEntry::Item(MenuCommand::CopyReference, true));
+                }
+                menu.extend([
                     MenuEntry::Item(MenuCommand::Paste, true),
                     MenuEntry::Item(MenuCommand::PastePlain, true),
                     MenuEntry::Separator,
@@ -441,12 +446,15 @@ impl App {
                 ]);
                 menu
             }
-            MenuTarget::Markdown(link) => {
+            MenuTarget::Markdown(link, reference) => {
                 let mut menu = self.markdown_link_menu_for(link.as_ref());
-                let has_selection = self.markdown_selected_text().is_some();
+                let has_selection = self.markdown_selected_range().is_some();
                 menu.push(MenuEntry::Item(MenuCommand::Copy, has_selection));
                 if self.markdown_selected_source().is_some() {
                     menu.push(MenuEntry::Item(MenuCommand::CopyMarkdown, true));
+                }
+                if reference.is_some() {
+                    menu.push(MenuEntry::Item(MenuCommand::CopyReference, true));
                 }
                 menu.push(MenuEntry::Item(MenuCommand::SelectAll, true));
                 if has_selection {
@@ -1233,14 +1241,14 @@ impl App {
             // 块把手菜单在可编辑的预览里弹出，键位按 Markdown 的算，写作命令的快捷键被关掉时
             // （分栏模式下 `markdown.shortcuts = false`）这些键不生效，菜单右侧也就不显示它们。
             MenuTarget::MarkdownBlock(..) if self.markdown_keys() => Context::Markdown,
-            MenuTarget::Editor(_) | MenuTarget::Markdown(_) if self.markdown_keys() => {
+            MenuTarget::Editor(_) | MenuTarget::Markdown(..) if self.markdown_keys() => {
                 Context::Markdown
             }
             MenuTarget::Editor(_)
             | MenuTarget::PageCopy(..)
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)
-            | MenuTarget::Markdown(_)
+            | MenuTarget::Markdown(..)
             | MenuTarget::MarkdownBlock(..)
             | MenuTarget::LogCommit(_)
             | MenuTarget::LogCommits(_) => Context::Editor,

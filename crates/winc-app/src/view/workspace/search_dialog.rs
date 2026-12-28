@@ -208,7 +208,9 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
             };
             let view = PlacesView::of(places, &d.hits, d.selected, hover, d.scroll);
             let list = parts.list.list;
-            frame.within(list, |frame| draw_rows(app, frame, &parts.list, &view));
+            frame.within(list, |frame| {
+                draw_rows(app, frame, &parts.list, &view, None)
+            });
 
             // 预览：标题行与列表的行对齐，是文件图标、文件名和所在目录；下面是选中处周围的代码。
             let head = parts.preview_head;
@@ -421,7 +423,7 @@ pub(in crate::view) fn draw_dock(app: &mut App, frame: &mut Frame<'_>) {
             };
             let view = PlacesView::of(places, &d.hits, d.selected, hover, d.scroll);
             let list = dock.list.list;
-            frame.within(list, |frame| draw_rows(app, frame, &dock.list, &view));
+            frame.within(list, |frame| draw_rows(app, frame, &dock.list, &view, None));
             let divider = Rect::new(dock.preview.x, dock.preview.y, 1.0, dock.preview.h);
             frame.rect_clipped(divider, 0.0, p.separator, card);
             let place = places.items.get(d.selected)?;

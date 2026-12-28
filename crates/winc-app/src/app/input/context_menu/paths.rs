@@ -1,17 +1,19 @@
 //! 对文件和目录的操作：复制路径与引用、在目录中查找、改名、删除。菜单、快捷键和文件树共用。
 
-use winc_core::text::Lines;
+use winc_core::{Lines, Selection};
 use winc_editor::diff_view::{DiffView, LEFT, RIGHT};
 use winc_i18n::t;
 
 use super::*;
 
 /// 返回文档 `doc` 的路径，以及选区的第一行和最后一行。文档没有路径时返回 `None`。
-fn document_reference(doc: &winc_editor::Document) -> Option<(PathBuf, (usize, usize))> {
-    let s = doc.selection;
+fn document_reference(
+    doc: &winc_editor::Document,
+    selection: Selection,
+) -> Option<(PathBuf, (usize, usize))> {
     Some((
         doc.path.clone()?,
-        selected_lines(doc.text(), (s.anchor, s.head)),
+        selected_lines(doc.text(), (selection.anchor, selection.head)),
     ))
 }
 
@@ -93,7 +95,7 @@ impl App {
         let doc = self.editor.active()?;
         match doc.diff.as_deref() {
             Some(view) => self.diff_reference(view),
-            None => document_reference(doc),
+            None => document_reference(doc, doc.selection),
         }
     }
 
@@ -106,7 +108,26 @@ impl App {
         if (self.in_combined_current(|app| app.copy_reference(absolute))).is_some() {
             return;
         }
-        let Some((path, (first, last))) = self.active_file_reference() else {
+        if self.markdown_focused() && self.editor.active().is_some_and(|doc| doc.path.is_some()) {
+            // 转换得到的预览和已过期的排版没有可用的位置，不回退到源码窗格上次的选区。
+            if let Some(selection) = self.markdown_reference_selection(None) {
+                self.copy_reference_from(absolute, Some(selection));
+            }
+        } else {
+            self.copy_reference_from(absolute, None);
+        }
+    }
+
+    /// 预览提供映射到源码的选区，其余视图使用自身的选区。
+    pub(super) fn copy_reference_from(&mut self, absolute: bool, selection: Option<Selection>) {
+        let reference = match selection {
+            Some(s) => self
+                .editor
+                .active()
+                .and_then(|doc| document_reference(doc, s)),
+            None => self.active_file_reference(),
+        };
+        let Some((path, (first, last))) = reference else {
             self.flash(t!("menu-copy-reference-unsaved"));
             return;
         };
@@ -131,7 +152,7 @@ impl App {
     /// 第一行。
     fn diff_reference(&self, view: &DiffView) -> Option<(PathBuf, (usize, usize))> {
         if let Some(source) = self.diff_editing_doc(view) {
-            return document_reference(source);
+            return document_reference(source, source.selection);
         }
         let (side, range) = (view.read_selection).map_or((RIGHT, (0, 0)), |s| (s.side, s.range));
         let lines = selected_lines(&view.side(side).text, range);
