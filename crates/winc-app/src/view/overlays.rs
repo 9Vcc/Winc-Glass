@@ -519,7 +519,7 @@ fn draw_remote_rows(
             RowIcon::Folder | RowIcon::Open => {
                 let x = middle - icons::FOLDER_WIDTH / 2.0;
                 let open = item.icon == RowIcon::Open;
-                icons::folder(frame, (x, cy - 6.0), open, p.folder, clip);
+                draw_directory_icon(frame, app, (x, cy), &item.title, open, clip);
             }
         }
         let x = ui_text(

@@ -1454,6 +1454,7 @@ settings-plugin-provides-format-on-save = Format on Save
 settings-plugin-provides-languages = Languages
 settings-plugin-provides-types = File Types
 settings-plugin-provides-file-icons = File Icons
+settings-plugin-provides-directory-icons = Folder Icons
 settings-plugin-provides-themes = Themes
 settings-plugin-provides-localizations = Interface languages
 settings-plugin-provides-settings = Settings

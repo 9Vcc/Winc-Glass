@@ -428,7 +428,7 @@ impl CatalogAssets {
         self.snippets = CatalogSnippets::load(folder, plugin);
         self.icons = interface::load_icons(folder, plugin);
         self.page_icons = interface::load_page_icons(folder, plugin);
-        self.file_icons = interface::load_file_icons(folder, plugin);
+        (self.file_icons, self.directory_icons) = interface::load_file_icons(folder, plugin);
     }
 }
 
@@ -684,8 +684,12 @@ impl Contributions {
                     problems.push(report("languages", name));
                 }
             }
-            out.file_icons
-                .add(plugin, &installed.assets.file_icons, problems);
+            out.file_icons.add(
+                plugin,
+                &installed.assets.file_icons,
+                &installed.assets.directory_icons,
+                problems,
+            );
             super::editor_defaults::add(
                 &mut out.editor,
                 plugin,
