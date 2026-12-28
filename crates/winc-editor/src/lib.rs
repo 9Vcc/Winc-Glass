@@ -242,7 +242,13 @@ impl Editor {
     /// 新开的标签尚未读取（[`Document::pending`]），由调用方在后台读取（[`Editor::begin_load`]）。
     /// 换成文档路径的写法（[`Self::document_path`]）后与已打开文档相同时切换到已有标签。
     pub fn open_tab(&mut self, path: &Path) -> usize {
-        let index = self.open_pending(path);
+        let index = self.open_document_pending(path);
+        self.activate_document(index)
+    }
+
+    /// 新文档或其他窗格的文档须先加入当前标签栏，加入时下标可能改变。
+    fn activate_document(&mut self, index: usize) -> usize {
+        let index = self.bring(index);
         self.active = Some(index);
         index
     }
@@ -288,8 +294,7 @@ impl Editor {
     /// 使用已核对的文档路径打开标签，不再解析符号链接。
     pub fn open_resolved(&mut self, path: &Path) -> usize {
         let index = self.pending_at(path.to_owned(), None);
-        self.active = Some(index);
-        index
+        self.activate_document(index)
     }
 
     fn pending_at(&mut self, canonical: PathBuf, opened_path: Option<PathBuf>) -> usize {
@@ -996,19 +1001,19 @@ impl Editor {
 
     /// 新建一个未命名的空文档并插入到当前活动标签右侧，同时切换到该标签，返回标签序号（从 0 起）。
     pub fn new_untitled(&mut self) -> usize {
-        let id = self.allocate_id();
-        let mut doc = Document::empty(id);
-        if self.default_encoding != Encoding::Utf8 && self.default_encoding.writable() {
-            doc.encoding = self.default_encoding;
-        }
+        let doc = self.untitled_document();
         let index = self.insert_tab_at(doc, self.next_to_active());
         self.active = Some(index);
         index
     }
 
-    /// 返回新建未命名文件的默认保存编码（`files.encoding`）。
-    pub fn default_encoding(&self) -> Encoding {
-        self.default_encoding
+    /// 创建采用默认保存编码的未命名文档，供插入标签前填入内容。
+    pub fn untitled_document(&mut self) -> Document {
+        let mut doc = Document::empty(self.allocate_id());
+        if self.default_encoding != Encoding::Utf8 && self.default_encoding.writable() {
+            doc.encoding = self.default_encoding;
+        }
+        doc
     }
 
     /// 设置新建未命名文件的默认保存编码（`files.encoding`）。

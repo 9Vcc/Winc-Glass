@@ -499,6 +499,8 @@ pub(super) fn segmented_width() -> f32 {
 
 /// 返回一行中控件的位置：靠右、垂直居中；主题缩略图占满控件区的高度。
 pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
+    // 插件的文本值始终显示为输入框，编辑前后保持相同的位置和宽度。
+    let plugin_input = matches!(setting, Setting::PluginValue(..)) && setting.is_text_field();
     let (w, h) = match setting.control() {
         // 「添加请求头…」「添加变量…」输入时排在组内，换成与命令同宽的输入框。
         SettingControl::Action
@@ -519,15 +521,16 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         }
         // 需要填写参数或地址的命令项在编辑时换成较宽的输入框。
         SettingControl::Command
-            if editing
-                && matches!(
-                    setting,
-                    Setting::FormatCommand(_)
-                        | Setting::FixCommand(_)
-                        | Setting::LspCommand(..)
-                        | Setting::DebugAdapter(_)
-                        | Setting::Proxy
-                ) =>
+            if plugin_input
+                || editing
+                    && matches!(
+                        setting,
+                        Setting::FormatCommand(_)
+                            | Setting::FixCommand(_)
+                            | Setting::LspCommand(..)
+                            | Setting::DebugAdapter(_)
+                            | Setting::Proxy
+                    ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
         }
@@ -568,7 +571,9 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         SettingControl::Choice | SettingControl::Link | SettingControl::Stepper => {
             SETTINGS_GLYPH_PAD
         }
-        SettingControl::Font | SettingControl::Command if !editing => SETTINGS_GLYPH_PAD,
+        SettingControl::Font | SettingControl::Command if !editing && !plugin_input => {
+            SETTINGS_GLYPH_PAD
+        }
         // 已安装插件行和插件设置页标题行的开关左移，行末留给操作菜单「⋯」。
         _ if matches!(setting, Setting::Plugin(_) | Setting::PluginHeader(_)) => {
             -(SETTINGS_CONTROL_H + SETTINGS_INSET)

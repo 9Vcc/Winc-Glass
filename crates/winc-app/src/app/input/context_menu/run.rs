@@ -34,6 +34,7 @@ impl App {
 
         // 菜单中灰显的项本来点不到，这里再校验一次（例如菜单打开期间按了它的快捷键）。
         if !MenuEntry::offers(&menu.entries, command)
+            || menu.target.markdown_target_changed(self)
             || menu
                 .log_root
                 .as_deref()
@@ -173,7 +174,9 @@ impl App {
                     self.copy_shown_picture();
                 }
             }
-            MenuTarget::Markdown(link, reference) => match command {
+            MenuTarget::Markdown {
+                link, reference, ..
+            } => match command {
                 MenuCommand::CopyLinkText => {
                     if let Some(link) = link {
                         self.set_clipboard(link.text.to_string(), false);
@@ -196,9 +199,7 @@ impl App {
                 MenuCommand::Cut => self.copy(true),
                 MenuCommand::Copy => self.copy(false),
                 MenuCommand::CopyReference => {
-                    if let Some((stamp, selection)) = reference
-                        && stamp.is_current(self)
-                    {
+                    if let Some(selection) = reference {
                         self.copy_reference_from(false, Some(selection));
                     }
                 }

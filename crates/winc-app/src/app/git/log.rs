@@ -504,6 +504,8 @@ pub(crate) struct LogState {
     ///
     /// 只过滤分支面板里的树，不改提交列表的筛选条件；所有日志标签共用。
     pub branch_filter: TextField,
+    /// 当前分支搜索结果中手动收起的分组和目录。
+    filtered_branch_folders: HashSet<(bool, String)>,
     /// 打开文件差异的标签；依次查看多个文件时只占用一个标签。
     preview: Option<DocumentId>,
     /// 当前预览对应的提交及文件列表，独立于日志中后来选中的提交。
@@ -709,6 +711,7 @@ impl Default for LogState {
             results: channel(),
             filter: TextField::default(),
             branch_filter: TextField::default(),
+            filtered_branch_folders: HashSet::new(),
             preview: None,
             tree: None,
             diff_request: 0,

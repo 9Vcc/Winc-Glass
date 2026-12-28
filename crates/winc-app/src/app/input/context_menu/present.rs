@@ -382,11 +382,13 @@ impl App {
                 menu
             }
             // 可编辑的预览：选区即文档的选区，剪切、复制、粘贴按编辑区的方式处理。
-            MenuTarget::Markdown(link, reference) if self.markdown_live() => {
-                let selected = self
-                    .editor
-                    .active()
-                    .is_some_and(|d| !d.selection.is_empty());
+            MenuTarget::Markdown {
+                link,
+                live: Some(selection),
+                reference,
+                ..
+            } => {
+                let selected = !selection.is_empty();
                 let mut menu = self.markdown_link_menu_for(link.as_ref());
                 menu.extend([
                     MenuEntry::Item(MenuCommand::Cut, selected),
@@ -446,7 +448,9 @@ impl App {
                 ]);
                 menu
             }
-            MenuTarget::Markdown(link, reference) => {
+            MenuTarget::Markdown {
+                link, reference, ..
+            } => {
                 let mut menu = self.markdown_link_menu_for(link.as_ref());
                 let has_selection = self.markdown_selected_range().is_some();
                 menu.push(MenuEntry::Item(MenuCommand::Copy, has_selection));
@@ -1241,14 +1245,14 @@ impl App {
             // 块把手菜单在可编辑的预览里弹出，键位按 Markdown 的算，写作命令的快捷键被关掉时
             // （分栏模式下 `markdown.shortcuts = false`）这些键不生效，菜单右侧也就不显示它们。
             MenuTarget::MarkdownBlock(..) if self.markdown_keys() => Context::Markdown,
-            MenuTarget::Editor(_) | MenuTarget::Markdown(..) if self.markdown_keys() => {
+            MenuTarget::Editor(_) | MenuTarget::Markdown { .. } if self.markdown_keys() => {
                 Context::Markdown
             }
             MenuTarget::Editor(_)
             | MenuTarget::PageCopy(..)
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)
-            | MenuTarget::Markdown(..)
+            | MenuTarget::Markdown { .. }
             | MenuTarget::MarkdownBlock(..)
             | MenuTarget::LogCommit(_)
             | MenuTarget::LogCommits(_) => Context::Editor,

@@ -1272,6 +1272,8 @@ pub struct Picker {
     pub(crate) tab_windows: Option<TabWindows>,
     /// 表单选择器中改变过的目录展开状态，与其他分支选择器各自保存。
     pub(in crate::app) form_branch_folders: std::collections::HashSet<(bool, String)>,
+    /// 当前筛选结果中手动收起的分支组和目录，不改变清空筛选后的展开状态。
+    pub(in crate::app) filtered_branch_folders: std::collections::HashSet<(bool, String)>,
     /// 分支选择器、位置选择器的展开位置。
     pub(crate) anchor: GitAnchor,
     /// 「与分支比较…」选中的仓库根目录与文件路径，选择分支后用于打开差异；两者相同时比较整个
@@ -1319,6 +1321,7 @@ impl Default for Picker {
             log_choices: None,
             tab_windows: None,
             form_branch_folders: Default::default(),
+            filtered_branch_folders: Default::default(),
             anchor: GitAnchor::Branch,
             compare_file: None,
             height: None,

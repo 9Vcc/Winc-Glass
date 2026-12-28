@@ -697,6 +697,9 @@ impl App {
                 PluginTarget::Folder(self.editor.root()?),
                 MenuLocation::Project,
             )),
+            MenuTarget::Markdown { live: Some(_), .. } => {
+                Some((PluginTarget::Active, MenuLocation::Editor))
+            }
             MenuTarget::Editor(id)
                 if self.editor.active().is_some_and(|doc| doc.id == *id)
                     && !self
@@ -923,7 +926,7 @@ impl App {
                     self.run_interface_target(target, PluginTarget::Folder(&root), source, force);
                 }
             }
-            MenuTarget::Editor(_) if location.is_some() => {
+            _ if location == Some(MenuLocation::Editor) => {
                 self.run_interface_target(target, PluginTarget::Active, source, force)
             }
             _ => {}

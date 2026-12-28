@@ -186,15 +186,10 @@ impl App {
         } else if self.picture_context_target(x, y) {
             MenuTarget::Picture
         } else if self.markdown_context_target(x, y) {
-            let reference = self
-                .preview
-                .markdown
-                .menu_source
-                .and_then(|at| self.markdown_reference_selection(Some(at)));
-            MenuTarget::Markdown(
-                MarkdownMenuLink::at(self, x, y),
-                DocStamp::of(self).zip(reference),
-            )
+            let Some(target) = MenuTarget::markdown(self, MarkdownMenuLink::at(self, x, y)) else {
+                return;
+            };
+            target
         } else if self.combined_active() && self.layout.editor.contains(x, y) {
             // 「未提交的更改」中段头、工具栏上没有菜单；差异上的菜单由那一段弹出。
             return;

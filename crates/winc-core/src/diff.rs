@@ -108,20 +108,12 @@ pub fn inline_changes(old: &str, new: &str) -> (Vec<Range<usize>>, Vec<Range<usi
         return (all(old), all(new));
     };
     let span = |words: &[(&str, usize, usize)], range: Range<usize>| {
-        if range.is_empty() {
-            return None;
-        }
-        let start = words.get(range.start).map(|w| w.1);
-        let end = range
-            .end
-            .checked_sub(1)
-            .and_then(|i| words.get(i))
-            .map(|w| w.2);
-        start.zip(end).map(|(s, e)| s..e)
+        let span = words.get(range)?;
+        Some(span.first()?.1..span.last()?.2)
     };
     let mut left: Vec<Range<usize>> = Vec::new();
     let mut right: Vec<Range<usize>> = Vec::new();
-    for (ra, rb) in hunks {
+    let mut mark = |ra, rb| {
         for (out, range) in [(&mut left, span(&a, ra)), (&mut right, span(&b, rb))] {
             let Some(range) = range else { continue };
             match out.last_mut() {
@@ -129,6 +121,23 @@ pub fn inline_changes(old: &str, new: &str) -> (Vec<Range<usize>>, Vec<Range<usi
                 _ => out.push(range),
             }
         }
+    };
+    // 先按词对齐，再标出对应位置宽度或写法不同的空白。否则插入多行相同类型的字段时，
+    // 缩进或对齐空格可能把原字段的类型配到最后一个新增字段上。
+    let (mut i, mut j) = (0, 0);
+    for (ra, rb) in hunks
+        .into_iter()
+        .chain([(a.len()..a.len(), b.len()..b.len())])
+    {
+        while i < ra.start && j < rb.start {
+            if a[i].0 != b[j].0 && !a[i].0.starts_with(['\r', '\n']) {
+                mark(i..i + 1, j..j + 1);
+            }
+            i += 1;
+            j += 1;
+        }
+        (i, j) = (ra.end, rb.end);
+        mark(ra, rb);
     }
     (left, right)
 }
@@ -176,10 +185,12 @@ fn words(text: &str) -> Vec<(&str, usize, usize)> {
 }
 
 /// 返回按词比较时一个词的键：由换行符组成的词按换行的次数比较，不区分 `\n`、`\r\n` 和单独的
-/// `\r`，与 [`line_hunks`] 的逐行比较一致；其他词按内容比较。
+/// `\r`，与 [`line_hunks`] 的逐行比较一致；水平空白先忽略宽度，其余词按内容比较。
 fn word_key(word: &str) -> (&str, usize) {
     if word.starts_with(['\n', '\r']) {
         ("", lines(word).len())
+    } else if word.starts_with(char::is_whitespace) {
+        ("", 0)
     } else {
         (word, 0)
     }

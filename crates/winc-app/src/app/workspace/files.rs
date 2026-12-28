@@ -1079,32 +1079,30 @@ impl App {
 
     /// 新建未命名文档并切换到该文档。
     pub(in crate::app) fn new_file(&mut self) {
+        let opener = self.editor.active().map(|doc| doc.id);
         self.editor.new_untitled();
-        // 新建的未命名文件使用设置的默认语言（`editor.defaultLanguage`）。
-        if let Some(language) = self.default_language() {
-            self.editor.choose_active_language(language);
+        if let Some(id) = opener {
+            self.editor.set_tab_opener(id);
         }
-        self.set_focus(Focus::Editor);
-        self.relayout();
-        self.request_redraw();
+        self.focus_new_file(None);
     }
 
+    /// 将插件输出或恢复的文字放入新文档，保留未保存状态，标签仍放在同组末尾。
     pub(in crate::app) fn new_file_with_text(
         &mut self,
         text: String,
         language: Option<&'static winc_syntax::Language>,
     ) {
-        let id = self.editor.allocate_id();
-        let mut doc = winc_editor::Document::empty(id);
-        let default_enc = self.editor.default_encoding();
-        if default_enc != winc_editor::encoding::Encoding::Utf8 && default_enc.writable() {
-            doc.encoding = default_enc;
-        }
+        let mut doc = self.editor.untitled_document();
         doc.replace_text_range(0..0, text, Selection::point(0));
         if let Some(rope) = doc.text().rope() {
             doc.line_ending = winc_core::text::LineEnding::detect(rope);
         }
         self.editor.insert_document(doc);
+        self.focus_new_file(language);
+    }
+
+    fn focus_new_file(&mut self, language: Option<&'static winc_syntax::Language>) {
         if let Some(language) = language.or_else(|| self.default_language()) {
             self.editor.choose_active_language(language);
         }

@@ -57,11 +57,15 @@ pub enum MenuTarget {
     Editor(DocumentId),
     /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
     Picture,
-    /// Markdown 预览中点中的链接，以及复制引用时所用的文档版本和源码选区。
-    Markdown(
-        Option<MarkdownMenuLink>,
-        Option<(DocStamp, winc_core::Selection)>,
-    ),
+    /// 右键打开 Markdown 菜单时的文档和选区。
+    Markdown {
+        link: Option<MarkdownMenuLink>,
+        stamp: DocStamp,
+        /// 可编辑预览的文档选区，含空选区。
+        live: Option<winc_core::Selection>,
+        /// 复制引用所用的源码选区，只读预览中由点击位置或预览选区映射得到。
+        reference: Option<winc_core::Selection>,
+    },
     /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项。带着弹出菜单时的文档
     /// 标识与版本号：菜单打开期间文档变了（外部重新读入、后台改动）时，块序号可能已经指向别的
     /// 块，菜单里的命令不再执行。
@@ -279,6 +283,33 @@ pub enum MenuTarget {
 }
 
 impl MenuTarget {
+    /// 记录弹出菜单时的编辑目标；只读预览的选区独立于文档。
+    pub(in crate::app) fn markdown(app: &App, link: Option<MarkdownMenuLink>) -> Option<Self> {
+        let stamp = DocStamp::of(app)?;
+        let reference = app
+            .preview
+            .markdown
+            .menu_source
+            .and_then(|at| app.markdown_reference_selection(Some(at)));
+        Some(Self::Markdown {
+            link,
+            stamp,
+            live: Self::live_selection(app),
+            reference,
+        })
+    }
+
+    fn live_selection(app: &App) -> Option<winc_core::Selection> {
+        app.markdown_live()
+            .then_some(app.editor.active()?.selection)
+    }
+
+    /// 菜单打开后移动光标也会改变剪切、粘贴和插件命令的目标。
+    pub(super) fn markdown_target_changed(&self, app: &App) -> bool {
+        matches!(self, Self::Markdown { stamp, live, .. }
+            if !stamp.is_current(app) || *live != Self::live_selection(app))
+    }
+
     /// 菜单命令是否依赖当前仓库或仓库列表；仓库切换或移除后必须关闭以免跨仓库误操作。
     pub(in crate::app) fn is_git_repository_scoped(&self) -> bool {
         matches!(
