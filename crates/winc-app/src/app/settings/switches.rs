@@ -124,7 +124,9 @@ impl App {
             Setting::RemoteModule => self.remote_enabled(),
             Setting::PluginsModule => self.plugins_enabled(),
             Setting::PluginCheckUpdates => self.config.plugins_check_updates != Some(false),
-            Setting::Plugin(index) | Setting::PluginHeader(index) => self.plugin_on(index),
+            Setting::Plugin(index) | Setting::PluginHeader(index) => {
+                self.plugin_on(index) || self.plugin_tools_only(index)
+            }
             Setting::PluginOwnSettings(plugin) => self.plugin_settings_own(plugin),
             Setting::PluginFilePage(_, row) => (self.settings.listed.plugin_file_page(row))
                 .is_some_and(|line| self.state.file_page_on(&line.plugin, &line.page)),
