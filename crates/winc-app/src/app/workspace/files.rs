@@ -232,7 +232,7 @@ impl App {
             return;
         }
         let path = self.editor.document_path(path);
-        if self.is_folder(&path) || !self.may_be_file(&path) {
+        if self.ignores_recent_remote(&path) || self.is_folder(&path) || !self.may_be_file(&path) {
             return;
         }
         (self.history.pending_recent).retain(|(file, _)| *file != path);

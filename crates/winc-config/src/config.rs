@@ -494,6 +494,10 @@ pub struct Config {
     pub remote_env: BTreeMap<String, String>,
     /// 各台远端主机的设置，键是连接时输入的主机写法，见 [`RemoteHost`]。
     pub remote_hosts: BTreeMap<String, RemoteHost>,
+    /// 不记入最近列表的远端主机模式（`remote.ignoreRecentHosts`）：支持主机名、完整连接目标或含
+    /// `*`、`?` 通配符的模式（如 `*@cloud-dev.example`、`sandbox.example`、`*.ephemeral.example`），
+    /// 按 ASCII 不区分大小写匹配。
+    pub remote_ignore_recent_hosts: Vec<String>,
     /// 键位方案：`idea`、`vscode` 或 `eclipse`；没写时用 `idea`。
     pub keymap: Option<String>,
     /// 改过的快捷键：命令名 → 按键写法的数组，空数组表示不设快捷键。
@@ -1346,6 +1350,12 @@ impl Config {
             }
         }
         (Some(config), pending.finish(path, text))
+    }
+
+    /// 远端连接目标 `target` 是否命中 `remote.ignoreRecentHosts`，命中时不写入最近目录与最近
+    /// 文件列表。
+    pub fn ignores_recent_host(&self, target: &winc_backend::Target) -> bool {
+        fields::hosts::matches_ignored_host(&self.remote_ignore_recent_hosts, target)
     }
 
     /// 名为 `name` 的设置（节名加键名如 `editor.size`，或顶层的键如 `theme`）是否写了值；

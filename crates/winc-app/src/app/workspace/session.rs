@@ -551,11 +551,18 @@ impl App {
         self.refresh_project_icon();
     }
 
+    /// 路径 `path` 是否位于 `remote.ignoreRecentHosts` 命中的远端主机上。
+    pub(in crate::app) fn ignores_recent_remote(&self, path: &Path) -> bool {
+        winc_backend::locate(path)
+            .is_some_and(|location| self.config.ignores_recent_host(&location.target))
+    }
+
     /// 把当前项目（见 [`App::session_key`]）记为上次的目录，移到最近列表的最前面，并立即写入
     /// 状态文件，避免进程异常中止后丢失。
     ///
-    /// 设置中停用了记录最近打开的目录（`editor.recordRecentFolders`）时不动最近列表，上次的
-    /// 目录和现场仍然记下，启动时仍能恢复。
+    /// 设置中停用了记录最近打开的目录（`editor.recordRecentFolders`），或目录位于
+    /// `remote.ignoreRecentHosts` 命中的远端主机上时不动最近列表，上次的目录和现场仍然记下，
+    /// 启动时仍能恢复。
     pub(crate) fn remember_workspace(&mut self) {
         let Some(root) = self.session_key() else {
             return;
@@ -564,7 +571,8 @@ impl App {
         // 退出时会再记录一次；此处先设置 `last`，使进程异常中止后下次启动仍能回到该目录，
         // 并找回未保存的内容。还没有现场的目录先记一个空现场：`last` 只认有现场的目录。
         let time = super::recent::recent_time();
-        let recent = self.config.record_recent_folders != Some(false);
+        let recent =
+            self.config.record_recent_folders != Some(false) && !self.ignores_recent_remote(&root);
         self.update_state(move |state| {
             if recent {
                 state.remember_recent_folder(&root, time);

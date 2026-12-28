@@ -1002,6 +1002,23 @@ const REMOTE: &[Field] = &[
         },
         write: |config| hosts_json(&config.remote_hosts),
     },
+    Field {
+        key: "ignoreRecentHosts",
+        hint: Hint::Array,
+        read: |config, value, name, problems| {
+            if let Some(items) = read_string_array(value, name, problems) {
+                config.remote_ignore_recent_hosts = items
+                    .into_iter()
+                    .map(|item| item.trim().to_owned())
+                    .filter(|item| !item.is_empty())
+                    .collect();
+            }
+        },
+        write: |config| {
+            (!config.remote_ignore_recent_hosts.is_empty())
+                .then(|| string_array_json(&config.remote_ignore_recent_hosts))
+        },
+    },
 ];
 
 /// 把「域名 → 平台」的对象（`git.forges`）读入 `out`：域名转成小写，平台只能是 `github`、
