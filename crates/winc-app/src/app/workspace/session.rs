@@ -512,6 +512,7 @@ impl App {
     /// 包括输入框和浮层、全局搜索和查找对话框的结果、`⌘P` 面板的文件表、文件树的滚动位置和动画、
     /// 已关闭标签的记录（`⇧⌘T`）以及后退前进历史。
     fn reset_folder_views(&mut self) {
+        self.clear_remote_loss();
         self.sync_terminal_labels();
         self.discard_debugging();
         // 输入框和浮层中保存的行号、路径属于旧目录，在新目录中无效。

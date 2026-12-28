@@ -71,6 +71,7 @@ impl Setting {
             Setting::FilesFallbackEncodings => Some(t!("settings-files-fallback-encodings-desc")),
             Setting::AutoReveal => Some(t!("settings-auto-reveal-desc")),
             Setting::ConfirmDragAndDrop => Some(t!("settings-confirm-drag-and-drop-desc")),
+            Setting::ConfirmDelete => Some(t!("settings-confirm-delete-desc")),
             Setting::PreviewOnClick => Some(t!("settings-preview-on-click-desc")),
             Setting::Minimap => Some(t!("settings-minimap-desc")),
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),

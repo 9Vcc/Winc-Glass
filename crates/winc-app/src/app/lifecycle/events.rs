@@ -638,7 +638,7 @@ impl App {
             UserEvent::CopyError(text) => self.set_clipboard(text, false),
             UserEvent::RemoteStage => self.remote_stage_changed(),
             UserEvent::RemoteHealth => self.request_redraw(),
-            UserEvent::RemoteClosed(target) => self.remote_closed(&target),
+            UserEvent::RemoteClosed(target) => self.check_remote(Some(&target)),
             UserEvent::PortForwarded(done) => self.port_forwarded(*done),
             UserEvent::RemoteShells => {
                 self.relayout();
@@ -901,7 +901,12 @@ impl App {
                 }
             }
             UserEvent::CommandMenu(_) => {}
-            UserEvent::Delete(paths, permanent) => self.delete_entries(&paths, permanent),
+            UserEvent::Delete(paths, permanent) => {
+                // 询问期间工作区可能发生变化，不能再删除已移出工作区或成为根目录的项目。
+                if paths.iter().all(|p| self.can_delete_entry(p)) {
+                    self.delete_entries(paths, permanent);
+                }
+            }
             UserEvent::DeleteTheme(path) => self.delete_theme(&path),
             UserEvent::Formatted => self.poll_formatting(),
             UserEvent::HttpDone => self.poll_http(),

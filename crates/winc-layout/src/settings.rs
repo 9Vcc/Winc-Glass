@@ -249,6 +249,8 @@ pub enum Setting {
     AutoReveal,
     /// 在文件树中拖动移动文件或目录前确认（`tree.confirmDragAndDrop`）。
     ConfirmDragAndDrop,
+    /// 在文件树中移到废纸篓前确认（`tree.confirmDelete`）。
+    ConfirmDelete,
     /// 预览标签：在文件树中单击文件时在预览标签中打开。
     PreviewOnClick,
     /// Markdown 预览联网加载网址的图片。

@@ -299,11 +299,10 @@ impl Filter {
     }
 
     fn detect(&self, path: &Path, first: &str) -> &'static Language {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.types
             .as_ref()
             .unwrap_or(FileAssociations::empty())
-            .detect(&name, first)
+            .detect(&winc_backend::native_lossy(path), first)
     }
 }
 

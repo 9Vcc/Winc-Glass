@@ -705,10 +705,7 @@ impl Document {
     /// 文件无法读取、超出大小限制或为二进制文件时返回错误。
     pub fn read_search_preview(path: &Path) -> Result<Self, OpenError> {
         let text = load(path, false)?.text;
-        let first = text.line_prefix(0, SHEBANG_CHARS * 4);
-        let first: String = first.slice().chars().take(SHEBANG_CHARS).collect();
-        let name = crate::display_name(path);
-        let language = winc_syntax::detect_with_first_line(&name, &first);
+        let language = language::detect(&text, &winc_backend::native_lossy(path), None);
         let mut preview = Self::empty(DocumentId(0));
         preview.text = text;
         preview.highlighter = Highlighter::new(language);

@@ -25,6 +25,11 @@ pub fn file_name(path: &Path) -> Option<Cow<'_, str>> {
     path.file_name().map(|name| name.to_string_lossy())
 }
 
+/// 按文件所在主机上的路径识别语言。窗口级规则由 [`crate::Editor::apply_file_types`] 补充。
+pub fn file_language(path: &Path) -> &'static winc_syntax::Language {
+    winc_syntax::detect(&winc_backend::native_lossy(path))
+}
+
 /// 返回用于显示的名称：路径的最后一段（见 [`file_name`]）；没有最后一段时返回整个路径，
 /// 远端的根目录显示为 `目标:/`。
 pub fn display_name(path: &Path) -> Cow<'_, str> {

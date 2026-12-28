@@ -265,7 +265,7 @@ impl App {
                     return None;
                 }
             },
-            None => (None, winc_syntax::detect(&name)),
+            None => (None, winc_editor::file_language(path)),
         };
         Some((name, right_title, right_buffer, language))
     }

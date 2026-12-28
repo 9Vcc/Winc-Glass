@@ -202,6 +202,8 @@ fn rename_in_the_tree_moves_open_documents() {
 
 #[test]
 fn delete_from_the_tree_closes_clean_tabs_and_keeps_dirty_ones() {
+    use winit::keyboard::{Key, NamedKey};
+
     let dir = search_folder("ctx-delete");
     let mut app = app_with(&dir, false);
     app.open_path(&dir.join("src/main.rs"));
@@ -212,12 +214,29 @@ fn delete_from_the_tree_closes_clean_tabs_and_keeps_dirty_ones() {
     paint(&mut app);
     let root = app.editor.workspace.as_ref().unwrap().root.clone();
 
-    // 删除目录 `src`：没有修改的 `main.rs` 关闭，有修改的 `config.rs` 保留。
+    // 菜单打开后选区变了，仍只删除右键时选中的两项，并保留新选区。
     let src = row_of(&app, "src");
+    let a = row_of(&app, "a.txt");
+    let cargo = row_of(&app, "Cargo.toml");
+    let ws = app.editor.workspace.as_mut().unwrap();
+    ws.select(Some(src));
+    ws.toggle_selected(a);
     let at = tree_row_center(&app, src);
     right_click(&mut app, at);
+    app.editor.workspace.as_mut().unwrap().select(Some(cargo));
     app.run_menu_command(MenuCommand::Delete);
+    // 按住回车选择菜单项，重复按键不能顺带确认删除。
+    let enter = Key::Named(NamedKey::Enter);
+    app.input.repeating_key = true;
+    assert!(app.alert_key(&enter, false));
+    assert!(root.join("src").exists());
+    app.input.repeating_key = false;
+    assert!(app.alert_key(&enter, false));
     assert!(!root.join("src").exists());
+    assert!(!root.join("a.txt").exists());
+    assert!(root.join("Cargo.toml").is_file());
+    assert_eq!(app.tree_targets(), [root.join("Cargo.toml")]);
+    // 没有修改的 `main.rs` 关闭，有修改的 `config.rs` 保留。
     let names: Vec<String> = app
         .editor
         .documents
@@ -225,24 +244,22 @@ fn delete_from_the_tree_closes_clean_tabs_and_keeps_dirty_ones() {
         .map(|d| d.name().into_owned())
         .collect();
     assert_eq!(names, ["config.rs", "Cargo.toml"]);
-    assert!(
-        app.status
-            .message
-            .as_deref()
-            .is_some_and(|m| m.contains(&format!("已移到{}", super::trash_name())))
-    );
-    // 选中原位置上的行（即原先排在 `src` 之后的那一行）。
-    let ws = app.editor.workspace.as_ref().unwrap();
-    assert_eq!(ws.selected, Some(src));
-    assert_eq!(ws.selected_entry().unwrap().name, ws.rows()[src].name);
+
+    // 关闭文件树的确认不能影响从编辑区删除当前文档。
+    app.config.confirm_delete = Some(false);
+    app.set_focus(Focus::Editor);
+    app.run_action(Action::DeleteFile);
+    assert!(app.alert_key(&Key::Named(NamedKey::Escape), false));
+    assert!(root.join("Cargo.toml").is_file());
 
     // 保留的 `config.rs` 仍可保存：所在目录已被删除时，保存过程会重新创建该目录。
     let config = app.editor.documents[0].id;
     assert!(app.save_document(config, None));
     assert!(root.join("src/config.rs").is_file());
 
-    // 焦点在文件树时按 ⌘⌫ 走同一流程；根目录本身不能删除。
-    app.ask_delete(&root);
+    // 根目录本身不能删除。
+    app.ask_delete_all(vec![root.clone()], false);
+    assert!(app.overlays.alert.is_none());
     assert!(root.is_dir());
 
     let _ = std::fs::remove_dir_all(&dir);

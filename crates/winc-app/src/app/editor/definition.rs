@@ -219,8 +219,7 @@ impl App {
                     row.indent
                 }
                 None => {
-                    let name = winc_editor::display_name(&place.path);
-                    let language = self.editor.detect_language(&name);
+                    let language = self.editor.detect_language(&place.path);
                     return winc_syntax::highlight_block(language, &place.preview)
                         .into_iter()
                         .next()

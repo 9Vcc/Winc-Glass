@@ -1343,7 +1343,7 @@ impl App {
     /// 文件树和 `⌘P` 的文件表已经保持最新。没有可靠的监视时，重读文件树，并让
     /// `⌘P` 的文件表在下次使用时于后台重新遍历。
     pub(in crate::app) fn check_disk(&mut self) {
-        self.check_remote();
+        self.check_remote(None);
         self.sync_documents(|_| true);
         let reading = self.git_rediscover();
         self.restart_exited_watcher();

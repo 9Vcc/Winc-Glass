@@ -87,6 +87,12 @@ impl ApplicationHandler<Envelope> for Winc {
                 self.apply_theme_reload(started, loaded.0, loaded.1);
             }
             // 连接由各窗口共用，每个窗口都处理。
+            UserEvent::RemoteClosed(target) if target.is_ssh() => {
+                for slot in &mut self.windows {
+                    slot.app
+                        .user_event(event_loop, UserEvent::RemoteClosed(target.clone()));
+                }
+            }
             UserEvent::RemoteShells => {
                 for slot in &mut self.windows {
                     slot.app.user_event(event_loop, UserEvent::RemoteShells);

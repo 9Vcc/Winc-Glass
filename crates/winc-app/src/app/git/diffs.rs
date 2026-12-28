@@ -215,7 +215,7 @@ pub(super) fn prepare(
             let bytes = staged(path)?;
             let language = snapshot
                 .as_ref()
-                .map_or_else(|| winc_syntax::detect(&name), |s| s.language);
+                .map_or_else(|| winc_editor::file_language(path), |s| s.language);
             let known = snapshot.map(|s| s.encoding);
             let decoded = bytes.map(|b| checked_text(&b, &name, known)).transpose()?;
             let title = index_title(decoded.is_some());
@@ -239,7 +239,7 @@ pub(super) fn prepare(
                 text.map(Rope::from),
                 encoding,
                 title,
-                winc_syntax::detect(&name),
+                winc_editor::file_language(path),
             )
         }
     };

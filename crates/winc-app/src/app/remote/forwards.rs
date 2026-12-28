@@ -202,7 +202,7 @@ impl App {
 
     /// 连上 `target` 后在后台重新建立为它记住的转发。已经建立的转发沿用，没有记住的转发时
     /// 什么也不做。
-    pub(in crate::app) fn restore_port_forwards(&mut self, target: &Target) {
+    pub(crate) fn restore_port_forwards(&mut self, target: &Target) {
         let ports = (self.config.host(target.as_str()))
             .map(|host| host.forward_ports.clone())
             .unwrap_or_default();

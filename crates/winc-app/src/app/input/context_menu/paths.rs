@@ -28,6 +28,13 @@ fn selected_lines(text: &impl Lines, (a, b): (usize, usize)) -> (usize, usize) {
     }
 }
 
+/// 混选不同来源的路径时，只要有一项无法恢复就必须提醒。
+fn has_unrecoverable(paths: &[PathBuf]) -> bool {
+    paths
+        .iter()
+        .any(|path| crate::system::has_no_trash(path))
+}
+
 impl App {
     /// Git 模块开着、`path` 在某个已知仓库里（见 [`App::repo_of`]），不一定是当前仓库。
     pub(super) fn in_repo(&self, path: &Path) -> bool {
@@ -329,47 +336,64 @@ impl App {
         self.paths_moved(path, destination);
     }
 
-    /// 删除前先确认（[`App::show_confirm`]），确认后移到废纸篓。
-    pub(in crate::app) fn ask_delete(&mut self, path: &Path) {
-        self.ask_delete_all(vec![path.to_path_buf()], false);
+    /// 只删除工作区里的项目。附加目录可能经过符号链接，还要保护它的各级上级目录。
+    pub(in crate::app) fn can_delete_entry(&self, path: &Path) -> bool {
+        self.editor.workspace.as_ref().is_some_and(|workspace| {
+            workspace.folder_of(path).is_some()
+                && !path
+                    .components()
+                    .any(|part| part == std::path::Component::ParentDir)
+                && !workspace.folders().any(|root| root.starts_with(path))
+        })
     }
 
     /// 一次删除 `paths` 里的各项（文件树里多选时）；`permanent` 时不经废纸篓，确认时说明无法恢复。
     ///
     /// 打开的目录、附加的目录本身和它们以外的路径不删；一项都不剩时什么也不做。
     pub(in crate::app) fn ask_delete_all(&mut self, mut paths: Vec<PathBuf>, permanent: bool) {
-        let Some(workspace) = &self.editor.workspace else {
+        // 删除完成后文件树会选中下一行，长按不能继续删除新的选中项。
+        if self.input.repeating_key {
             return;
-        };
-        paths.retain(|path| (workspace.folder_of(path)).is_some_and(|folder| folder != path));
+        }
+        paths.retain(|path| self.can_delete_entry(path));
         if paths.is_empty() {
             return;
         }
 
-        // 远端主机上的文件不经过废纸篓。
-        let no_trash = |path: &PathBuf| crate::system::has_no_trash(path);
-        let permanent = permanent || paths.iter().all(no_trash);
-        // 只有一部分不经过废纸篓时，也按无法恢复询问。
-        let unrecoverable = permanent || paths.iter().any(no_trash);
-        if self.window.handle.is_some() {
-            let (message, detail, button) = self.delete_prompt(&paths, unrecoverable);
-            self.show_confirm(&message, &detail, &button, move |ok| {
-                ok.then(|| UserEvent::Delete(paths.clone(), permanent))
-            });
+        // 远端路径不经过废纸篓。混选时同样警示，但本机文件仍交给废纸篓。
+        let unrecoverable = permanent || has_unrecoverable(&paths);
+        if !unrecoverable && self.focus == Focus::Tree && self.config.confirm_delete == Some(false)
+        {
+            self.delete_entries(paths, false);
             return;
         }
 
-        // 没有窗口（测试中）时直接删除。
-        self.delete_entries(&paths, permanent);
+        let message = self.delete_prompt(&paths, unrecoverable);
+        let (detail, action) = if unrecoverable {
+            (
+                t!("common-delete-confirm-detail"),
+                AlertButton::destructive(t!("common-delete-button")),
+            )
+        } else {
+            (
+                t!("common-trash-confirm-detail"),
+                AlertButton::new(t!("common-trash-move")),
+            )
+        };
+        // 在应用内处理回车，避免按住回车选择菜单项时顺带确认删除。
+        self.show_in_app_alert(
+            &message,
+            detail,
+            vec![action, AlertButton::cancel(t!("common-cancel"))],
+            None,
+            false,
+            move |i, _| (i == 0).then(|| UserEvent::Delete(paths.clone(), permanent)),
+        );
     }
 
-    /// 返回删除 `paths` 前确认框的问题、说明和按钮；`permanent` 时说明无法恢复。
-    pub(in crate::app) fn delete_prompt(
-        &self,
-        paths: &[PathBuf],
-        permanent: bool,
-    ) -> (String, String, String) {
-        let message = match paths {
+    /// 删除前说明对象和是否可恢复，远端路径的类型取自文件树。
+    fn delete_prompt(&self, paths: &[PathBuf], permanent: bool) -> String {
+        match paths {
             [path] => {
                 let name = winc_editor::display_name(path);
                 // 类别取自文件树：远端的路径不能在界面线程上查询。
@@ -383,16 +407,7 @@ impl App {
             }
             many if permanent => t!("common-delete-confirm-items", count = many.len()),
             many => t!("common-trash-confirm-items", count = many.len()),
-        };
-        let (detail, button) = if permanent {
-            (
-                t!("common-delete-confirm-detail"),
-                t!("common-delete-button"),
-            )
-        } else {
-            (t!("common-trash-confirm-detail"), t!("common-trash-move"))
-        };
-        (message, detail.to_string(), button.to_string())
+        }
     }
 
     /// 把 `paths` 里的各项删除：`permanent` 时直接删除，否则移到废纸篓（远端的路径总是直接
@@ -400,16 +415,13 @@ impl App {
     ///
     /// 删除在后台线程上执行。其中文件对应的标签：没有修改的关闭，有修改的保留，内容仍在，保存时
     /// 会重新创建文件。某一项删除失败时提示原因，其余各项仍然删除。
-    pub(in crate::app) fn delete_entries(&mut self, paths: &[PathBuf], permanent: bool) {
+    pub(in crate::app) fn delete_entries(&mut self, mut paths: Vec<PathBuf>, permanent: bool) {
         // 先等待后台保存完成，否则已删除的文件会被保存重新写出。远端的保存与删除按顺序执行。
         if !paths.iter().any(|path| winc_backend::is_remote(path)) {
             self.wait_for_saves();
         }
-        if paths.is_empty() {
-            return;
-        }
-        let changes = Some(paths.to_vec());
-        let (trash, mut paths) = (self.trash, paths.to_vec());
+        let changes = Some(paths.clone());
+        let trash = self.trash;
         let delete = move || {
             // 先排队的删除已经删掉的路径不再删除，也不算失败。
             paths.retain(|path| !crate::system::is_gone(path));
@@ -470,11 +482,8 @@ impl App {
             return;
         }
 
-        let in_deleted = |d: &winc_editor::Document| {
-            d.path
-                .as_ref()
-                .is_some_and(|p| deleted.iter().any(|q| p.starts_with(q)))
-        };
+        let removed = |path: &Path| deleted.iter().any(|p| path.starts_with(p));
+        let in_deleted = |d: &winc_editor::Document| d.path.as_deref().is_some_and(removed);
         let ids: Vec<DocumentId> = self
             .editor
             .documents
@@ -491,28 +500,32 @@ impl App {
             }
         }
 
-        // 选中原位置上的下一行，便于继续用 `⌘⌫` 连续删除。
-        if let Some(ws) = &self.editor.workspace {
-            let gone: std::collections::HashSet<&PathBuf> = deleted.iter().collect();
-            let was = ws
-                .rows()
-                .iter()
-                .position(|e| gone.contains(&e.path) || e.chain().iter().any(|p| gone.contains(p)));
+        if let Some(ws) = &mut self.editor.workspace {
+            // 先取消已删除的选中项，避免刷新时选中其上级目录。期间另选了目标就保留新选区。
+            let was = if ws.current_path().is_some_and(removed) {
+                ws.select(None);
+                let gone: std::collections::HashSet<_> = deleted.iter().collect();
+                ws.rows().iter().position(|e| {
+                    gone.contains(&e.path) || e.chain().iter().any(|p| gone.contains(p))
+                })
+            } else {
+                None
+            };
             self.rescan_tree(move |app| {
-                if let Some(ws) = &mut app.editor.workspace {
-                    let count = ws.rows().len();
-                    ws.select(was.filter(|_| count > 0).map(|i| i.min(count - 1)));
+                if let Some(i) = was
+                    && let Some(ws) = &mut app.editor.workspace
+                    && ws.selected.is_none()
+                    && !ws.rows().is_empty()
+                {
+                    ws.select(Some(i.min(ws.rows().len() - 1)));
+                    app.panels.tree.motion = None;
                 }
-                app.panels.tree.motion = None;
                 app.clamp_tree_scroll();
                 app.request_redraw();
             });
         }
 
-        let permanent = permanent
-            || deleted
-                .iter()
-                .any(|p| crate::system::has_no_trash(p));
+        let permanent = permanent || has_unrecoverable(&deleted);
         let message = match deleted.as_slice() {
             [path] if permanent => t!(
                 "common-deleted-item",

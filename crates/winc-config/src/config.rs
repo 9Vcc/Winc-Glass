@@ -154,8 +154,11 @@ pub struct Config {
     pub record_recent_files: Option<bool>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
-    /// 扩展名所用的语言（`editor.extensionLanguages`）：扩展名（小写，不带点）→ 语言的标识。
-    /// 优先于内置规则对同一扩展名的识别。
+    /// 用户指定的文件类型（`editor.extensionLanguages`），按文件名、模式、扩展名的顺序匹配，
+    /// 优先于窗口和内置规则。
+    /// 键为扩展名（`rs`）、文件名（`tsconfig.json`）或模式（`*.local.json`、`.vscode/*.json`），
+    /// 值为语言标识。模式从路径末尾逐段匹配，`*` 和 `?` 分别匹配任意多个字符和一个字符，
+    /// `**` 匹配零个或多个目录。
     pub extension_languages: BTreeMap<String, String>,
     /// 向空的未命名纯文本文档粘贴时是否按内容识别语言，默认为是。
     pub detect_language_on_paste: Option<bool>,
@@ -346,6 +349,8 @@ pub struct Config {
     ///
     /// 提示框上勾选「不再询问」后写成 `false`，可在设置中重新打开。
     pub confirm_drag_and_drop: Option<bool>,
+    /// 在文件树中将本机文件或目录移到废纸篓前是否先确认，默认为是。永久删除始终确认。
+    pub confirm_delete: Option<bool>,
     /// 文件树、Git 改动列表和历史提交的文件列表是否把连续的单子目录合并显示为一行；未设置时合并。
     pub compact_folders: Option<bool>,
     /// 在文件树中单击文件时是否在预览标签中打开；未设置时为否。

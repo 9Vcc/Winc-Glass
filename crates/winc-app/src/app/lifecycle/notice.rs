@@ -505,7 +505,9 @@ impl App {
             NoticeAction::WriteCommitGraph(root) => self.build_git_commit_graph(root),
             NoticeAction::CancelCommitGraph => self.cancel_git_commit_graph(),
             NoticeAction::Reconnect(folder) => {
-                self.reopen_remote(&folder);
+                if self.editor.root() == Some(folder.as_path()) {
+                    self.retry_remote(false);
+                }
             }
             NoticeAction::ConnectionError(error) => self.show_connection_error(error),
             NoticeAction::ImportRemoteServer(system) => {

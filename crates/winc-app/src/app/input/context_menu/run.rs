@@ -92,6 +92,15 @@ impl App {
                     self.choose_page_option(doc, &id, &options, index);
                 }
             }
+            // 菜单打开期间文件树可能刷新，不能删到后来选中的项。
+            MenuTarget::Tree(path) if command == MenuCommand::Delete => {
+                let paths = if menu.paths.is_empty() {
+                    path.into_iter().collect()
+                } else {
+                    menu.paths
+                };
+                self.ask_delete_all(paths, false);
+            }
             MenuTarget::Tree(path) => self.run_tree_command(command, path),
             MenuTarget::Tab(id) => self.run_tab_command(command, id),
             MenuTarget::CommitFile(root, paths) => {
@@ -329,13 +338,13 @@ impl App {
             },
             MenuTarget::Project => match command {
                 MenuCommand::RemoveRecentFolder(i) => {
-                    if let Some(path) = menu.recent.get(i) {
+                    if let Some(path) = menu.paths.get(i) {
                         self.remove_recent(path.clone(), true);
                     }
                 }
                 MenuCommand::ClearRecent => self.ask_clear_recent(),
                 MenuCommand::OpenRecent(i) | MenuCommand::OpenRecentInNewWindow(i) => {
-                    if let Some(path) = menu.recent.get(i) {
+                    if let Some(path) = menu.paths.get(i) {
                         self.open_recent_folder(
                             path,
                             matches!(command, MenuCommand::OpenRecentInNewWindow(_)),
@@ -977,7 +986,6 @@ impl App {
                 MenuCommand::Copy => {
                     self.copy_entries(&self.tree_targets());
                 }
-                MenuCommand::Delete => self.ask_delete_all(self.tree_targets(), false),
                 MenuCommand::Download => self.pick(Pick::Download(self.tree_targets())),
                 MenuCommand::CopyPath => self.copy_paths(&selection, false),
                 MenuCommand::CopyRelativePath => self.copy_paths(&selection, true),
@@ -1061,7 +1069,6 @@ impl App {
             MenuCommand::CopyFileName => self.copy_file_names(&[target]),
             MenuCommand::CopyAsPrompt if path.is_some() => self.copy_as_prompt(vec![target]),
             MenuCommand::Rename => self.start_rename(&target),
-            MenuCommand::Delete => self.ask_delete(&target),
             MenuCommand::Cut => self.cut_entries(std::slice::from_ref(&target)),
             MenuCommand::Copy => self.copy_entry(&target),
             MenuCommand::CopyImage => self.copy_image_file(target),

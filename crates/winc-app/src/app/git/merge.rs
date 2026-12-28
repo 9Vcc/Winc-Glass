@@ -449,7 +449,7 @@ impl App {
         if self.merge_panes_kind() == Some(PanesKind::Conflict) {
             self.unfold_merge_conflicts();
         }
-        let name = winc_editor::display_name(&review.path).into_owned();
+        let name = winc_backend::native_lossy(&review.path);
         // 差异标签的文字不着色（两栏各自着色）；三栏中间按文件的语言着色。
         let language = self.editor.redetect_document_language(id, &name);
         // 换了文件：上一份的逐行追溯不再适用。

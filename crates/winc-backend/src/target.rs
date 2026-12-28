@@ -66,6 +66,11 @@ impl Target {
         self.0.starts_with(DOCKER_PREFIX)
     }
 
+    /// 是否为 `ssh` 主机目标。
+    pub fn is_ssh(&self) -> bool {
+        !self.is_container()
+    }
+
     /// 返回连接底层使用的 `ssh` 目标：普通 `ssh` 目标返回自身，远端容器返回所属宿主机，本机容器
     /// 返回 `None`。
     pub fn ssh_target(&self) -> Option<Self> {

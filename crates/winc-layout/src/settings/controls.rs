@@ -155,6 +155,7 @@ impl Setting {
             | Setting::ExpandLongNames
             | Setting::AutoReveal
             | Setting::ConfirmDragAndDrop
+            | Setting::ConfirmDelete
             | Setting::PreviewOnClick
             | Setting::StickyScroll
             | Setting::VimMode

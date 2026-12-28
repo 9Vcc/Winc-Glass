@@ -24,7 +24,7 @@ enum TreeAction {
     NewFolder,
     /// 重命名选中的项。
     Rename,
-    /// 删除选中的各项（先询问）。
+    /// 删除选中的各项，沿用文件树的确认设置。
     Delete,
     /// 在选中的目录中查找。
     FindInFolder,

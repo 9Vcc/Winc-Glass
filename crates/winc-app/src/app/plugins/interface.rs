@@ -507,7 +507,7 @@ impl App {
                     .find(|doc| doc.path.as_deref() == Some(path) && !doc.is_pending());
                 let language = open
                     .map(|doc| doc.highlighter.language().id)
-                    .or_else(|| Some(self.editor.detect_language(name.as_deref()?).id));
+                    .or_else(|| name.as_ref().map(|_| self.editor.detect_language(path).id));
                 (name, language, false)
             }
             PluginTarget::Folder(path) => (winc_editor::file_name(path), None, true),

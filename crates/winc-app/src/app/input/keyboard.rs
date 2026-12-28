@@ -72,7 +72,9 @@ impl App {
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
         let composed = ime::composed_with_space(event, self.pointer.modifiers);
         let event = composed.as_ref().unwrap_or(event);
+        self.input.repeating_key = event.repeat;
         self.key_pressed(event);
+        self.input.repeating_key = false;
         self.sweep_ghost_text();
         self.settle_tree();
         if self.plugins.is_some()

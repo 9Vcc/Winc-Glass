@@ -565,8 +565,8 @@ impl App {
         }
         let places = self.state.places.iter().map(|(path, _)| path);
         let recent: BTreeSet<_> = (self.state.recent_files.iter().chain(places))
-            .filter_map(|path| path.file_name())
-            .map(|name| self.editor.detect_language(&name.to_string_lossy()).id)
+            .filter(|path| path.file_name().is_some())
+            .map(|path| self.editor.detect_language(path).id)
             .collect();
         let used = used_before(&self.config, &self.state, |id| recent.contains(id));
         self.update_state(move |state| {

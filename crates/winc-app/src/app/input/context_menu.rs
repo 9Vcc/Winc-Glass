@@ -1162,8 +1162,8 @@ pub struct ContextMenu {
     pub log_root: Option<PathBuf>,
     /// 菜单项。
     pub entries: Vec<MenuEntry>,
-    /// 项目菜单弹出时的最近目录。
-    pub recent: Vec<PathBuf>,
+    /// 菜单弹出时的路径：项目菜单的最近目录或文件树多选的操作目标。
+    pub paths: Vec<PathBuf>,
     /// 弹出菜单时的分支列表：菜单项中的分支下标按此列表解释。
     ///
     /// 菜单打开期间 Git 状态可能刷新，最新的列表与菜单项不再对应。只有分支、日志的分支筛选和

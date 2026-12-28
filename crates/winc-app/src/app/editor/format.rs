@@ -408,11 +408,8 @@ impl App {
         if winc_backend::is_remote(path) {
             return None;
         }
-        let name = path.file_name()?.to_string_lossy();
-        let language = self.editor.detect_language(&name);
-        let excluded =
-            |config: &Config| (config.format_on_save_exclude.iter()).any(|l| l == language.id);
-        if excluded(&self.config) || project.is_some_and(excluded) {
+        let language = self.editor.detect_language(path);
+        if self.excluded_on_save(project, language.id) {
             return None;
         }
         let (configured, project, plugin) =
@@ -1288,13 +1285,13 @@ impl App {
 
 /// 路径是否适合交由内置严格 RFC 8259 流式 JSON 格式化器处理。
 ///
-/// `.jsonc`/`.json5` 允许注释与尾逗号，`.jsonl`/`.ndjson` 为按行分隔的多条 JSON，均交由外部工具处理。
+/// `.json5` 允许注释与尾逗号，`.jsonl`/`.ndjson` 为按行分隔的多条 JSON，均交由外部工具处理。
 fn is_strict_json_path(path: Option<&Path>) -> bool {
     let ext = path
         .and_then(Path::extension)
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    !matches!(ext.as_deref(), Some("jsonc" | "json5" | "jsonl" | "ndjson"))
+    !matches!(ext.as_deref(), Some("json5" | "jsonl" | "ndjson"))
 }
 
 /// 返回未保存过、语言为 `language` 的文件交给格式化工具时使用的路径。

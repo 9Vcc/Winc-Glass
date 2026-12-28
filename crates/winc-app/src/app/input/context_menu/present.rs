@@ -25,6 +25,7 @@ impl App {
         {
             return;
         }
+        let mut menu_paths = Vec::new();
         let entries = match &target {
             MenuTarget::PageCopy(..) => vec![MenuEntry::Item(MenuCommand::Copy, true)],
             MenuTarget::PageImage(..) => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
@@ -168,6 +169,13 @@ impl App {
                 tool_menu(task, id, auto, global, install, removal)
             }
             MenuTarget::Project => {
+                menu_paths = self
+                    .state
+                    .recent
+                    .iter()
+                    .take(winc_config::RECENT_IN_MENU)
+                    .cloned()
+                    .collect();
                 let root = self.session_path();
                 let current = root.and_then(|r| self.state.recent.iter().position(|p| p == r));
                 let mut menu: Vec<MenuEntry> = Vec::new();
@@ -209,9 +217,9 @@ impl App {
                     .as_ref()
                     .is_some_and(|w| w.multi_selected()) =>
             {
-                let targets = self.tree_targets();
+                menu_paths = self.tree_targets();
                 let remote =
-                    !targets.is_empty() && targets.iter().all(|p| winc_backend::is_remote(p));
+                    !menu_paths.is_empty() && menu_paths.iter().all(|p| winc_backend::is_remote(p));
                 tree_selection_menu(self.tree_selected_files().len(), remote)
             }
             MenuTarget::Tree(path) => {
@@ -1373,16 +1381,6 @@ impl App {
         } else {
             Vec::new()
         };
-        let recent = if target == MenuTarget::Project {
-            self.state
-                .recent
-                .iter()
-                .take(winc_config::RECENT_IN_MENU)
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
         let log_root = match target {
             MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_) | MenuTarget::LogFile(..) => {
                 self.active_log_root().map(Path::to_owned)
@@ -1397,7 +1395,7 @@ impl App {
             branches,
             stashes,
             tags,
-            recent,
+            paths: menu_paths,
             popup: None,
         });
         self.set_hover(Hover::None);

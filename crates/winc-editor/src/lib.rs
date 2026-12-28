@@ -56,7 +56,8 @@ pub use editing::{paste, scopes, snippet};
 pub use navigation::bookmarks::{BookmarkMap, Bookmarks};
 pub use navigation::{bookmarks, definition, goto, keypath, links, symbols, usages};
 pub use paths::{
-    canonical_path, display_name, display_path, file_name, given_path, rebase, respell, same_folder,
+    canonical_path, display_name, display_path, file_language, file_name, given_path, rebase,
+    respell, same_folder,
 };
 pub use tools::{ai, format, host, http, latex, remote_env, shell};
 pub use winc_search::{DEFAULT_EXCLUDE, Filter as PathFilter, Rules, rules_for, set_exclude};
@@ -77,7 +78,6 @@ pub use workspace::tree::{
 };
 pub use workspace::watch::{Changes, Watcher, rest_after};
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// 编辑器状态：打开的文档和工作区。
@@ -819,7 +819,7 @@ impl Editor {
         self.refresh_languages()
     }
 
-    /// 按用户的扩展名设置和当前窗口的文件类型重新识别语言，返回是否有文档的语言发生变化。
+    /// 按用户和当前窗口的文件类型设置重新识别语言，返回是否有文档的语言发生变化。
     pub fn refresh_languages(&mut self) -> bool {
         let mut changed = false;
         for doc in &mut self.documents {
@@ -885,16 +885,15 @@ impl Editor {
             return;
         };
         let pair = view.file_pair.as_ref().map(|pair| pair.paths[1].as_path());
-        let name = (view.file_path().or(pair))
-            .and_then(file_name)
-            .map(Cow::into_owned);
+        let detected = view.file_path().or(pair).map(|path| {
+            let path = winc_backend::native_lossy(path);
+            (winc_syntax::detect(&path), types.detect(&path, ""))
+        });
         for side in 0..2 {
             let side = view.side_mut(side);
             let current = side.highlighter.language();
-            let language = match &name {
-                Some(name) if std::ptr::eq(current, winc_syntax::detect(name)) => {
-                    types.detect(name, "")
-                }
+            let language = match detected {
+                Some((base, language)) if std::ptr::eq(current, base) => language,
                 _ => current,
             };
             if !std::ptr::eq(language, current) || types.registry(language).is_some() {
@@ -903,7 +902,7 @@ impl Editor {
         }
     }
 
-    /// 按文件名 `name` 和首行重新识别文档 `id` 的语言，返回识别结果；没有这个文档时只按文件名。
+    /// 按路径或文件名 `name` 重新识别文档 `id` 的语言。文档已打开时也检查首行。
     pub fn redetect_document_language(
         &mut self,
         id: DocumentId,
@@ -912,19 +911,21 @@ impl Editor {
         let types = self.file_associations.as_deref();
         match self.documents.iter_mut().find(|doc| doc.id == id) {
             Some(doc) => {
-                doc.reset_detected_language(name, types);
+                doc.reset_detected_language(Some(name), types);
                 doc.highlighter.language()
             }
-            None => self.detect_language(name),
+            None => types
+                .unwrap_or(winc_syntax::FileAssociations::empty())
+                .detect(name, ""),
         }
     }
 
-    /// 在当前窗口中按文件名识别语言。
-    pub fn detect_language(&self, name: &str) -> &'static winc_syntax::Language {
+    /// 在当前窗口中按文件所在主机上的路径识别语言。
+    pub fn detect_language(&self, path: &Path) -> &'static winc_syntax::Language {
         self.file_associations
             .as_deref()
             .unwrap_or(winc_syntax::FileAssociations::empty())
-            .detect(name, "")
+            .detect(&winc_backend::native_lossy(path), "")
     }
 
     /// 将当前文档改用指定的语言，并采用该窗口注册的词法规则。
@@ -939,16 +940,7 @@ impl Editor {
         let Some(doc) = self.active.and_then(|index| self.documents.get_mut(index)) else {
             return false;
         };
-        let Some(name) = doc
-            .path
-            .as_deref()
-            .and_then(file_name)
-            .map(Cow::into_owned)
-            .or_else(|| doc.untitled_name.clone())
-        else {
-            return false;
-        };
-        doc.reset_detected_language(&name, self.file_associations.as_deref())
+        doc.reset_detected_language(None, self.file_associations.as_deref())
     }
 
     /// 重查文件类型。没有窗口级设置时沿用文档当前语言。

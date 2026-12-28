@@ -600,19 +600,22 @@ impl App {
                 };
                 self.find_in_folder(&path);
             }
-            RenameFile | DeleteFile | DeleteFilePermanently => {
+            RenameFile => {
                 let Some(path) = self.shortcut_target() else {
                     return false;
                 };
-                match action {
-                    RenameFile => self.start_rename(&path),
-                    // 文件树里删除选中的各项。
-                    _ if self.focus == Focus::Tree => {
-                        let paths = self.tree_targets();
-                        self.ask_delete_all(paths, action == DeleteFilePermanently);
-                    }
-                    _ => self.ask_delete_all(vec![path], action == DeleteFilePermanently),
+                self.start_rename(&path);
+            }
+            DeleteFile | DeleteFilePermanently => {
+                let paths = if self.focus == Focus::Tree {
+                    self.tree_targets()
+                } else {
+                    self.shortcut_target().into_iter().collect()
+                };
+                if paths.is_empty() {
+                    return false;
                 }
+                self.ask_delete_all(paths, action == DeleteFilePermanently);
             }
             OpenSelected => self.open_selected(false),
             PreviewSelected => self.open_selected(true),

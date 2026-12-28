@@ -11,6 +11,7 @@ mod plugin_messages;
 mod plugin_runs;
 mod plugin_watch;
 mod quit;
+mod reconnect;
 mod settings;
 pub use settings::{EditorRequest, LspSettingsAction};
 mod tab_windows;
@@ -294,6 +295,8 @@ pub struct Shared {
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口加入工作区的附加目录；与 `roots` 一同刷新。
     extra: RefCell<Vec<(WindowKey, PathBuf)>>,
+    /// SSH 连接由各窗口共用，重试时间和取消操作也按主机共享。
+    reconnect: RefCell<std::collections::HashMap<winc_backend::Target, reconnect::Retry>>,
     /// 各窗口打开的项目文件；每处理完一个事件刷新一次。
     projects: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口已打开文档的路径（各窗口文档记录的写法，见 `Editor::document_path`）；每处理完
@@ -1345,10 +1348,12 @@ impl Winc {
 
     /// 各窗口下一次要醒来的时刻里最早的一个。
     fn next_wake(&mut self) -> Option<Instant> {
-        let lsp = self.shared.lsp.borrow_mut().stop_idle(Instant::now());
+        let now = Instant::now();
+        let remote = self.retry_remotes(now);
+        let lsp = self.shared.lsp.borrow_mut().stop_idle(now);
         self.deliver_lsp();
         let wakes = self.windows.iter_mut().filter_map(|slot| slot.app.tick());
-        wakes.chain(lsp).min()
+        wakes.chain(lsp).chain(remote).min()
     }
 }
 

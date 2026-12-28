@@ -322,6 +322,7 @@ const UI: &[Field] = &[
 /// `tree` 一节。
 const TREE: &[Field] = &[
     bool_field!("confirmDragAndDrop", confirm_drag_and_drop),
+    bool_field!("confirmDelete", confirm_delete),
     bool_field!("compactFolders", compact_folders),
     bool_field!("previewOnClick", preview_on_click),
     bool_field!("autoReveal", tree_auto_reveal),
@@ -1260,11 +1261,10 @@ pub(super) fn read_section(
     }
 }
 
-/// 把「扩展名 → 语言」的对象（`editor.extensionLanguages`）读入 `out`，无法理解的地方记入
+/// 把「文件类型 → 语言」的对象（`editor.extensionLanguages`）读入 `out`，无法理解的地方记入
 /// `problems`，文案中用 `name` 指代这一项。
 ///
-/// 扩展名去掉开头的点并转成小写；带其他点或路径分隔符的不是扩展名。语言写 id 或名字都可以，
-/// 存成 id。
+/// 扩展名去掉开头的点并转成小写，文件名和模式保留原样。语言写 id 或名字都可以，存成 id。
 fn read_extension_languages(
     value: &Json,
     name: &str,
@@ -1277,8 +1277,14 @@ fn read_extension_languages(
     };
     for (key, language) in pairs {
         let problems = &mut problems.key(key);
-        let extension = key.trim().trim_start_matches('.').to_ascii_lowercase();
-        if extension.is_empty() || extension.contains(['.', '/', '\\']) {
+        let pattern = key.trim();
+        let extension = pattern.trim_start_matches('.');
+        if extension.is_empty()
+            || pattern.contains('\\')
+            || pattern
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
             problems.on_key(t!(
                 "config-invalid-extension",
                 name = name,
@@ -1291,7 +1297,12 @@ fn read_extension_languages(
             continue;
         };
         if let Some(id) = language_id(language, name, false, problems) {
-            out.insert(extension, id);
+            let key = if extension.contains(['.', '*', '?', '/']) {
+                pattern.to_owned()
+            } else {
+                extension.to_ascii_lowercase()
+            };
+            out.insert(key, id);
         }
     }
 }

@@ -365,6 +365,7 @@ impl SettingsPage {
                         S::CompactFolders,
                         S::AutoReveal,
                         S::ConfirmDragAndDrop,
+                        S::ConfirmDelete,
                     ],
                 ),
                 group(
@@ -783,6 +784,7 @@ impl Setting {
             | S::FilesFallbackEncodings
             | S::CompactFolders
             | S::ConfirmDragAndDrop
+            | S::ConfirmDelete
             | S::CopyPathSeparator
             | S::CopyRelativePathSeparator
             | S::Outline
