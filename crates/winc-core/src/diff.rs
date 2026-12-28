@@ -57,9 +57,30 @@ pub fn line_hunks_with(old: &str, new: &str, indent_heuristic: bool) -> Vec<Line
         .collect()
 }
 
+/// 对 [`lines`] 切分的两侧文本逐行比较，同时计算每段改动的 [`hunk_key`]。
+/// 差异视图、按块勾选和提交时使用相同的行区间与键。
+pub fn keyed_hunks<'a>(
+    a: &'a [&str],
+    b: &'a [&str],
+    indent_heuristic: bool,
+) -> impl Iterator<Item = (LineHunk, u64)> + 'a {
+    hunks_with(a, b, indent_heuristic)
+        .into_iter()
+        .map(move |(old, new)| {
+            let key = hunk_key(
+                a[old.clone()].iter().copied(),
+                b[new.clone()].iter().copied(),
+            );
+            (LineHunk { old, new }, key)
+        })
+}
+
 /// 逐行比较 `a` 与 `b`，`indent_heuristic` 为真时在 Myers 之后执行改动组滑动与缩进启发式。
 fn hunks_with(a: &[&str], b: &[&str], indent_heuristic: bool) -> Vec<Hunk> {
-    let (ea, eb) = (eol_free(a), eol_free(b));
+    fn without_endings<'a>(lines: &[&'a str]) -> Vec<(&'a str, bool)> {
+        lines.iter().copied().map(eol_free).collect()
+    }
+    let (ea, eb) = (without_endings(a), without_endings(b));
     let found = hunks(&ea, &eb);
     if indent_heuristic {
         compact::compact_hunks(&ea, &eb, &found)
@@ -435,7 +456,7 @@ pub fn hunk_key<'a>(
     use std::hash::{DefaultHasher, Hasher};
     // 每行写入内容和是否换行，后者同时分隔相邻的行：「ab」与「a」「b」两行得到不同的键。
     fn write(hasher: &mut DefaultHasher, line: &str) {
-        let (content, broken) = eol_free(&[line])[0];
+        let (content, broken) = eol_free(line);
         hasher.write(content.as_bytes());
         hasher.write_u8(u8::from(broken));
     }
@@ -524,9 +545,8 @@ fn rebuild(
         lines.iter().for_each(|line| out.push_str(line));
     };
     let (mut at, mut bt) = (0, 0);
-    for (o, n) in hunks_with(&a, &b, indent_heuristic) {
+    for (LineHunk { old: o, new: n }, key) in keyed_hunks(&a, &b, indent_heuristic) {
         same(&mut out, at..o.start, bt..n.start);
-        let key = hunk_key(a[o.clone()].iter().copied(), b[n.clone()].iter().copied());
         match pick(key, o.clone(), n.clone()) {
             Pick::Apply => b[n.clone()].iter().for_each(|line| out.push_str(line)),
             Pick::Skip => a[o.clone()].iter().for_each(|line| out.push_str(line)),
@@ -558,20 +578,15 @@ fn rebuild(
     out
 }
 
-/// 返回逐行比较用的各行：去掉换行符，并记下这一行有没有换行符。
+/// 返回逐行比较和计算改动键所用的行内容及换行标记。
 ///
 /// 换行符的写法由平台和 `core.autocrlf` 等设置决定，同一份内容在提交里和工作区里可能分别是
 /// `\n` 和 `\r\n`，不作为改动；文件末尾有无换行符是内容的一部分，仍然区分。
-fn eol_free<'a>(lines: &[&'a str]) -> Vec<(&'a str, bool)> {
-    lines
-        .iter()
-        .map(
-            |line| match line.strip_suffix('\n').or_else(|| line.strip_suffix('\r')) {
-                Some(rest) => (rest.strip_suffix('\r').unwrap_or(rest), true),
-                None => (*line, false),
-            },
-        )
-        .collect()
+fn eol_free(line: &str) -> (&str, bool) {
+    match line.strip_suffix('\n').or_else(|| line.strip_suffix('\r')) {
+        Some(rest) => (rest.strip_suffix('\r').unwrap_or(rest), true),
+        None => (line, false),
+    }
 }
 
 /// 按行切分文本，每行保留自己的换行符（`\n`、`\r\n` 或单独的 `\r`）。

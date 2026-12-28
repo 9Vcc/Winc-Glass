@@ -753,7 +753,7 @@ impl App {
                                         let push = move |git: &Git, _: &Path, declined: &_| {
                                             let failed = push::push_others(git, &others, declined);
                                             match failed.is_empty() {
-                                                true => Ok((String::new(), Then::Nothing)),
+                                                true => Ok((String::new(), Then::Pushed)),
                                                 false => {
                                                     Err(failed.join(t!("common-list-separator")))
                                                 }

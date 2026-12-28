@@ -788,9 +788,13 @@ impl Screen<'_> {
                             if let Some(span) = winc_editor::diff_view::mark_span(&chars, mark) {
                                 let x0 = axis.x(self.doc.col_to_x(line, span.start, tab_width));
                                 let x1 = axis.x(self.doc.col_to_x(line, span.end, tab_width));
-                                let rect =
-                                    Rect::new(x0, y + 2.0, (x1 - x0).max(2.0), self.lh - 4.0);
-                                frame.rect_clipped(rect, 3.0, shade.word, self.text_rect);
+                                diff::draw_word_mark(
+                                    frame,
+                                    (x0, x1),
+                                    (y, self.lh),
+                                    shade.word,
+                                    self.text_rect,
+                                );
                             }
                         }
                     }

@@ -426,6 +426,7 @@ git-push-form-push-count = 推送 ({ $count })
 git-force-push-multi-confirm = 强制推送选中的 { $count } 个仓库？
 git-force-push-multi-confirm-detail = 将使用 --force-with-lease 覆盖所选仓库的远程分支，如果远程有未拉取的新提交则会拒绝推送。
 git-fetch-others-failed = 部分仓库获取失败：{ $failed }
+git-push-form-review = 推送到 Gerrit 评审
 git-push-form-tags = 推送标签
 git-push-form-tags-hint = 本地的全部标签
 git-push-form-force = 强制推送

@@ -615,9 +615,7 @@ impl Editor {
         mut view: diff_view::DiffView,
         except: Option<DocumentId>,
     ) -> usize {
-        view.set_unified(self.diff_unified);
-        view.aligned = self.diff_aligned;
-        view.set_collapse(self.diff_collapse, 0);
+        view.arrange(self.diff_unified, self.diff_aligned, self.diff_collapse);
         self.apply_file_types(&mut view);
         let index = slot.filter(|&id| Some(id) != except).and_then(|id| {
             self.documents

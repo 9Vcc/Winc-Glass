@@ -532,6 +532,7 @@ git-force-push-multi-confirm = Force push { $count ->
 }?
 git-force-push-multi-confirm-detail = Each selected repository’s remote branch will be overwritten using --force-with-lease, failing safely if the remote has new commits.
 git-fetch-others-failed = Fetch failed in some repositories: { $failed }
+git-push-form-review = Send to Gerrit for review
 git-push-form-tags = Push tags
 git-push-form-tags-hint = All local tags
 git-push-form-force = Force push

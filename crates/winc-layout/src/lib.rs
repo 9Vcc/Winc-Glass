@@ -385,8 +385,16 @@ pub fn editor_max_scroll(lines: usize, view_height: f32, line_height: f32) -> f6
 
 /// 返回编辑区内容的总高度（逻辑像素），供滚动条使用：最大滚动距离加一屏的高度。
 pub fn editor_content_height(lines: usize, view_height: f32, line_height: f32) -> f32 {
-    (editor_max_scroll(lines, view_height, line_height) * f64::from(line_height)) as f32
-        + view_height
+    scroll_content_height(
+        editor_max_scroll(lines, view_height, line_height),
+        view_height,
+        line_height,
+    )
+}
+
+/// 按纵向滚动上限（显示行）计算滚动条对应的内容高度（逻辑像素）。
+pub fn scroll_content_height(max_scroll: f64, view_height: f32, line_height: f32) -> f32 {
+    (max_scroll * f64::from(line_height)) as f32 + view_height
 }
 
 /// 返回竖直滚动条的滑块位置；内容不超过可视高度时没有滑块，返回 `None`。

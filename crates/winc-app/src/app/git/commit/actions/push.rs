@@ -36,7 +36,7 @@ pub(crate) enum SyncState {
 /// 需要确认的推送（见 [`App::ask_push`]）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PushIntent {
-    /// 把还没有上游的当前分支发布到这个远程，并设为上游。
+    /// 把还没有上游的分支发布到这个远程，推送到普通分支时设为上游。
     Publish(String),
     /// 把当前分支推送到上游。
     Push,
@@ -157,11 +157,10 @@ impl App {
         );
     }
 
-    /// 发布、推送或同步当前分支前用提示框确认，写明推到哪个远程仓库；配置项 `git.confirmPush`
-    /// 为 `false`（提示框上勾选过「不再询问」）时不询问，直接执行。
+    /// 发布、推送或同步当前分支前确认目标。关闭 `git.confirmPush` 时直接执行。
     pub(in crate::app) fn ask_push(&mut self, intent: PushIntent) {
         if self.config.git_confirm_push == Some(false) {
-            self.run_push(intent);
+            self.run_push_with(intent, Vec::new());
             return;
         }
         self.preview_push(intent, PushSource::Head);
@@ -182,7 +181,10 @@ impl App {
         let (name, publish) = (branch.name, branch.upstream.is_none());
         if self.config.git_confirm_push == Some(false) {
             let what = t!("git-op-push-branch", name = name.as_str());
-            self.git_operate(what, move |git, root| git.push_branch(root, &name, publish));
+            self.git_operate_then(what, move |git, root| {
+                git.push_branch(root, &name, publish)
+                    .map(|summary| (summary, Then::Pushed))
+            });
             return;
         }
         // 发布的远程按该分支的配置在后台选出；读不出时按 `origin` 或第一个远程确认。
@@ -245,10 +247,7 @@ impl App {
         self.take_push_preview();
     }
 
-    /// 后台读到了会送出的提交：弹出确认框，说明后面列出这些提交的标题；超出的写明还有几个。
-    ///
-    /// 第二个按钮「查看提交」打开 Git 日志：送出的就是上游的标记上面的那些提交，点开能看各自
-    /// 改了哪些文件。
+    /// 推送和发布允许编辑目标，使用表单。同步使用固定的上游，提示框只列出待推送的提交。
     pub(in crate::app) fn take_push_preview(&mut self) {
         let preview = (self.git.push_preview.lock())
             .unwrap_or_else(PoisonError::into_inner)
@@ -256,16 +255,11 @@ impl App {
         let Some(preview) = preview else {
             return;
         };
-        // 推送和发布用推送对话框：可以改远程和目标分支、一并推送标签。同步先拉取再推送，目标
-        // 不能改，仍用提示框确认。
         if preview.intent != PushIntent::Sync {
             self.open_push_dialog(preview);
             return;
         }
-        let PushPreview {
-            intent, commits, ..
-        } = preview;
-        let (subjects, total) = (commits.subjects, commits.total);
+        let (subjects, total) = (preview.commits.subjects, preview.commits.total);
         let (message, mut detail, button) = self.sync_prompt();
         for subject in &subjects {
             detail.push_str("\n· ");
@@ -287,72 +281,50 @@ impl App {
             &detail,
             buttons,
             asked,
-            move |choice, never| match choice {
-                0 => Some(UserEvent::GitPushConfirmed(intent.clone(), never)),
+            |choice, never| match choice {
+                0 => Some(UserEvent::GitSyncConfirmed(never)),
                 1 => Some(UserEvent::GitShowLog),
                 _ => None,
             },
         );
     }
 
-    /// 提示框中确认了 `intent`：勾选了「不再询问」（`never`）时写入配置，然后执行。
-    pub(in crate::app) fn push_confirmed(&mut self, intent: PushIntent, never: bool) {
+    fn remember_push_confirmation(&mut self, never: bool) {
         if never {
             self.config.git_confirm_push = Some(false);
             self.save_config();
         }
-        self.run_push(intent);
     }
 
-    /// 推送对话框按了主按钮：把 `source` 推到 `remote` 的分支 `target`，`tags` 为真时一并推送
-    /// 全部标签；勾选了「不再询问」（`never`）时写入配置。
-    ///
-    /// 推送当前分支、目标仍是打开时的 `defaults`、也不推送标签时与直接推送相同
-    /// （[`App::run_push`]）。发布到分支时把目标设为上游。`expected` 指定强制推送时目标的预期提交号，
-    /// 不受「不再询问」影响，下次推送不会沿用。
+    /// 同步确认框的目标不可编辑，直接按原定操作执行。
+    pub(in crate::app) fn sync_confirmed(&mut self, never: bool) {
+        self.remember_push_confirmation(never);
+        self.run_git_sync(false);
+    }
+
+    /// 按对话框中确认的远程和完整目标推送。即使仓库配置在预览后改变，也不能重新选择目标。
+    /// `expected` 是本次强制推送的租约，后续推送不沿用。
     pub(in crate::app) fn submit_push(
         &mut self,
-        intent: PushIntent,
-        defaults: (String, String),
         (source, remote, target): (PushSource, String, String),
+        publish: bool,
         (tags, never): (bool, bool),
         expected: Option<String>,
     ) {
-        if never {
-            self.config.git_confirm_push = Some(false);
-            self.save_config();
-        }
-        if source == PushSource::Head
-            && !tags
-            && expected.is_none()
-            && (&remote, &target) == (&defaults.0, &defaults.1)
-        {
-            self.run_push(intent);
-            return;
-        }
-        // 推到代码评审等完整引用名（`refs/for/<分支>`）时不设上游。
-        let track = matches!(intent, PushIntent::Publish(_)) && !target.starts_with("refs/");
-        // 同步改了目标或要一并推送标签：仍然先拉取（与同步相同），再按对话框推送，本地落后上游
-        // 时推送才不会被拒绝。
-        let sync = matches!(intent, PushIntent::Sync);
-        let rebase = self.pull_mode();
-        let what = match (&source, sync) {
-            (_, true) => t!("git-op-sync").into(),
-            (PushSource::Branch(name), false) => t!("git-op-push-branch", name = name.as_str()),
-            (_, false) => t!("git-op-push").into(),
+        self.remember_push_confirmation(never);
+        let what = match &source {
+            PushSource::Branch(name) => t!("git-op-push-branch", name = name.as_str()),
+            _ => t!("git-op-push").into(),
         };
         self.git_operate_then(what, move |git, root| {
-            let to = (source.rev(), &remote, &target);
-            let push = |git: &Git| {
-                git.push_to(root, (&to.0, to.1, to.2), tags, track, expected.as_deref())
-            };
-            if !sync {
-                return push(git).map(|summary| (summary, Then::Nothing));
-            }
-            keep_changes(git, root, t!("git-op-pull"), |git| {
-                git.pull(root, rebase)?;
-                push(git)
-            })
+            git.push_to(
+                root,
+                (&source.rev(), &remote, &target),
+                tags,
+                publish,
+                expected.as_deref(),
+            )
+            .map(|summary| (summary, Then::Pushed))
         });
     }
 
@@ -366,16 +338,15 @@ impl App {
         if repos.is_empty() {
             return;
         }
-        self.git_operate(t!("git-op-push").into(), move |git, _| {
+        self.git_operate_then(t!("git-op-push").into(), move |git, _| {
             let mut failed = Vec::new();
             for repo in &repos {
-                let track = repo.publish && !repo.target.starts_with("refs/");
                 let expected = forced.then_some(repo.commits.expected.as_deref()).flatten();
                 if let Err(error) = git.push_to(
                     &repo.root,
                     ("HEAD", &repo.remote, &repo.target),
                     tags,
-                    track,
+                    repo.publish,
                     expected,
                 ) {
                     failed.push(format!("{}: {error}", repo.name));
@@ -385,7 +356,7 @@ impl App {
                 let failed = failed.join(t!("common-list-separator"));
                 return Err(t!("git-push-others-failed", failed = failed));
             }
-            Ok(String::new())
+            Ok((String::new(), Then::Pushed))
         });
     }
 
@@ -435,11 +406,6 @@ impl App {
         )
     }
 
-    /// 执行确认过的 `intent`：发布推到确认时写明的远程。
-    pub(in crate::app) fn run_push(&mut self, intent: PushIntent) {
-        self.run_push_with(intent, Vec::new());
-    }
-
     /// 按 `intent` 推送当前分支，之后把一并提交了的其他仓库 `others` 推送出去（见
     /// [`push_with_others`]）。
     pub(super) fn run_push_with(&mut self, intent: PushIntent, others: Vec<PathBuf>) {
@@ -460,7 +426,7 @@ impl App {
                     None => git.push(root, true),
                 };
                 let pushed = push_with_others(git, root, own, &others, declined);
-                pushed.map(|summary| (summary, Then::Nothing))
+                pushed.map(|summary| (summary, Then::Pushed))
             },
         );
     }

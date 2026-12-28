@@ -145,19 +145,7 @@ impl MergePanes {
             return units;
         }
         let rule = winc_core::text::CellRule::new(tab_width, false);
-        let mut widest = 0;
-        let _ = self.sides[side].text.visit_lines(
-            0,
-            winc_core::text::MAX_LINE_BYTES,
-            |_, _, content| {
-                widest = widest.max(winc_core::text::text_units(
-                    content.chars().take(winc_core::text::MAX_LINE_CHARS),
-                    0,
-                    rule,
-                ));
-                std::ops::ControlFlow::<()>::Continue(())
-            },
-        );
+        let widest = self.sides[side].widest_units(rule);
         self.widest_units[side].set(Some((tab_width, widest)));
         widest
     }

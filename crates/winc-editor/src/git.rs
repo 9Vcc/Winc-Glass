@@ -38,7 +38,10 @@ pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo
 pub use remote::{
     CloneProgress, PluginTrees, Remote, TagTarget, repository_dir_name, valid_dir_name,
 };
-pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
+pub use sync::{
+    Carried, MINIMUM_VERSION, Outgoing, REVIEW_PREFIX, SyncSettings, Synced, TransferPreview,
+    review_branch,
+};
 pub use web::{Forge, WebRepo};
 mod discover;
 pub use discover::{
