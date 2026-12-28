@@ -185,7 +185,6 @@ impl Setting {
             Setting::Proxy => Some(t!("settings-proxy-desc")),
             Setting::ProxyGit => Some(t!("settings-proxy-git-desc")),
             Setting::ProxyAi => Some(t!("settings-proxy-ai-desc")),
-            Setting::Telemetry => Some(t!("settings-telemetry-desc")),
             Setting::GitInlineBlame => Some(t!("settings-git-inline-blame-desc")),
             Setting::GitInlineBlameHoverDelay => {
                 Some(t!("settings-git-inline-blame-hover-delay-desc"))

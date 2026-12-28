@@ -339,12 +339,7 @@ pub struct Config {
     pub update_auto_check: Option<bool>,
     /// 检查应用更新时使用的来源（`update.source`）：`github`（默认）或 `cnb`。
     pub update_source: Option<UpdateSource>,
-    /// 是否发送轻量匿名统计（每天最多一次，只含随机标识、版本、系统环境与启动耗时区间，不含个人
-    /// 数据、路径或文档内容），默认为是。
-    ///
-    /// 关闭后停止后续上报并保留本地随机标识，重新开启时继续复用，不会重复计入新安装；设置环境
-    /// 变量 `DO_NOT_TRACK=1` 或 `WINC_TELEMETRY=0` 同样禁用。
-    pub telemetry_enabled: Option<bool>,
+
     /// 在文件树里拖动文件或目录时是否先确认，默认为是。
     ///
     /// 提示框上勾选「不再询问」后写成 `false`，可在设置中重新打开。
