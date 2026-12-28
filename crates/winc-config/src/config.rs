@@ -365,6 +365,8 @@ pub struct Config {
     pub copy_relative_path_separator: Option<PathSeparator>,
     /// 鼠标停在文件树的文件上时是否显示它的大小和修改时间；未设置时不显示。
     pub tree_show_details: Option<bool>,
+    /// 在文件树的仓库根目录旁显示分支，悬停时显示改动文件数和上游差异，默认为是。
+    pub tree_show_git_status: Option<bool>,
     /// 滚动文件树时是否将上级目录固定在顶部，默认为是。
     pub tree_sticky_scroll: Option<bool>,
     /// 是否显示文件树的缩进参考线，默认为是。

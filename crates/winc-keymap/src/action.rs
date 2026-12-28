@@ -327,6 +327,8 @@ pub enum Action {
     CompareWithClipboard,
     /// 把当前文档与磁盘上已保存的版本比较。
     CompareWithSaved,
+    /// 比较选中的两个标签，或为当前标签选择另一个标签比较。
+    CompareOpenTabs,
 
     Find,
     Replace,
@@ -794,6 +796,7 @@ impl Action {
             | InsertSnippet
             | CompareWithClipboard
             | CompareWithSaved
+            | CompareOpenTabs
             | CursorLeft
             | CursorRight
             | CursorUp
