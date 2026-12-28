@@ -1,3 +1,15 @@
+## 0.3.806 · 2026-12-29
+
+### What's changed
+
+- Merged upstream Winc updates through PR #3141 (upstream 0.4.0), including TIFF, PPTX and SQLite previews, plugin sources, the plugin marketplace with community and official code plugins, tool plugins, extended plugin capabilities, the plugin canvas and native plugin page UI primitives, auxiliary panel and plugin toolbar polish, and permission prompts for official plugins.
+- Expanded navigation and workspace workflows: added Open Editors, file encoding and `codeActionsOnSave` settings, file tree sorting by type, pruning missing recent paths at startup, remembering the settings view, `ProjectRoot` support for Markdown image folders, shared Find in Files history, wrapped command palette selection, tab comparison using selected documents, Git branches and repository details in the file tree, branch suggestions, per-document word wrap, wheel speed and theme colors, and state preservation across editor, search, Markdown, Git and plugin editor workflows.
+- Improved remote and Windows workflows: remote terminals now support a `$BROWSER` helper that opens URLs locally (including loopback port forwarding), shared SSH connections recover and probe after Windows resume, and remote paths, language servers and shared watchers were fixed; also fixed Windows terminals that did not open, fnm and Scoop tool discovery, JSONC detection and file associations, optional trash confirmation, and data integrity, Vim and shutdown/update stability issues.
+- Added a signed plugin risk feed, malicious plugin reporting and the primary plugin index, along with file icon size budgets, organize-imports-on-save, recent commands and plugin selections, preview source-range alignment and a plugin page tree node.
+- Improved performance and reliability: faster Git log loading and switching on large repositories, lower memory and program size, reduced preview/search overhead, and fixes for failed reference requests, Git diff/log/reset views and preserving adjacent staged edits.
+- Removed upstream anonymous telemetry entirely: there is no telemetry worker, configuration section, settings toggle, local telemetry state, reporting endpoint or release environment variable.
+- Kept Winc Glass customizations: Windows-only build without WSL/macOS/Linux support, glass transparency with the patched cpui-render, signed JSON update manifests with GitHub/CNB sources, custom installer/icon mappings and English/Simplified Chinese built-in UI.
+
 ## 0.3.805 · 2026-12-26
 
 ### What's changed
