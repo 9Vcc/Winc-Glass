@@ -311,6 +311,8 @@ pub(crate) struct Manager {
     folding: folding::Folding,
     /// 快速打开中 `#` 模式的工作区符号。
     workspace_symbols: workspace_symbols::WorkspaceSymbols,
+    /// 引用查询在状态栏中的等待提示。
+    references: navigation::ReferenceProgress,
     /// 正在后台读取预览行的定义或引用列表。
     previews: Option<navigation::PlacePreviews>,
     /// 问题面板。

@@ -1,7 +1,7 @@
 //! 转到定义（`F12`、`⌘` 单击、右键菜单）和查找引用（`⇧F12`）。
 //!
 //! 文本查找作为语言服务器的回退：定义按常见的声明写法在文本中查找（见 `winc_editor::definition`），
-//! 先查当前文件，没有再在后台搜索整个项目；查找引用是全字匹配、区分大小写的全局搜索。
+//! 先查当前文件，没有再在后台搜索整个项目；仅在没有引用查询能力时按名字做全字匹配。
 //! 光标原本就在定义上时，转到定义改为列出该名字的用法：局部变量只在当前文件中找，
 //! 其余在项目中全字搜索后，再在后台按词法分析剔除注释、字符串、
 //! 无关语言和其他同名定义中的命中（见 `winc_editor::usages`）。
@@ -21,6 +21,15 @@ use winc_syntax::{Language, Token};
 use super::*;
 use crate::app::lsp::LspSource;
 use winc_layout::SidebarView;
+
+/// 后台查找的位置。源文档或显示该文档的标签发生变化时，旧结果不再适用。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) struct NavigationPoint {
+    tab: DocumentId,
+    pub document: DocumentId,
+    revision: u64,
+    selection: winc_core::Selection,
+}
 
 /// 协议位置及其来源，打开目标文档后按约定的编码换算为字符偏移。
 #[derive(Debug, Clone)]
@@ -194,14 +203,26 @@ pub struct DefinitionSearch {
     hint_due: Option<Instant>,
     /// 是否提示过正在依赖目录中查找：找完时收起这条提示。
     hinted: bool,
-    /// 发起查找时的文档和光标位置（由 `start_place_search` 填入）。
+    /// 发起查找时的文档、版本和选区（由 `start_place_search` 填入）。
     ///
     /// 搜索结束时用户已经换了标签或挪了光标，就不再弹浮窗、提示或跳转：
     /// 把结果放到其他位置只会打断用户。
-    origin: Option<(DocumentId, usize)>,
+    origin: Option<NavigationPoint>,
 }
 
 impl App {
+    /// 差异中取实际编辑的源文档，与临时切入源文档发起查询时的位置一致。
+    pub(in crate::app) fn navigation_here(&self) -> Option<NavigationPoint> {
+        let active = self.editor.active()?;
+        let doc = self.diff_navigation_doc().unwrap_or(active);
+        Some(NavigationPoint {
+            tab: self.diff.navigation_tab.unwrap_or(active.id),
+            document: doc.id,
+            revision: doc.revision,
+            selection: doc.selection,
+        })
+    }
+
     /// 返回预览文字内的着色范围，按原文中的起点换算。
     pub(crate) fn place_highlight(&self, place: &Place) -> Vec<Token> {
         let mut tokens = Vec::new();
@@ -293,7 +314,7 @@ impl App {
         if self.navigate_in_diff(false) {
             return;
         }
-        if !self.lsp_navigate(false) {
+        if !self.lsp_definition(false) {
             self.text_definition();
         }
     }
@@ -302,7 +323,7 @@ impl App {
     ///
     /// 原窗格的光标、滚动与标签保持不变；已分栏时在下一个窗格打开，未分栏时向右拆分。
     pub(in crate::app) fn go_to_definition_beside(&mut self) {
-        if !self.lsp_navigate_beside() {
+        if !self.lsp_definition(true) {
             self.text_definition_beside();
         }
     }
@@ -962,27 +983,12 @@ impl App {
         }
     }
 
-    /// 查找引用（`⇧F12`）：对光标所在的名字做全字匹配、区分大小写的全局搜索。
-    ///
-    /// 结果显示在侧栏的搜索面板中。没有打开目录时在状态栏提示。
-    ///
-    /// 在差异中时按光标所在的一侧查找（见 [`App::navigate_in_diff`]）。
+    /// 优先查询语义引用。当前文档没有相应的语言服务时，按名字做全字匹配。
     pub(in crate::app) fn find_references(&mut self) {
-        if self.navigate_in_diff(true) {
-            return;
-        }
-        if !self.lsp_navigate(true) {
-            self.text_references();
-        }
-    }
-
-    /// 在侧栏中查找全字匹配。
-    pub(in crate::app) fn text_references(&mut self) {
-        if self.editor.workspace.is_none() {
-            self.flash(t!("editor-open-folder-first"));
-            return;
-        }
-        if let Some(name) = self.name_at_caret() {
+        if !self.navigate_in_diff(true)
+            && !self.lsp_references()
+            && let Some(name) = self.name_at_caret()
+        {
             self.references_of(&name);
         }
     }

@@ -161,6 +161,7 @@ workspace-search-empty = Type to find in files
 workspace-search-no-folder = Open a folder to search all of its files
 workspace-search-hint-select = Select
 workspace-search-hint-open = Open
+workspace-search-text-matches = Text search · { $summary }
 workspace-search-summary = { $total ->
         [one] { $total }{ $more } result
        *[other] { $total }{ $more } results

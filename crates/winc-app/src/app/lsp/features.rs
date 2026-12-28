@@ -10,6 +10,7 @@ use winc_lsp::{
 };
 
 use super::*;
+use crate::app::editor::definition::NavigationPoint;
 
 mod plugin;
 pub(in crate::app) use plugin::Attached;
@@ -19,12 +20,9 @@ pub(in crate::app) use plugin::Attached;
 /// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// 重命名、执行命令、拉取诊断与搜索工作区符号的时限（秒，30）。
+/// 引用查询、重命名、格式化等可能需要分析整个工作区的请求时限（秒，30）。
 ///
-/// 重命名与执行命令要遍历整个工作区，拉取诊断要检查文件及其依赖，搜索工作区符号首次要建立
-/// 全工程的符号索引，耗时随项目规模增长，大型
-/// 项目常需数秒。重命名等待期间文档只读，用户可按 `Esc` 随时取消，因此取较长的上限，只防止
-/// 服务器无应答时一直等待。
+/// 首次索引和检查依赖在大型项目中常需数秒。显式查询允许用户取消，时限用于防止服务器无应答。
 pub(in crate::app) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 待处理请求的键。同一类别的新查询替换旧查询。
@@ -145,10 +143,12 @@ pub(super) enum Feature {
     ResolveInlay(crate::app::hits::InlaySpot),
     /// 以服务器拉取的诊断替换它在文档中的诊断。各服务器、各文档的请求互不替换。
     PullDiagnostics,
-    /// 查询符号位置，定义和引用失败时执行文本查找。
+    /// 查询符号位置。
     Navigate {
         /// 查询的目的。
         goal: super::navigation::Goal,
+        /// 发起导航的标签和源文档位置。差异和源文件可能共用同一选区。
+        origin: NavigationPoint,
         /// 发起请求时光标所在的名字。
         name: String,
     },
@@ -354,19 +354,52 @@ pub(super) struct Pending {
     attempt: u8,
 }
 
-impl App {
-    /// 取消此窗口内该类仍未结束的查询。
-    pub(super) fn cancel_lsp(&mut self, lane: Lane) {
-        let hub = self.lsp_hub();
-        let mut hub = hub.borrow_mut();
-        for (key, session) in &mut self.lsp.sessions {
+impl Pending {
+    pub(super) fn reference_origin(&self) -> Option<NavigationPoint> {
+        match self.feature {
+            Feature::Navigate {
+                goal: navigation::Goal::References,
+                origin,
+                ..
+            } => Some(origin),
+            _ => None,
+        }
+    }
+
+    /// 连接断开后，合并组和格式化任务需收尾，引用查询还可改问其他服务器。
+    pub(super) fn needs_disconnect(&self) -> bool {
+        self.group.is_some()
+            || matches!(self.feature, Feature::FormatTask { .. })
+            || self.reference_origin().is_some()
+    }
+
+    /// 补全列表可随输入更新，其他交互结果只适用于请求发出时的文本和选区。
+    fn accepts_result(&self, app: &App, doc: &Document) -> bool {
+        self.doc == doc.id
+            && ((self.revision, self.selection) == (doc.revision, doc.selection)
+                || matches!(self.feature, Feature::Completion)
+                    && app.lsp.completion.has_lsp_pending())
+    }
+}
+
+impl Manager {
+    /// 取消此窗口内该类仍未结束的查询，同时丢弃已经收到的部分应答。
+    fn cancel_lane(&mut self, hub: &mut Hub, lane: Lane) {
+        for (key, session) in &mut self.sessions {
             if let Some(pending) = session.requests.remove(&lane) {
                 hub.cancel(key, pending.id);
                 if let Some(group) = pending.group {
-                    self.lsp.groups.remove(&group);
+                    self.groups.remove(&group);
                 }
             }
         }
+    }
+}
+
+impl App {
+    pub(super) fn cancel_lsp(&mut self, lane: Lane) {
+        let hub = self.lsp_hub();
+        self.lsp.cancel_lane(&mut hub.borrow_mut(), lane);
     }
 
     /// 清除已分离文档的查询缓存和当前可见界面。
@@ -397,6 +430,7 @@ impl App {
     ) -> Option<std::time::Instant> {
         let manifest = (self.manifest_tick(now).into_iter())
             .chain(self.lsp_workspace_symbols_tick(now))
+            .chain(self.reference_tick(now))
             .min();
         // 就地重命名期间不查询悬停说明、补全等：临时修改不发给服务器。
         if self.lsp_renaming() {
@@ -646,14 +680,7 @@ impl App {
         if let Some(lane) = lane
             && (attempt == 0 || lane != Lane::Hover)
         {
-            for (key, session) in &mut self.lsp.sessions {
-                if let Some(old) = session.requests.remove(&lane) {
-                    hub.cancel(key, old.id);
-                    if let Some(group) = old.group {
-                        self.lsp.groups.remove(&group);
-                    }
-                }
-            }
+            self.lsp.cancel_lane(&mut hub, lane);
         }
         let mut sent = Vec::new();
         for (index, key) in keys.iter().enumerate() {
@@ -766,6 +793,12 @@ impl App {
             }
             return;
         }
+        // 导航结果已失效时也不再向下一台服务器发送同一查询。
+        if let Feature::Navigate { origin, .. } = pending.feature
+            && self.navigation_here() != Some(origin)
+        {
+            return;
+        }
         if self.resend_content_modified(&key, &pending, &result) {
             return;
         }
@@ -774,10 +807,7 @@ impl App {
             && let Some(doc) = self.editor.document(pending.doc)
             && doc.revision == pending.revision
             && (doc.selection == pending.selection
-                || !matches!(
-                    pending.feature,
-                    Feature::Navigate { .. } | Feature::Signature
-                ))
+                || !matches!(pending.feature, Feature::Signature))
         {
             let mode = Mode::One { retry: true };
             let feature = pending.feature.clone();
@@ -841,13 +871,11 @@ impl App {
             self.lsp_card_actions_result(key, code_actions(parts, revisions));
             return;
         }
-        let completion =
-            matches!(pending.feature, Feature::Completion) && self.lsp.completion.has_lsp_pending();
-        if !self.editor.active().is_some_and(|doc| {
-            doc.id == pending.doc
-                && (completion
-                    || (doc.revision, doc.selection) == (pending.revision, pending.selection))
-        }) {
+        if !self
+            .editor
+            .active()
+            .is_some_and(|doc| pending.accepts_result(self, doc))
+        {
             return;
         }
         match pending.feature {
@@ -1004,31 +1032,30 @@ impl App {
             }
             return;
         }
-        // 差异的光标在右侧文件中时，请求来自该文件的文档（见 `App::in_diff_navigation`）。
-        let in_diff = self.diff_navigation_doc();
-        let from_diff = in_diff.is_some();
-        let completion =
-            matches!(pending.feature, Feature::Completion) && self.lsp.completion.has_lsp_pending();
-        if !in_diff.or_else(|| self.editor.active()).is_some_and(|doc| {
-            doc.id == pending.doc
-                && (completion
-                    || (doc.revision == pending.revision && doc.selection == pending.selection))
-        }) {
-            return;
-        }
-        // 从差异中发起的只有导航：结果在该文件的文档中处理。
-        if from_diff {
-            if let Feature::Navigate { goal, name } = pending.feature {
-                self.in_active_diff(|app| {
-                    app.in_diff_navigation(|app| {
-                        app.lsp_navigation_result(key, goal, name, wake, encoding, result)
-                    })
-                });
+        // 导航在重试前已核对标签、版本和选区。差异中的查询在发起请求的源文档中处理。
+        let in_diff = self.diff_navigation_doc().is_some();
+        if let Feature::Navigate { goal, name, .. } = pending.feature {
+            let navigate = |app: &mut App| {
+                app.lsp_navigation_result(key, goal, name, wake, encoding, result);
+            };
+            if in_diff {
+                self.in_active_diff(|app| app.in_diff_navigation(navigate));
+            } else {
+                navigate(self);
             }
             return;
         }
+        if in_diff
+            || !self
+                .editor
+                .active()
+                .is_some_and(|doc| pending.accepts_result(self, doc))
+        {
+            return;
+        }
         match pending.feature {
-            Feature::SemanticFull
+            Feature::Navigate { .. }
+            | Feature::SemanticFull
             | Feature::SemanticRange(_)
             | Feature::Symbols
             | Feature::Folding
@@ -1099,9 +1126,6 @@ impl App {
                 }
             }
 
-            Feature::Navigate { goal, name } => {
-                self.lsp_navigation_result(key, goal, name, wake, encoding, result);
-            }
             Feature::SwitchSourceHeader => {
                 self.switch_header_source_result(result);
             }

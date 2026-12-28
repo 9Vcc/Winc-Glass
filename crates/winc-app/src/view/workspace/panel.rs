@@ -503,6 +503,12 @@ fn draw_summary(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
                 more = more
             )
         };
+        // 没有语义引用能力时按名字搜索，结果中也可能包含同名的其他符号。
+        let text = if g.saved_options.is_some() {
+            t!("workspace-search-text-matches", summary = text.as_str())
+        } else {
+            text
+        };
         (text, p.text_muted)
     };
 

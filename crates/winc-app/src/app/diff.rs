@@ -1165,6 +1165,8 @@ pub(crate) const DIFF_HSCROLL: [(ScrollArea, Scrollbar); 2] = [
 /// 差异视图的界面状态：切换、定位时的过渡，以及后台的重新比较。
 #[derive(Default)]
 pub struct DiffState {
+    /// 在源文档中处理导航时，暂存发起操作的差异标签。
+    pub(in crate::app) navigation_tab: Option<DocumentId>,
     /// 所有并排差异共用的左侧文字区比例，仅在当前会话中保存。为 `None` 时平分。
     pub(crate) split_share: Option<f32>,
     /// 差异中用「»」替换一段改动后正在淡出的颜色。

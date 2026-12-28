@@ -146,6 +146,7 @@ workspace-search-empty = 输入要查找的文字
 workspace-search-no-folder = 打开目录后可查找其中的全部文件
 workspace-search-hint-select = 选择
 workspace-search-hint-open = 打开
+workspace-search-text-matches = 文本搜索 · { $summary }
 workspace-search-summary = { $files } 个文件中有 { $total }{ $more } 个结果
 workspace-search-summary-searching = { $files } 个文件中有 { $total }{ $more } 个结果，正在搜索…
 workspace-search-no-results = 未找到结果

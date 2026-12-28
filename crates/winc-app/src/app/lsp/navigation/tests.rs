@@ -1,4 +1,4 @@
-//! 定义应答在目标已打开、待加载及尚未打开时的导航测试。
+//! 定义和引用查询的导航测试。
 
 use winc_config::Config;
 use winc_editor::Editor;
@@ -197,6 +197,43 @@ fn header_source_candidates_cover_same_dir_and_include_src_pairs() {
     assert!(from_source.contains(&PathBuf::from("/proj/include/net/socket.hpp")));
 
     assert!(header_source_candidates(Path::new("/proj/src/main.rs")).is_empty());
+}
+
+/// 空应答和超时都不能把用户现有的项目搜索替换成同名文本的匹配结果。
+#[test]
+fn empty_or_timed_out_references_preserve_the_workspace_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.rs");
+    std::fs::write(&path, "fn main() {}\n").unwrap();
+    let mut app = App::for_test(Editor::default(), Config::default());
+    app.open_folder_now(dir.path());
+    app.open_path(&path);
+    app.jump_to(0, 4, 0);
+    app.panels.global.query.set_text("previous");
+    let focus = app.focus;
+
+    let mut answer = |result| {
+        app.lsp_navigation_result(
+            test_server(),
+            Goal::References,
+            "main".into(),
+            0,
+            PositionEncoding::Utf16,
+            result,
+        );
+        assert_eq!(app.panels.global.query.text(), "previous");
+        assert!(app.panels.global.saved_options.is_none());
+        assert_eq!(app.focus, focus);
+        app.jumps.name_hint.take().unwrap().text
+    };
+    assert_eq!(
+        answer(Ok(Response::References(Vec::new()))),
+        t!("editor-usages-not-found", name = "main")
+    );
+    assert_eq!(
+        answer(Err(RequestError::Timeout)),
+        t!("editor-references-timeout")
+    );
 }
 
 /// 回归 #1795：查找引用遵循 `files.exclude`，跳转定义仍保留被排除文件。

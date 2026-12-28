@@ -252,7 +252,8 @@ impl App {
         if let Some(message) = &self.status.message {
             return Some(Cow::Borrowed(message));
         }
-        let busy = (self.format_in_progress())
+        let busy = (self.reference_in_progress())
+            .or_else(|| self.format_in_progress())
             .or_else(|| self.http_busy().then(|| t!("editor-http-sending")));
         busy.map(Cow::Borrowed)
     }

@@ -51,10 +51,10 @@ impl App {
                     let Some(session) = self.lsp.sessions.remove(&key) else {
                         continue;
                     };
-                    // 合并的请求与格式化/修复任务不再等待此服务器的应答。
-                    let gathered = session.requests.into_values().filter(|p| {
-                        p.group.is_some() || matches!(p.feature, Feature::FormatTask { .. })
-                    });
+                    let gathered = session
+                        .requests
+                        .into_values()
+                        .filter(features::Pending::needs_disconnect);
                     for pending in gathered {
                         responses.push((key.clone(), 0, pending, Err(RequestError::Closed)));
                     }
@@ -127,9 +127,7 @@ impl App {
                         || (live && matches!(pending.feature, Feature::FormatTask { .. }))
                     {
                         result
-                    } else if pending.group.is_some()
-                        || matches!(pending.feature, Feature::FormatTask { .. })
-                    {
+                    } else if pending.group.is_some() || (!live && pending.needs_disconnect()) {
                         Err(RequestError::Closed)
                     } else {
                         continue;

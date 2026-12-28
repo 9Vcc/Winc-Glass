@@ -84,7 +84,7 @@ pub struct GlobalSearch {
     /// 是否按正则表达式搜索。
     pub regex: bool,
     /// 「查找引用」临时覆盖为区分大小写+全字匹配前用户的原始搜索选项；下次打开普通全局搜索时恢复。
-    pub(in crate::app) saved_options: Option<(bool, bool, bool)>,
+    pub(crate) saved_options: Option<(bool, bool, bool)>,
     /// 是否也搜索被忽略的文件。
     pub include_ignored: bool,
     /// 是否只在打开的文件（包括未命名的文档）中搜索，见 `App::open_search_documents`。

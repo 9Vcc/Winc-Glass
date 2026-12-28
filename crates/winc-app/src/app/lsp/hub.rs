@@ -823,6 +823,7 @@ impl Hub {
         }
         let timeout = match &request {
             Request::Raw { .. }
+            | Request::References { .. }
             | Request::Interactive(
                 InteractiveRequest::Format(_)
                 | InteractiveRequest::Actions { only: Some(_), .. }
