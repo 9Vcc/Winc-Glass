@@ -2,6 +2,10 @@
 
 use super::*;
 
+fn args(list: &[&str]) -> Vec<Vec<u8>> {
+    list.iter().map(|arg| arg.as_bytes().to_vec()).collect()
+}
+
 #[test]
 fn container_shells_get_a_nonce_without_rewriting_other_commands() {
     let start =
