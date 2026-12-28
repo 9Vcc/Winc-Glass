@@ -415,7 +415,7 @@ pub(in crate::app) fn actions_request(
     doc: &Document,
     caps: &winc_lsp::Capabilities,
     span: std::ops::Range<usize>,
-    only: Option<&'static str>,
+    only: Option<String>,
     automatic: bool,
 ) -> Option<Request> {
     let rope = doc.text().rope()?;

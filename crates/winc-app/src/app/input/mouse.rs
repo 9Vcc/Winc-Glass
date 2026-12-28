@@ -127,9 +127,15 @@ impl App {
             let (x, y) = self.pointer.mouse;
             match self.aux_drop_at(tab, x, y).filter(|_| moving) {
                 Some((drop, _)) => self.drop_aux_tab(tab, drop),
-                // 没有拖动：按在文件树下方大纲的标题行上是展开或收起。
+                // 没有拖动：按在文件树下方大纲或上方「已打开的编辑器」的标题行上是展开或收起。
                 None if !moving && tab == crate::app::AuxTab::Outline && !self.outline_docked() => {
                     self.toggle_outline_section();
+                }
+                None if !moving
+                    && tab == crate::app::AuxTab::OpenEditors
+                    && !self.open_editors_docked() =>
+                {
+                    self.press_open_editors(crate::app::OpenEditorTarget::Header);
                 }
                 None => {}
             }
@@ -158,6 +164,7 @@ impl App {
                 | Drag::TerminalGroupSplit { .. }
                 | Drag::TerminalListEdge { .. }
                 | Drag::OutlineDivider { .. }
+                | Drag::OpenEditorsDivider { .. }
                 | Drag::SectionDivider { .. }
                 | Drag::CommitDrawerDivider { .. }
         );

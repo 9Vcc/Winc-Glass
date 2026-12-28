@@ -289,6 +289,9 @@ impl App {
                 }
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),
+            Drag::OpenEditorsDivider { start, size } => {
+                self.drag_open_editors_divider(start, size, y);
+            }
             Drag::SectionDivider { index, start, size } => {
                 self.drag_section_divider(index, (start, size), y);
             }
@@ -541,6 +544,18 @@ impl App {
                 let max = self.outline_max_scroll();
                 if let Some(thumb) = scrollbar_thumb(list, 0.0, max + list.h) {
                     self.panels.outline.scroll =
+                        scroll_for_thumb(list.y, list.h, thumb.h, y, grab, max);
+                }
+                self.request_redraw();
+            }
+            Drag::Scrollbar {
+                bar: Scrollbar::OpenEditors,
+                grab,
+            } => {
+                let list = self.open_editors_list();
+                let max = self.open_editors_max_scroll();
+                if let Some(thumb) = scrollbar_thumb(list, 0.0, max + list.h) {
+                    self.panels.open_editors.scroll =
                         scroll_for_thumb(list.y, list.h, thumb.h, y, grab, max);
                 }
                 self.request_redraw();

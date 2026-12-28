@@ -93,6 +93,8 @@ impl Action {
             | ClearRecent
             | OpenRecentFile
             | CopyReference
+            | CopyGitWebLink
+            | OpenGitWebLink
             | CopyAbsoluteReference => Group::File,
             Undo
             | Redo
@@ -230,10 +232,12 @@ impl Action {
             | OpenSelected
             | PreviewSelected
             | FindInFolder
-            | CollapseAllFolders => Group::Tree,
+            | CollapseAllFolders
+            | ToggleHiddenFiles => Group::Tree,
             ToggleSidebar
             | FocusSidebar
             | ShowFiles
+            | ShowOpenEditors
             | ShowOutline
             | ToggleProblems
             | OpenInBrowser

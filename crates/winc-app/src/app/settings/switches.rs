@@ -53,6 +53,7 @@ impl App {
             Setting::HttpResponseBeside => self.config.http_split_response == Some(true),
             Setting::OpenPlacesBeside => self.config.open_places_beside != Some(false),
             Setting::Outline => self.config.outline != Some(false),
+            Setting::OpenEditors => self.open_editors_enabled(),
             Setting::LineNumbers => self.line_numbers_shown(),
             Setting::DiffInline => self.config.diff_inline == Some(true),
             Setting::DiffAlign => self.config.diff_align_unchanged == Some(true),
@@ -165,7 +166,7 @@ impl App {
         self.settings_set_switch(Setting::Outline, !self.switch_on(Setting::Outline));
     }
 
-    pub(super) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
+    pub(in crate::app) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
         if !on && matches!(setting, Setting::PluginsModule) {
             self.after_page_messages(None, None, |app| {
                 app.apply_switch(Setting::PluginsModule, false)
@@ -180,6 +181,9 @@ impl App {
             return;
         }
         self.vim_forget_option(setting);
+        let open_editors_was_shown =
+            setting == Setting::OpenEditors && !on && self.open_editors_tab_shown();
+        let outline_was_shown = setting == Setting::Outline && !on && self.outline_tab_shown();
         match setting {
             Setting::TrimTrailingWhitespace => {
                 self.config.files_trim_trailing_whitespace = Some(on)
@@ -254,6 +258,14 @@ impl App {
             Setting::HttpResponseBeside => self.config.http_split_response = Some(on),
             Setting::OpenPlacesBeside => self.config.open_places_beside = Some(on),
             Setting::Outline => self.config.outline = Some(on),
+            Setting::OpenEditors => {
+                self.config.open_editors = Some(on);
+                self.panels.open_editors.visible = on;
+                self.panels.open_editors.motion = None;
+                if on {
+                    self.panels.open_editors.collapsed = false;
+                }
+            }
             Setting::LineNumbers => self.config.line_numbers = Some(on),
             Setting::DiffInline => self.config.diff_inline = Some(on),
             Setting::DiffAlign => self.config.diff_align_unchanged = Some(on),
@@ -412,19 +424,45 @@ impl App {
         }
         if matches!(
             setting,
-            Setting::Minimap | Setting::LineNumbers | Setting::StatusBar | Setting::Outline
+            Setting::Minimap
+                | Setting::LineNumbers
+                | Setting::StatusBar
+                | Setting::Outline
+                | Setting::OpenEditors
         ) {
             self.relayout();
         }
-        // 关掉大纲时焦点在大纲上的，交给文件树（大纲在辅助栏中时交给编辑区）。
-        if setting == Setting::Outline && !on && self.focus == Focus::Outline {
-            let docked = self.config.outline_position.unwrap_or_default();
-            let focus = if docked == winc_config::OutlinePosition::Sidebar {
-                Focus::Tree
-            } else {
-                Focus::Editor
-            };
-            self.set_focus(focus);
+        if setting == Setting::OpenEditors {
+            if on && self.open_editors_docked() {
+                self.show_open_editors_tab();
+            } else if !on {
+                self.panels.open_editors.in_panel = false;
+                if open_editors_was_shown {
+                    let dock = self.aux_tab_dock(crate::app::AuxTab::OpenEditors);
+                    self.after_aux_tab_closed(dock);
+                }
+            }
+        }
+        // 关掉大纲时清理辅助栏标签并把焦点移出大纲。
+        if setting == Setting::Outline {
+            if on && self.outline_docked() {
+                self.show_outline_tab();
+            } else if !on {
+                self.panels.outline.in_panel = false;
+                if outline_was_shown {
+                    let dock = self.aux_tab_dock(crate::app::AuxTab::Outline);
+                    self.after_aux_tab_closed(dock);
+                }
+                if self.focus == Focus::Outline {
+                    let docked = self.config.outline_position.unwrap_or_default();
+                    let focus = if docked == winc_config::OutlinePosition::Sidebar {
+                        Focus::Tree
+                    } else {
+                        Focus::Editor
+                    };
+                    self.set_focus(focus);
+                }
+            }
         }
         if matches!(setting, Setting::DiffInline | Setting::DiffAlign) {
             self.apply_diff_layout();

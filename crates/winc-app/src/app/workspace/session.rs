@@ -307,6 +307,7 @@ impl App {
         self.panels.tree.scans = Default::default();
         self.code_watch_host();
         self.apply_compact_folders();
+        self.apply_hidden_files();
         self.apply_tree_sort_order();
         self.apply_tree_details();
         if let Some(project) = &project {

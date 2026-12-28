@@ -338,7 +338,10 @@ impl App {
         };
         let exclude = g.exclude.text().trim().to_owned();
         let ignored = g.include_ignored;
-        let (case, word, regex, open_only) = (g.case_sensitive, g.whole_word, g.regex, g.open_only);
+        let (case, word, regex) =
+            g.saved_options
+                .unwrap_or((g.case_sensitive, g.whole_word, g.regex));
+        let open_only = g.open_only;
         // 只搜索打开的文件时，目录仍是文件掩码，不能改为遍历整个目录。「排除」里有路径时同样如此：
         // 路径相对于工作区的根目录，而不是所选的目录。
         let whole = open_only || exclude.contains(['/', '\\']);
@@ -918,6 +921,8 @@ impl App {
             PanelButton::Regex => d.regex ^= true,
             _ => return,
         }
+        let (case, word, regex) = (d.case_sensitive, d.whole_word, d.regex);
+        self.remember_search_options(case, word, regex);
         self.search_dialog_changed(true);
     }
 

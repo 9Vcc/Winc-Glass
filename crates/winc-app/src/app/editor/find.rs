@@ -56,6 +56,12 @@ impl App {
         }
         self.finish_name_input();
         self.sync_search_history_fields();
+        if self.bars.find.vim_highlighted {
+            self.bars.find.vim_highlighted = false;
+            self.bars.search.case_sensitive = self.state.search_case_sensitive;
+            self.bars.search.whole_word = self.state.search_whole_word;
+            self.bars.search.regex = self.state.search_regex;
+        }
 
         let mut start = None;
         if !seed {
@@ -443,6 +449,15 @@ impl App {
             button,
             SearchButton::Case | SearchButton::Word | SearchButton::Regex
         ) {
+            if self.bars.find.vim.is_none() {
+                self.bars.find.vim_highlighted = false;
+                let (case, word, regex) = (
+                    self.bars.search.case_sensitive,
+                    self.bars.search.whole_word,
+                    self.bars.search.regex,
+                );
+                self.remember_search_options(case, word, regex);
+            }
             // 计数或填充窗口期间选区尚未移动，沿用等待中的跳转起点。
             if self.bars.find.pending_jump.is_some() {
                 self.bars.find.filter_key = None;
@@ -975,6 +990,8 @@ pub struct FindBar {
     /// 查找条由 Vim 的 `/`、`?` 打开时的查找方向和打开时的大小写选项：回车时把查找内容交给
     /// Vim 查找，`Esc` 时放弃（见 `App::vim_open_find`）。
     pub(in crate::app) vim: Option<crate::app::vim::VimFind>,
+    /// 查找条当前的选项是最近一次 Vim `/`、`?` 搜索写入的，下次打开普通查找条时恢复用户的常态选项。
+    pub(in crate::app) vim_highlighted: bool,
 }
 
 impl Default for FindBar {
@@ -990,6 +1007,61 @@ impl Default for FindBar {
             replace_input: TextField::multiline().keeping_tabs(),
             field_lines: (1, 1),
             vim: None,
+            vim_highlighted: false,
         }
+    }
+}
+
+impl App {
+    /// 启动时把持久化保存的搜索选项恢复到查找条、侧栏全局搜索和搜索对话框。
+    pub(in crate::app) fn apply_saved_search_options(&mut self) {
+        let (case, word, regex) = (
+            self.state.search_case_sensitive,
+            self.state.search_whole_word,
+            self.state.search_regex,
+        );
+        (
+            self.bars.search.case_sensitive,
+            self.bars.search.whole_word,
+            self.bars.search.regex,
+        ) = (case, word, regex);
+        (
+            self.panels.global.case_sensitive,
+            self.panels.global.whole_word,
+            self.panels.global.regex,
+        ) = (case, word, regex);
+        (
+            self.search_dialog.case_sensitive,
+            self.search_dialog.whole_word,
+            self.search_dialog.regex,
+        ) = (case, word, regex);
+    }
+
+    /// 记住用户手动切换的搜索选项，跨重启保留，并同步到其余未处于临时覆盖态的搜索入口。
+    pub(in crate::app) fn remember_search_options(&mut self, case: bool, word: bool, regex: bool) {
+        if !self.bars.find.vim_highlighted && self.bars.find.vim.is_none() {
+            (
+                self.bars.search.case_sensitive,
+                self.bars.search.whole_word,
+                self.bars.search.regex,
+            ) = (case, word, regex);
+        }
+        if self.panels.global.saved_options.is_none() {
+            (
+                self.panels.global.case_sensitive,
+                self.panels.global.whole_word,
+                self.panels.global.regex,
+            ) = (case, word, regex);
+        }
+        (
+            self.search_dialog.case_sensitive,
+            self.search_dialog.whole_word,
+            self.search_dialog.regex,
+        ) = (case, word, regex);
+        self.update_state(move |state| {
+            state.search_case_sensitive = case;
+            state.search_whole_word = word;
+            state.search_regex = regex;
+        });
     }
 }

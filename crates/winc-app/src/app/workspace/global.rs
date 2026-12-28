@@ -83,6 +83,8 @@ pub struct GlobalSearch {
     pub whole_word: bool,
     /// 是否按正则表达式搜索。
     pub regex: bool,
+    /// 「查找引用」临时覆盖为区分大小写+全字匹配前用户的原始搜索选项；下次打开普通全局搜索时恢复。
+    pub(in crate::app) saved_options: Option<(bool, bool, bool)>,
     /// 是否也搜索被忽略的文件。
     pub include_ignored: bool,
     /// 是否只在打开的文件（包括未命名的文档）中搜索，见 `App::open_search_documents`。
@@ -177,6 +179,7 @@ impl Default for GlobalSearch {
             case_sensitive: false,
             whole_word: false,
             regex: false,
+            saved_options: None,
             include_ignored: false,
             open_only: false,
             mask_off: false,
@@ -532,6 +535,16 @@ impl App {
     pub(in crate::app) fn show_global_search(&mut self, replace: bool, seed: Option<String>) {
         self.set_sidebar_view(SidebarView::Search);
         self.sync_search_history_fields();
+        let restored = if let Some((case, word, regex)) = self.panels.global.saved_options.take() {
+            (
+                self.panels.global.case_sensitive,
+                self.panels.global.whole_word,
+                self.panels.global.regex,
+            ) = (case, word, regex);
+            true
+        } else {
+            false
+        };
 
         if !self.panels.sidebar.visible {
             self.set_sidebar(true);
@@ -547,6 +560,9 @@ impl App {
             self.global_changed(true);
         } else {
             self.panels.global.query.select_all();
+            if restored && !self.panels.global.query.text().is_empty() {
+                self.global_changed(true);
+            }
         }
 
         if replace {
@@ -764,16 +780,16 @@ impl App {
                 self.set_focus(focus);
             }
             PanelButton::History => self.open_search_history(true),
-            PanelButton::Case => {
-                g.case_sensitive = !g.case_sensitive;
-                self.global_changed(true);
-            }
-            PanelButton::Word => {
-                g.whole_word = !g.whole_word;
-                self.global_changed(true);
-            }
-            PanelButton::Regex => {
-                g.regex = !g.regex;
+            PanelButton::Case | PanelButton::Word | PanelButton::Regex => {
+                match button {
+                    PanelButton::Case => g.case_sensitive = !g.case_sensitive,
+                    PanelButton::Word => g.whole_word = !g.whole_word,
+                    PanelButton::Regex => g.regex = !g.regex,
+                    _ => {}
+                }
+                g.saved_options = None;
+                let (case, word, regex) = (g.case_sensitive, g.whole_word, g.regex);
+                self.remember_search_options(case, word, regex);
                 self.global_changed(true);
             }
             PanelButton::Ignored => {

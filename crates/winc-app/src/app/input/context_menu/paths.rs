@@ -88,6 +88,15 @@ impl App {
         }
     }
 
+    /// 返回当前活动文档（含差异视图）对应的文件路径和 0-based 行范围 `(first, last)`。
+    pub(in crate::app) fn active_file_reference(&self) -> Option<(PathBuf, (usize, usize))> {
+        let doc = self.editor.active()?;
+        match doc.diff.as_deref() {
+            Some(view) => self.diff_reference(view),
+            None => document_reference(doc),
+        }
+    }
+
     /// 复制代码引用：路径加行号，如 `src/app.rs:12`；选了几行时是 `src/app.rs:12-18`，选区停在
     /// 下一行行首时不算那一行。
     ///
@@ -97,14 +106,7 @@ impl App {
         if (self.in_combined_current(|app| app.copy_reference(absolute))).is_some() {
             return;
         }
-        let Some(doc) = self.editor.active() else {
-            return;
-        };
-        let target = match doc.diff.as_deref() {
-            Some(view) => self.diff_reference(view),
-            None => document_reference(doc),
-        };
-        let Some((path, (first, last))) = target else {
+        let Some((path, (first, last))) = self.active_file_reference() else {
             self.flash(t!("menu-copy-reference-unsaved"));
             return;
         };

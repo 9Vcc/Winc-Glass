@@ -223,11 +223,12 @@ impl Clipboard {
     ///
     /// `whole_line` 为 `true` 表示 `text` 是整行，见 [`Self::holds_line`]。
     pub(in crate::app) fn set_text(&mut self, text: String, whole_line: bool) -> bool {
-        self.write_text(text, None, whole_line)
+        self.write_text(text, None, whole_line, false)
     }
 
     /// 同时把带高亮格式的 `html` 和纯文本回退 `text` 写入剪贴板；返回是否写入了。
     ///
+    /// 记为编辑区来源 HTML，避免粘贴回 Winc Markdown 时重复把源码转写为富文本。
     /// 系统不支持 HTML 写入时自动回退为纯文本写入。
     pub(in crate::app) fn set_html(
         &mut self,
@@ -235,10 +236,22 @@ impl Clipboard {
         text: String,
         whole_line: bool,
     ) -> bool {
-        self.write_text(text, Some(html), whole_line)
+        self.write_text(text, Some(html), whole_line, true)
     }
 
-    fn write_text(&mut self, text: String, html: Option<String>, whole_line: bool) -> bool {
+    /// 同时把富文本 `html`（如只读 Markdown 预览表格）与纯文本回退 `text` 写入剪贴板，
+    /// 不标记为编辑区源码 HTML，使粘贴回 Winc Markdown 或 Word/PPT 时均可还原表格结构。
+    pub(in crate::app) fn set_rich_html(&mut self, html: String, text: String) -> bool {
+        self.write_text(text, Some(html), false, false)
+    }
+
+    fn write_text(
+        &mut self,
+        text: String,
+        html: Option<String>,
+        whole_line: bool,
+        mark_editor_html: bool,
+    ) -> bool {
         #[cfg(test)]
         if self.unavailable {
             return false;
@@ -247,7 +260,7 @@ impl Clipboard {
         self.whole_line = whole_line.then(|| text.clone());
         #[cfg(test)]
         {
-            self.editor_html = html.as_ref().map(|_| text.clone());
+            self.editor_html = (mark_editor_html && html.is_some()).then(|| text.clone());
             self.copied = Some(text);
             self.copied_html = html;
             self.copied_files.clear();
@@ -263,7 +276,9 @@ impl Clipboard {
             if let Some(html) = html
                 && system.set_html(html, Some(text.clone())).is_ok()
             {
-                self.editor_html = Some(text);
+                if mark_editor_html {
+                    self.editor_html = Some(text);
+                }
                 return true;
             }
             system.set_text(text).is_ok()

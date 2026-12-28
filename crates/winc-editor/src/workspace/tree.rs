@@ -171,6 +171,8 @@ pub struct Workspace {
     segment: Option<PathBuf>,
     /// 是否把连续的单子目录合并显示为一行。
     compact: bool,
+    /// 是否隐藏文件树中以 `.` 开头的条目（仅影响视图展示，不改 `files.exclude`）。
+    hide_hidden: bool,
     /// 读目录的方式：排序方式和是否读出详情。
     listing: Listing,
     /// 已展开的目录（绝对路径）。
@@ -276,6 +278,7 @@ impl Workspace {
             anchor: None,
             segment: None,
             compact: true,
+            hide_hidden: false,
             listing: Listing::default(),
             expanded: HashSet::from([root]),
             children: HashMap::new(),
@@ -344,6 +347,14 @@ impl Workspace {
     pub fn set_compact(&mut self, compact: bool) {
         if self.compact != compact {
             self.compact = compact;
+            self.rebuild();
+        }
+    }
+
+    /// 设置是否隐藏以 `.` 开头的隐藏文件与目录（仅影响文件树显示，不影响 `files.exclude`）。
+    pub fn set_hide_hidden(&mut self, hide: bool) {
+        if self.hide_hidden != hide {
+            self.hide_hidden = hide;
             self.rebuild();
         }
     }
@@ -487,10 +498,10 @@ impl Workspace {
             if !self.children.contains_key(&path) {
                 self.missing.chains.insert(path.clone());
             }
-            let Some(only) = sole_folder(&children) else {
+            let Some(only) = sole_folder(&children, self.hide_hidden) else {
                 break;
             };
-            let next = only.path.clone();
+            let next = children[only].path.clone();
             self.expanded.insert(path);
             path = next;
         }
@@ -875,8 +886,8 @@ impl Workspace {
         let selected = self.current_path().map(Path::to_path_buf);
         let mut rows = Vec::with_capacity(self.rows.len());
         // 有附加的文件夹时最上一层是各个文件夹，否则直接是根目录的内容。
-        let top = match self.folder_rows() {
-            Some(folders) => (folders, false),
+        let (top_children, top_merge, skip_hidden_top) = match self.folder_rows() {
+            Some(folders) => (folders, false, false),
             None => {
                 let children = cached_children(
                     &mut self.children,
@@ -884,7 +895,7 @@ impl Workspace {
                     &self.root,
                     self.listing,
                 );
-                (children, self.compact)
+                (children, self.compact, self.hide_hidden)
             }
         };
         // 索引已确认这些目录下有匹配项，收起时可以跳过整棵子树。
@@ -901,8 +912,9 @@ impl Workspace {
             &mut self.missing,
             &expanded,
             self.listing,
-            (self.compact, top.1),
-            top.0,
+            (self.compact, top_merge),
+            (self.hide_hidden, skip_hidden_top),
+            top_children,
             None,
             &mut rows,
         );
@@ -1010,22 +1022,27 @@ fn cached_children(
     children
 }
 
-/// 返回可以和所在目录合并显示的子目录：目录的内容 `children` 只有一项，且是目录。
+/// 返回可以和所在目录合并显示的子目录在 `children` 中的下标：可见内容只有一项，且是目录。
 ///
 /// 指向目录的符号链接不合并，避免链接成环时无限展开。
-fn sole_folder(children: &[DirEntry]) -> Option<&DirEntry> {
-    match children {
-        [only] if only.kind == EntryKind::Dir && !only.symlink => Some(only),
-        _ => None,
+fn sole_folder(children: &[DirEntry], hide_hidden: bool) -> Option<usize> {
+    let mut visible = children
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !hide_hidden || !e.name.starts_with('.'));
+    let (index, only) = visible.next()?;
+    if visible.next().is_some() {
+        return None;
     }
+    (only.kind == EntryKind::Dir && !only.symlink).then_some(index)
 }
 
 /// 把同一目录中的各项 `children` 和其中已展开的部分按显示顺序追加到 `rows`；未缓存的目录先读取
 /// 并写入 `cache`。
 ///
 /// `compact` 的第一项为真时，已展开的目录中唯一的一项也是目录时与它合并为一行；第二项是这一层
-/// 是否合并（各个文件夹自己的行不与其内容合并）。收起的目录不读取内容，因此不会访问磁盘去
-/// 判断能否合并。
+/// 是否合并（各个文件夹自己的行不与其内容合并）。`hidden` 的第一项为真时隐藏子目录中以 `.`
+/// 开头的条目；第二项控制当前这一层是否隐藏（多根工作区的顶层文件夹名本身不隐藏）。
 #[allow(clippy::too_many_arguments)]
 fn flatten(
     cache: &mut HashMap<PathBuf, Rc<[DirEntry]>>,
@@ -1033,6 +1050,7 @@ fn flatten(
     expanded: &impl Fn(&Path) -> bool,
     listing: Listing,
     (compact, merge): (bool, bool),
+    (hide_hidden, skip_hidden_here): (bool, bool),
     children: Rc<[DirEntry]>,
     parent: Option<usize>,
     rows: &mut Vec<Entry>,
@@ -1040,15 +1058,18 @@ fn flatten(
     let depth = parent.map_or(0, |p| rows[p].depth + 1);
 
     for index in 0..children.len() {
+        if skip_hidden_here && children[index].name.starts_with('.') {
+            continue;
+        }
         let (mut siblings, mut at) = (Rc::clone(&children), index);
         let mut chain = vec![];
         while merge && siblings[at].kind == EntryKind::Dir && expanded(&siblings[at].path) {
             let inner = cached_children(cache, missing, &siblings[at].path, listing);
-            if sole_folder(&inner).is_none() {
+            let Some(next) = sole_folder(&inner, hide_hidden) else {
                 break;
-            }
+            };
             chain.push(siblings[at].path.clone());
-            (siblings, at) = (inner, 0);
+            (siblings, at) = (inner, next);
         }
         let tail = siblings[at].path.clone();
         let kind = siblings[at].kind;
@@ -1077,6 +1098,7 @@ fn flatten(
                 expanded,
                 listing,
                 compact,
+                (hide_hidden, hide_hidden),
                 inner,
                 Some(row),
                 rows,

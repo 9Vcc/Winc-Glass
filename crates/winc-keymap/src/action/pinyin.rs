@@ -97,6 +97,8 @@ impl Action {
             CopyFileName => "fuzhiwenjianming fzwjm",
             CopyAsPrompt => "fuzhiweitishici fzwtsc",
             CopyReference => "fuzhidaimayinyong fzdmyy",
+            CopyGitWebLink => "fuzhicangkuwangyelianjie fzckwylj",
+            OpenGitWebLink => "zailiulanqizhongdakaicangkuwenjian zllqzdkckwj",
             CopyAbsoluteReference => "fuzhidaimayinyongjueduilujing fzdmyyjdlj",
             RevealInFinder => {
                 if cfg!(target_os = "macos") {
@@ -286,9 +288,13 @@ impl Action {
             PreviewSelected => "dakaijiaodianbaoliuzaiwenjianshu dkjdblzwjs",
             FindInFolder => "zaimuluzhongchazhao zmlzcz",
             CollapseAllFolders => "zhediesuoyoumulu zdsyml",
+            ToggleHiddenFiles => "xianshiyincangwenjian xsycwj",
             ToggleSidebar => "xianshihuoyincangcelan xshyccl",
             FocusSidebar => "jujiaodaocelan jjdcl",
             ShowFiles => "xianshihuoyincangwenjian xshycwj",
+            ShowOpenEditors => {
+                "xianshihuoyincangyidakaidebianjiqi xianshihuoyincangyidaka xshycydk"
+            }
             ShowOutline => "xianshihuoyincangdagang xshycdg",
             ToggleProblems => "xianshihuoyincangwentimianban xshycwtmb",
             OpenInBrowser => "zailiulanqizhongdakai zllqzdk",

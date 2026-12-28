@@ -91,7 +91,9 @@ pub(crate) use plugins::rulers;
 pub(crate) use scroll::ScrollTarget;
 pub(crate) use settings::about::UpdateAction;
 pub(crate) use settings::shortcuts::KeyEdit;
-pub(crate) use settings::{CommunityInlineReadme, exclude_text, rulers_text};
+pub(crate) use settings::{
+    CommunityInlineReadme, exclude_text, fallback_encodings_text, rulers_text,
+};
 pub use settings::{DialogCache, SettingsState};
 pub(crate) use status::install_extension_languages;
 pub(crate) use status::language_picker::LanguageRow;
@@ -729,6 +731,11 @@ enum Drag {
     },
     /// 拖动大纲标题行的上沿：按下时的纵坐标、符号列表当时的高度（逻辑像素）。
     OutlineDivider {
+        start: f32,
+        size: f32,
+    },
+    /// 拖动「已打开」标题行的上沿：按下时的纵坐标、列表当时的高度（逻辑像素）。
+    OpenEditorsDivider {
         start: f32,
         size: f32,
     },

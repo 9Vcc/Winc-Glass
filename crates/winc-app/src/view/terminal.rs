@@ -224,6 +224,9 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
         frame.with_opacity(dock_fade(app, dock), |frame| match tab {
             crate::app::AuxTab::Result(_) => workspace::search_dialog::draw_dock(app, frame),
             crate::app::AuxTab::Outline => workspace::outline::draw_outline(app, frame),
+            crate::app::AuxTab::OpenEditors => {
+                workspace::open_editors::draw_open_editors(app, frame)
+            }
             crate::app::AuxTab::Page(doc) => {
                 let area = app.dock_page_area();
                 super::plugin_page::draw_panel(app, frame, doc, area);
@@ -1092,7 +1095,7 @@ fn run_menu_space(name: f32, room: f32, title: f32) -> Option<f32> {
 
 /// 运行配置的按钮在标签栏上的位置（配置名，运行，停止），无论横向还是竖向模式均稳定靠右。
 ///
-/// 还没有配置时只有运行按钮，点击后生成配置文件。没有打开目录或太窄时没有按钮。
+/// 仅当项目有显式非空 `.winc/run.json` 或当前有任务正在运行时显示；未配置时收进「⋯」菜单。
 /// 停止按钮只在运行时出现，出现时运行按钮和配置名平滑向左让位。
 fn run_buttons(
     app: &App,
@@ -1102,11 +1105,11 @@ fn run_buttons(
     y: f32,
     reserve: f32,
 ) -> Option<[Rect; 3]> {
-    app.editor.root()?;
+    if !app.show_terminal_run_controls() {
+        return None;
+    }
     let last = Rect::new(end - BUTTON, y, BUTTON, BUTTON);
-    let Some(config) = app.run.current() else {
-        return (end - left - BUTTON >= reserve).then_some([last; 3]);
-    };
+    let config = app.run.current()?;
     let name = frame.measure(Font::ui(app.fonts.ui), &app.run.label(config));
     let share = app.terminal.strip.stop_share(app.run_config_running());
     let start = Rect::new(last.x - share * (TAB_GAP + BUTTON), y, BUTTON, BUTTON);
@@ -1130,11 +1133,6 @@ fn draw_run_buttons(
     let hovered = |button| app.pointer.hover == Hover::TerminalHeader(HeaderHit::Run(button));
     let center = |rect: Rect| (rect.x + BUTTON / 2.0, rect.y + BUTTON / 2.0);
     let Some(config) = app.run.current() else {
-        let on = hovered(RunButton::Start);
-        draw_button(frame, p, start, header, on, false);
-        let color = if on { p.text } else { p.text_muted };
-        icons::play(frame, center(start), color, header);
-        hits.push((start, HeaderHit::Run(RunButton::Start)));
         return;
     };
     let running = app.run_config_running();

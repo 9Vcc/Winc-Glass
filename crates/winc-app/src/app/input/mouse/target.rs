@@ -112,6 +112,7 @@ impl App {
             l.split_divider,
             l.search,
             self.hits.project,
+            self.open_editors_divider(),
             self.outline_divider(),
         ];
         client.extend((0..self.panels.sections.placed.len()).map(|i| self.section_divider(i)));
@@ -235,6 +236,7 @@ impl App {
                 | Target::PluginPanelDivider
                 | Target::GitPanel(crate::app::git::panel::PanelHit::Divider)
                 | Target::OutlineDivider
+                | Target::OpenEditorsDivider
                 | Target::SectionDivider(_)
                 | Target::CommitDrawerDivider(_)
                 | Target::SplitDivider
@@ -403,6 +405,7 @@ impl App {
             Target::PluginPanelDivider => Hover::PluginPanelDivider,
             Target::GitPanel(hit) => Hover::GitPanel(hit),
             Target::OutlineDivider => Hover::OutlineDivider,
+            Target::OpenEditorsDivider => Hover::OpenEditorsDivider,
             Target::SectionDivider(index) => Hover::SectionDivider(index),
             Target::CommitDrawerDivider(drawer) => Hover::CommitDrawerDivider(drawer),
             Target::SplitDivider => Hover::SplitDivider,
@@ -616,6 +619,7 @@ impl App {
                     | Scrollbar::CommitHistory
                     | Scrollbar::GitPanel
                     | Scrollbar::Outline
+                    | Scrollbar::OpenEditors
                     | Scrollbar::LogBranches
                     | Scrollbar::Debug(_)
                     | Scrollbar::Problems
@@ -626,6 +630,10 @@ impl App {
             && !(over_result_row && bar == Scrollbar::Panel)
         {
             return Target::Scrollbar(bar, grab);
+        }
+        // 「已打开」标题行的上沿跨在文件树和列表之间，先于两者判定。
+        if self.open_editors_divider().contains(x, y) {
+            return Target::OpenEditorsDivider;
         }
         // 大纲标题行的上沿跨在文件树和大纲之间，先于两者判定。
         if self.outline_divider().contains(x, y) {
@@ -1038,6 +1046,15 @@ impl App {
                 let content = self.git.log.branches_max + list.h;
                 let thumb = scrollbar_thumb(list, self.git.log.branches_scroll, content)?;
                 return Some((Scrollbar::LogBranches, grab(y, thumb.y, thumb.h)));
+            }
+        }
+        // 已打开的编辑器列表。
+        if self.open_editors_shown() {
+            let list = self.open_editors_list();
+            if list.contains(x, y) && x >= list.right() - SCROLLBAR_HIT {
+                let content = self.open_editors_max_scroll() + list.h;
+                let thumb = scrollbar_thumb(list, self.panels.open_editors.scroll, content)?;
+                return Some((Scrollbar::OpenEditors, grab(y, thumb.y, thumb.h)));
             }
         }
         // 大纲的符号列表。
@@ -1464,6 +1481,7 @@ pub(super) enum Target {
     GitPanel(crate::app::git::panel::PanelHit),
     /// 文件视图中大纲标题行的上沿。
     OutlineDivider,
+    OpenEditorsDivider,
     /// 文件树下方第几个插件收缩栏的上沿。
     SectionDivider(usize),
     /// 提交视图中提交历史、工作树或储藏区域的上沿分隔线。

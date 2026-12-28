@@ -171,11 +171,14 @@ impl App {
         } else if self.section_header_at(x, y).is_some() {
             MenuTarget::SectionHeader
         } else if self.layout.open_editors.contains(x, y)
-            && let Some(
-                crate::app::OpenEditorTarget::Row(id) | crate::app::OpenEditorTarget::Close(id),
-            ) = winc_layout::hit(&self.hits.open_editors, x, y)
+            && let Some(target) = winc_layout::hit(&self.hits.open_editors, x, y)
         {
-            MenuTarget::Tab(id)
+            match target {
+                crate::app::OpenEditorTarget::Header => MenuTarget::OpenEditorsHeader,
+                crate::app::OpenEditorTarget::Row(id) | crate::app::OpenEditorTarget::Close(id) => {
+                    MenuTarget::Tab(id)
+                }
+            }
         } else if self.terminal_new_context_target(x, y) {
             MenuTarget::TerminalShells
         } else if let Some((id, pane)) = self.terminal_tab_context_target(x, y) {
@@ -317,6 +320,17 @@ impl App {
                 .collect(),
             MenuTarget::OutlinePosition => (winc_config::OutlinePosition::ALL.into_iter())
                 .map(|position| MenuEntry::Item(MenuCommand::OutlinePosition(position), true))
+                .collect(),
+            MenuTarget::OpenEditorsPosition => (winc_config::OutlinePosition::ALL.into_iter())
+                .map(|position| MenuEntry::Item(MenuCommand::OpenEditorsPosition(position), true))
+                .collect(),
+            MenuTarget::FilesEncoding => winc_editor::encoding::CHOICES
+                .iter()
+                .enumerate()
+                .filter(|(_, (enc, _))| {
+                    !matches!(enc, winc_editor::Encoding::UnicodeEscapes { .. })
+                })
+                .map(|(i, _)| MenuEntry::Item(MenuCommand::FilesEncoding(i), true))
                 .collect(),
             MenuTarget::DefaultLanguage => {
                 document_language_menu(self.editor.languages(), false, &[], false)
@@ -679,6 +693,10 @@ impl App {
                     let sidebar = winc_config::OutlinePosition::Sidebar;
                     menu.push(MenuEntry::Item(MenuCommand::MoveOutline(sidebar), true));
                 }
+                if *tab == crate::app::AuxTab::OpenEditors {
+                    let sidebar = winc_config::OutlinePosition::Sidebar;
+                    menu.push(MenuEntry::Item(MenuCommand::MoveOpenEditors(sidebar), true));
+                }
                 menu
             }
             MenuTarget::OutlineHeader => [
@@ -690,6 +708,17 @@ impl App {
             .chain([
                 MenuEntry::Separator,
                 MenuEntry::Item(MenuCommand::ToggleOutline, true),
+            ])
+            .collect(),
+            MenuTarget::OpenEditorsHeader => [
+                winc_config::OutlinePosition::Bottom,
+                winc_config::OutlinePosition::Right,
+            ]
+            .into_iter()
+            .map(|position| MenuEntry::Item(MenuCommand::MoveOpenEditors(position), true))
+            .chain([
+                MenuEntry::Separator,
+                MenuEntry::Item(MenuCommand::ToggleOpenEditors, true),
             ])
             .collect(),
             MenuTarget::SectionHeader => vec![MenuEntry::Item(MenuCommand::ToggleOutline, true)],
@@ -1090,19 +1119,7 @@ impl App {
             MenuTarget::DebugVariable(value) => {
                 vec![MenuEntry::Item(MenuCommand::Copy, !value.is_empty())]
             }
-            MenuTarget::RunConfigs => {
-                // 各目录的配置之间以分隔线隔开。
-                let mut entries = Vec::new();
-                for (i, entry) in self.run.list.iter().enumerate() {
-                    if i > 0 && self.run.list[i - 1].folder != entry.folder {
-                        entries.push(MenuEntry::Separator);
-                    }
-                    entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
-                }
-                entries.push(MenuEntry::Separator);
-                entries.push(MenuEntry::Item(MenuCommand::RunEdit, true));
-                entries
-            }
+            MenuTarget::RunConfigs => self.run_config_menu_entries(MenuCommand::RunEdit),
             MenuTarget::SearchHistory(_) => {
                 let count = self.state.search_history.len().min(20);
                 if count == 0 {
@@ -1170,6 +1187,12 @@ impl App {
                             true,
                         ));
                     }
+                    if tab == crate::app::AuxTab::OpenEditors {
+                        entries.push(MenuEntry::Item(
+                            MenuCommand::MoveOpenEditors(winc_config::OutlinePosition::Sidebar),
+                            true,
+                        ));
+                    }
                     entries.push(MenuEntry::Separator);
                     entries.push(MenuEntry::Item(MenuCommand::TerminalMaximize, true));
                     entries
@@ -1184,6 +1207,22 @@ impl App {
                             ));
                             entries.push(MenuEntry::Separator);
                         }
+                    }
+                    if self.editor.root().is_some() {
+                        let edit_cmd = if self.run.has_explicit() {
+                            MenuCommand::RunEdit
+                        } else {
+                            MenuCommand::RunInit
+                        };
+                        if self.run.list.is_empty() {
+                            entries.push(MenuEntry::Item(edit_cmd, true));
+                        } else {
+                            entries.push(MenuEntry::Submenu(
+                                t!("terminal-run-menu").into(),
+                                self.run_config_menu_entries(edit_cmd),
+                            ));
+                        }
+                        entries.push(MenuEntry::Separator);
                     }
                     if !self.terminal.other_dock_in_use() {
                         entries.push(MenuEntry::Item(MenuCommand::TerminalPosition(false), true));
@@ -1432,6 +1471,8 @@ impl App {
                 | MenuTarget::TextWidth
                 | MenuTarget::SplitPreviewPosition
                 | MenuTarget::OutlinePosition
+                | MenuTarget::OpenEditorsPosition
+                | MenuTarget::FilesEncoding
                 | MenuTarget::DefaultLanguage
                 | MenuTarget::TerminalPosition
                 | MenuTarget::TerminalTabPosition
@@ -1470,6 +1511,8 @@ impl App {
             MenuTarget::TextWidth => Some(Setting::TextWidth),
             MenuTarget::SplitPreviewPosition => Some(Setting::SplitPreviewPosition),
             MenuTarget::OutlinePosition => Some(Setting::OutlinePosition),
+            MenuTarget::OpenEditorsPosition => Some(Setting::OpenEditorsPosition),
+            MenuTarget::FilesEncoding => Some(Setting::FilesEncoding),
             MenuTarget::DefaultLanguage => Some(Setting::DefaultLanguage),
             MenuTarget::TerminalPosition => Some(Setting::TerminalPosition),
             MenuTarget::TerminalTabPosition => Some(Setting::TerminalTabPosition),
@@ -1539,6 +1582,20 @@ impl App {
         }
         self.update_cursor_icon();
         self.request_redraw();
+    }
+
+    /// 生成运行配置菜单项（按目录分组并以分隔线隔开，末尾附编辑/初始化入口），供下拉菜单与「⋯ → 运行」复用。
+    fn run_config_menu_entries(&self, edit_cmd: MenuCommand) -> Vec<MenuEntry> {
+        let mut entries = Vec::new();
+        for (i, entry) in self.run.list.iter().enumerate() {
+            if i > 0 && self.run.list[i - 1].folder != entry.folder {
+                entries.push(MenuEntry::Separator);
+            }
+            entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
+        }
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Item(edit_cmd, true));
+        entries
     }
 
     /// 生成终端可选 Shell 与 SSH 终端菜单项，供右键「+」与「⋯ → 选择 Shell」复用。

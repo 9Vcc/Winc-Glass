@@ -13,6 +13,9 @@ impl App {
         if self.outline_tab_shown() && self.layout.outline.contains(x, y) {
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
+        if self.open_editors_tab_shown() && self.layout.open_editors.contains(x, y) {
+            return Some(hit(&self.hits.open_editors, x, y).map_or(Hover::None, Hover::OpenEditor));
+        }
         if self.debug_tab_shown() && self.debug_parts().body.contains(x, y) {
             return Some(hit(&self.hits.debug, x, y).map_or(Hover::None, Hover::Debug));
         }
@@ -522,6 +525,12 @@ impl App {
             self.click_outline(x, y);
             return true;
         }
+        if self.open_editors_tab_shown() && self.layout.open_editors.contains(x, y) {
+            if let Some(target) = hit(&self.hits.open_editors, x, y) {
+                self.press_open_editors(target);
+            }
+            return true;
+        }
         if self.debug_tab_shown() && self.debug_parts().body.contains(x, y) {
             self.press_debug(x, y);
             return true;
@@ -557,6 +566,14 @@ impl App {
                 return false;
             }
             if let Some(target) = hit(&self.hits.open_editors, x, y) {
+                if target == crate::app::OpenEditorTarget::Header {
+                    self.pointer.drag = Drag::AuxTab {
+                        tab: crate::app::AuxTab::OpenEditors,
+                        from: (x, y),
+                        moving: false,
+                    };
+                    return true;
+                }
                 self.press_open_editors(target);
             }
             return true;

@@ -203,6 +203,11 @@ pub struct Config {
     /// 大纲的位置：侧栏文件树的下方（默认），或编辑区下方、右侧的辅助栏中的一个标签。配置中
     /// 写作 `editor.outlinePosition`，取值为 `sidebar`、`bottom` 或 `right`。
     pub outline_position: Option<OutlinePosition>,
+    /// 显示「已打开」面板（当前打开的所有标签页），默认为否。
+    pub open_editors: Option<bool>,
+    /// 「已打开」的位置：侧栏文件树的下方（默认），或编辑区下方、右侧的辅助栏中的一个标签。
+    /// 配置中写作 `editor.openEditorsPosition`，取值为 `sidebar`、`bottom` 或 `right`。
+    pub open_editors_position: Option<OutlinePosition>,
     /// 何时显示空格和制表符，默认为选中时。
     pub render_whitespace: Option<RenderWhitespace>,
     /// 在行尾标出该行的换行符（LF、CRLF 或 CR），默认为否。
@@ -584,6 +589,10 @@ pub struct Config {
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。
     pub files_exclude: Option<Vec<String>>,
+    /// 新建文件的默认保存编码与打开非 UTF-8 文件时的首选解码编码（`files.encoding`，默认 `UTF-8`）。
+    pub files_encoding: Option<String>,
+    /// 打开非 UTF-8 文件时按顺序尝试无损解码的候选编码列表（`files.fallbackEncodings`）。
+    pub files_fallback_encodings: Option<Vec<String>>,
     /// 保存时是否删除行尾空白（`files.trimTrailingWhitespace`），默认为否；Markdown 文件不删，
     /// `.editorconfig` 写了的以它为准。
     pub files_trim_trailing_whitespace: Option<bool>,
@@ -602,6 +611,9 @@ pub struct Config {
     pub fix_on_save: Option<bool>,
     /// 保存时由语言服务器整理导入（在修复之后、格式化之前），默认为否。
     pub organize_imports_on_save: Option<bool>,
+    /// 保存时按 LSP 代码操作类别执行的操作（`format.codeActionsOnSave`）：顶层字符串项作用于全部
+    /// 语言，顶层对象项按语言 id 覆盖（如 `"javascript": { "source.removeUnusedImports.ts": "explicit" }`）。
+    pub code_actions_on_save: CodeActionsOnSave,
     /// 各语言的修复命令，键是语言的 id。
     ///
     /// 没写的语言自动选择工具，值为 [`NO_TOOL`] 的语言不修复。
@@ -770,6 +782,119 @@ pub enum FolderDrop {
 impl FolderDrop {
     /// 全部取值，按设置菜单中的顺序排列。
     pub const ALL: [Self; 3] = [Self::Ask, Self::Add, Self::Open];
+}
+
+/// 保存时代码操作的触发时机（`format.codeActionsOnSave` 的值）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeActionOnSave {
+    /// 仅手动保存时执行（`"explicit"`）。
+    Explicit,
+    /// 手动保存与自动保存时都执行（`"always"`）。
+    Always,
+    /// 禁用该操作（`"never"`），可覆盖全局或旧开关。
+    Never,
+}
+
+impl CodeActionOnSave {
+    /// 配置中的写法。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+
+    /// 按配置中的写法解析；不认识的返回 `None`。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "explicit" => Some(Self::Explicit),
+            "always" => Some(Self::Always),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+}
+
+/// `format.codeActionsOnSave`：全局按操作类别配置，以及按语言 id 覆盖。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CodeActionsOnSave {
+    /// 适用于全部语言的代码操作类别 → 触发时机。
+    pub global: BTreeMap<String, CodeActionOnSave>,
+    /// 按语言 id 覆盖：语言 id →（代码操作类别 → 触发时机）。
+    pub languages: BTreeMap<String, BTreeMap<String, CodeActionOnSave>>,
+}
+
+impl CodeActionsOnSave {
+    /// 既没有全局项也没有语言覆盖。
+    pub fn is_empty(&self) -> bool {
+        self.global.is_empty() && self.languages.is_empty()
+    }
+
+    /// 合并用户配置与项目配置在 `language` 下生效的 `codeActionsOnSave` 映射：
+    /// 用户全局 → 用户语言覆盖 → 项目全局 → 项目语言覆盖，后者覆盖前者。
+    pub fn resolve(
+        user: &Self,
+        project: Option<&Self>,
+        language: &str,
+    ) -> BTreeMap<String, CodeActionOnSave> {
+        let mut merged = user.global.clone();
+        if let Some(overrides) = user.languages.get(language) {
+            merged.extend(overrides.iter().map(|(k, &v)| (k.clone(), v)));
+        }
+        if let Some(project) = project {
+            merged.extend(project.global.iter().map(|(k, &v)| (k.clone(), v)));
+            if let Some(overrides) = project.languages.get(language) {
+                merged.extend(overrides.iter().map(|(k, &v)| (k.clone(), v)));
+            }
+        }
+        merged
+    }
+}
+
+/// 把配置中写的编码名（不区分大小写、容忍常见别名如 `utf8`、`gb2312`、`shift-jis`、`latin1`）
+/// 规范化为 `Encoding::from_key` 接受的标准名称；不认识的返回 `None`。
+pub fn canonical_encoding(input: &str) -> Option<&'static str> {
+    let key: String = input
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '_'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    match key.as_str() {
+        "utf8" => Some("UTF-8"),
+        "utf8bom" | "utf8withbom" => Some("UTF-8 BOM"),
+        "utf16le" => Some("UTF-16LE"),
+        "utf16be" => Some("UTF-16BE"),
+        "gb18030" => Some("gb18030"),
+        "gbk" | "gb2312" | "cp936" | "windows936" => Some("GBK"),
+        "big5" | "cp950" => Some("Big5"),
+        "shiftjis" | "sjis" | "cp932" | "windows31j" => Some("Shift_JIS"),
+        "eucjp" => Some("EUC-JP"),
+        "euckr" | "cp949" => Some("EUC-KR"),
+        "windows1252" | "cp1252" | "latin1" | "iso88591" => Some("windows-1252"),
+        "macintosh" | "macroman" => Some("macintosh"),
+        "windows1250" | "cp1250" => Some("windows-1250"),
+        "windows1251" | "cp1251" => Some("windows-1251"),
+        "koi8r" => Some("KOI8-R"),
+        "windows1253" | "cp1253" => Some("windows-1253"),
+        "windows1254" | "cp1254" | "iso88599" => Some("windows-1254"),
+        "windows1255" | "cp1255" => Some("windows-1255"),
+        "windows1256" | "cp1256" => Some("windows-1256"),
+        "windows1257" | "cp1257" => Some("windows-1257"),
+        "windows1258" | "cp1258" => Some("windows-1258"),
+        "windows874" | "cp874" | "iso885911" => Some("windows-874"),
+        _ => None,
+    }
+}
+
+/// 规范化 `files.fallbackEncodings` 中使用的非 UTF-8 候选编码名称；UTF-8/UTF-16 与不认识的名称返回 `None`。
+pub fn canonical_fallback_encoding(input: &str) -> Option<&'static str> {
+    let canonical = canonical_encoding(input)?;
+    if matches!(canonical, "UTF-8" | "UTF-8 BOM" | "UTF-16LE" | "UTF-16BE") {
+        return None;
+    }
+    Some(canonical)
 }
 
 /// 大纲的位置（`editor.outlinePosition`）。

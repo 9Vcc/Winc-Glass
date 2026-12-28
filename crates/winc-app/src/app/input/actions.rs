@@ -260,6 +260,8 @@ impl App {
             }
             CopyKeyPath => self.copy_key_path(),
             CopyReference => self.copy_reference(false),
+            CopyGitWebLink => self.copy_or_open_file_web_link(true),
+            OpenGitWebLink => self.copy_or_open_file_web_link(false),
             CopyAbsoluteReference => self.copy_reference(true),
             OpenInTerminal => {
                 let target = self.shortcut_target();
@@ -611,6 +613,7 @@ impl App {
 
             ToggleSidebar => self.toggle_sidebar(),
             CollapseAllFolders => self.run_tree_tool(winc_layout::TreeTool::CollapseAll),
+            ToggleHiddenFiles => self.toggle_hidden_files(),
             FocusSidebar => self.focus_sidebar(),
             ShowFiles => self.toggle_files(),
             IncreaseFontSize => self.step_font_size(Some(true)),
@@ -787,6 +790,7 @@ impl App {
             GitRevertChange => self.revert_change_at_caret(),
             ShowCommit => self.show_commit(),
             GitFocusChanges => self.focus_commit_list(),
+            ShowOpenEditors => self.show_open_editors(),
             ShowOutline => self.show_outline(),
             ToggleProblems => self.click_problems_button(),
             OpenInBrowser => self.open_in_browser(),
@@ -955,6 +959,7 @@ impl App {
             | Action::EditProjectSnippets
             | Action::OpenProjectConfigFile
             | Action::CollapseAllFolders
+            | Action::ToggleHiddenFiles
             | Action::NewFileInCurrentFolder
             | Action::NewFileInRoot
                 if self.editor.root().is_none() =>

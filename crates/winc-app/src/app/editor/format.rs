@@ -132,6 +132,12 @@ pub struct FormatState {
     receiver: Receiver<Outcome>,
     /// 分配给语言服务器格式化/修复请求的递增序号。
     next_lsp_token: u64,
+    /// 文档在保存流程中待顺序执行的 LSP `codeActionsOnSave` 操作队列：`(类别, 是否显式配置)`。
+    code_actions: std::collections::HashMap<DocumentId, std::collections::VecDeque<(String, bool)>>,
+    /// 正在以自动保存方式执行 `codeActionsOnSave` 的文档集合（完成后静默写盘，不触发格式化）。
+    auto_saves: std::collections::HashSet<DocumentId>,
+    /// 本轮手动保存中 `Task::Fix` 已通过 LSP 执行了 `source.fixAll` 的文档集合，用于避免重复执行。
+    lsp_fix_ran: std::collections::HashSet<DocumentId>,
 }
 
 /// 送去格式化时的文档快照，用于校验结果返回时文档是否已被修改。
@@ -152,8 +158,9 @@ struct Running {
     id: DocumentId,
     /// 任务种类：格式化或修复。
     task: Task,
-    /// 是否为保存时的整理导入：与修复同样应用代码操作，此时 `task` 为 [`Task::Fix`]。
-    organize: bool,
+    /// 当前正在执行的保存时代码操作类别（如 `source.organizeImports`、`source.removeUnusedImports.ts`）；
+    /// 普通格式化或 `Task::Fix` 时为 `None`。
+    code_action: Option<String>,
     /// 送去格式化时的内容快照。
     ///
     /// 结果返回时文档内容已变化则不应用结果。
@@ -188,6 +195,9 @@ impl FormatState {
             sender,
             receiver,
             next_lsp_token: 0,
+            code_actions: std::collections::HashMap::new(),
+            auto_saves: std::collections::HashSet::new(),
+            lsp_fix_ran: std::collections::HashSet::new(),
         }
     }
 }
@@ -438,11 +448,11 @@ impl App {
         host_command(&self.config, task, language, host).cloned()
     }
 
-    /// 是否需要在保存（`⌘S`）前先修复、整理导入或格式化文档 `id`。
+    /// 是否需要在保存（`⌘S`）前先修复、执行 `codeActionsOnSave` 或格式化文档 `id`。
     pub(in crate::app) fn prepares_on_save(&mut self, id: DocumentId) -> bool {
         let project = self.project_format();
         self.on_save_with(project.as_ref(), Task::Fix, id)
-            || self.organizes_on_save(project.as_ref(), id)
+            || self.has_save_code_actions(project.as_ref(), id)
             || self.on_save_with(project.as_ref(), Task::Format, id)
     }
 
@@ -546,10 +556,13 @@ impl App {
         self.local_project(&root)
     }
 
-    /// 执行保存时的修复、整理导入和格式化，之后保存。
+    /// 执行保存时的修复、`codeActionsOnSave` 和格式化，之后保存。
     ///
-    /// 先修复，再整理导入（前两步之后可能需要重新排版），最后格式化。全部完成或无法执行后再保存。
+    /// 先修复，再按确定顺序执行 `codeActionsOnSave`（含整理导入），最后格式化。全部完成或无法执行后再保存。
     pub(in crate::app) fn format_then_save(&mut self, id: DocumentId) {
+        self.format.auto_saves.remove(&id);
+        self.format.lsp_fix_ran.remove(&id);
+        self.format.code_actions.remove(&id);
         if self.on_save(Task::Fix, id) {
             if let Err(e) = self.start(Task::Fix, id, true, None) {
                 self.save_step_done(Task::Fix, id, note_for(Task::Fix, e));
@@ -561,13 +574,13 @@ impl App {
 
     /// 处理保存前某一步的结束（完成或未能执行），`note` 为保存后要显示的提示。
     ///
-    /// 修复后继续整理导入和格式化，最后执行保存。
+    /// 修复后继续执行 `codeActionsOnSave` 队列和格式化，最后执行保存。
     fn save_step_done(&mut self, task: Task, id: DocumentId, note: Option<String>) {
         if let Some(note) = note {
             self.format.notes.push((id, note));
         }
         match task {
-            Task::Fix if self.organize_imports(id) => {}
+            Task::Fix if self.start_save_code_actions(id) => {}
             Task::Fix => self.format_or_save(id),
             Task::Format => self.save_with_notes(id),
         }
@@ -590,6 +603,10 @@ impl App {
 
     /// 文档 `id` 已有任务在进行时返回 `true`，`save` 为 `true` 时该任务完成后继续保存。
     fn join_task(&mut self, id: DocumentId, save: bool) -> bool {
+        if save {
+            // 若用户手动按下 ⌘S 接管了自动保存中的代码操作，升级为完整手动保存。
+            self.format.auto_saves.remove(&id);
+        }
         if let Some(running) = self.format.running.iter_mut().find(|r| r.id == id) {
             running.save |= save;
             return true;
@@ -697,7 +714,10 @@ impl App {
                 server = has_signs(task, language.id);
                 let step = lsp::task_step(task);
                 let selected = range.as_ref().map(FormatRange::chars);
-                if !server && self.start_lsp_task(step, id, sent.clone(), save, selected, None) {
+                if !server
+                    && !(save && task == Task::Fix && self.fix_all_disabled_on_save(id))
+                    && self.start_lsp_task(step, id, sent.clone(), save, selected, None, None)
+                {
                     return Ok(());
                 }
             }
@@ -824,7 +844,7 @@ impl App {
                 self.format.running.push(Running {
                     id,
                     task,
-                    organize: false,
+                    code_action: None,
                     source: RunningSource::Rope(sent.clone()),
                     save,
                     partial: plan.is_restricted(),
@@ -854,7 +874,7 @@ impl App {
                 self.format.running.push(Running {
                     id,
                     task,
-                    organize: false,
+                    code_action: None,
                     source: RunningSource::Large {
                         revision,
                         line_ending,
@@ -1035,8 +1055,8 @@ impl App {
             return;
         };
         let running = self.format.running.remove(index);
-        if running.organize {
-            return self.imports_organized(id, running.source, result);
+        if let Some(kind) = running.code_action {
+            return self.save_code_action_done(id, &kind, running.source, result);
         }
         let task = running.task;
 
@@ -1218,6 +1238,7 @@ impl App {
     /// 保存失败时只提示保存的错误。关闭标签或退出的流程正在等待本次保存时，保存成功后继续关闭，
     /// 保存失败则放弃整个关闭流程（处理方式同直接保存失败）。
     fn save_with_notes(&mut self, id: DocumentId) {
+        self.format.lsp_fix_ran.remove(&id);
         // 等待的是哪个文档由提示记着：另一个文档的保存不能取走它。
         let awaited = |prompt: &mut SavePrompt| prompt.dirty.first().is_some_and(|d| d.0 == id);
         let closing = self.format.then_close.take_if(awaited);
@@ -1303,6 +1324,9 @@ impl App {
         }
         self.format.planning.retain(|(d, _)| *d != id);
         self.format.notes.retain(|(d, _)| *d != id);
+        self.format.code_actions.remove(&id);
+        self.format.auto_saves.remove(&id);
+        self.format.lsp_fix_ran.remove(&id);
         // 等着这个文档保存的关闭流程一并放弃，否则之后的关闭请求都会被当作仍在进行。
         (self.format.then_close).take_if(|prompt| prompt.dirty.first().is_some_and(|d| d.0 == id));
     }
@@ -1316,6 +1340,9 @@ impl App {
         }
         self.format.planning.clear();
         self.format.notes.clear();
+        self.format.code_actions.clear();
+        self.format.auto_saves.clear();
+        self.format.lsp_fix_ran.clear();
     }
 
     /// 文档 `id` 是否正在格式化（修复），包括正在后台选择工具。
@@ -1328,7 +1355,12 @@ impl App {
     pub(crate) fn format_in_progress(&self) -> Option<&'static str> {
         let running = self.format.running.iter().find(|r| r.shown)?;
         Some(match running.task {
-            _ if running.organize => t!("workspace-status-organizing-imports"),
+            _ if running.code_action.as_deref().is_some_and(|k| {
+                winc_lsp::code_action_kind_within(k, "source.organizeImports")
+            }) =>
+            {
+                t!("workspace-status-organizing-imports")
+            }
             Task::Format => t!("workspace-status-formatting"),
             Task::Fix => t!("workspace-status-fixing"),
         })

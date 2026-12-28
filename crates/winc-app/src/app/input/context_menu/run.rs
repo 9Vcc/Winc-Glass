@@ -247,11 +247,17 @@ impl App {
             MenuTarget::AuxTab(tab) => match command {
                 MenuCommand::MoveAuxTabs(right) => self.move_aux_tab(tab, right),
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
+                MenuCommand::MoveOpenEditors(position) => self.set_open_editors_position(position),
                 _ => {}
             },
             MenuTarget::OutlineHeader | MenuTarget::SectionHeader => match command {
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
                 MenuCommand::ToggleOutline => self.toggle_outline_setting(),
+                _ => {}
+            },
+            MenuTarget::OpenEditorsHeader => match command {
+                MenuCommand::MoveOpenEditors(position) => self.set_open_editors_position(position),
+                MenuCommand::ToggleOpenEditors => self.toggle_open_editors_visible(),
                 _ => {}
             },
             MenuTarget::TerminalTab(id, pane) => {
@@ -579,6 +585,18 @@ impl App {
                     self.set_update_source(source);
                 }
             }
+            MenuTarget::OpenEditorsPosition => {
+                if let MenuCommand::OpenEditorsPosition(position) = command {
+                    self.set_open_editors_position(position);
+                }
+            }
+            MenuTarget::FilesEncoding => {
+                if let MenuCommand::FilesEncoding(i) = command
+                    && let Some(&(enc, _)) = winc_editor::encoding::CHOICES.get(i)
+                {
+                    self.set_files_encoding(enc);
+                }
+            }
             MenuTarget::TextWidth => {
                 if let MenuCommand::TextWidth(i) = command
                     && let Some(&width) = winc_config::TextWidth::ALL.get(i)
@@ -853,6 +871,11 @@ impl App {
             MenuTarget::TerminalMore(dock, shown_aux) => match command {
                 MenuCommand::NewTerminalShell(i) => self.new_terminal_with_shell(i),
                 MenuCommand::NewSshTerminal => self.open_terminal_host_picker(),
+                MenuCommand::RunSelect(i) => {
+                    self.select_run_config(i);
+                    self.run_current_config();
+                }
+                MenuCommand::RunEdit | MenuCommand::RunInit => self.edit_run_configs(),
                 MenuCommand::TerminalPosition(right) => self.set_terminal_position(right),
                 MenuCommand::TerminalTabPosition(right) => self.set_terminal_tab_position(right),
                 MenuCommand::MoveAuxTabs(right) => {
@@ -861,6 +884,7 @@ impl App {
                     }
                 }
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
+                MenuCommand::MoveOpenEditors(position) => self.set_open_editors_position(position),
                 MenuCommand::SplitTerminal(axis) => self.split_terminal(axis),
                 MenuCommand::TerminalMaximize => self.toggle_terminal_maximized_dock(dock),
                 MenuCommand::MoveTerminalToDock(_) => self.move_terminal_to_other_dock(),
@@ -886,6 +910,7 @@ impl App {
             }
             MenuTarget::TreeTools => match command {
                 MenuCommand::ToggleOpenEditors => self.toggle_open_editors_visible(),
+                MenuCommand::ToggleHiddenFiles => self.toggle_hidden_files(),
                 MenuCommand::ToggleOutlineSection => {
                     self.settings_toggle(winc_layout::Setting::Outline);
                 }
@@ -1124,6 +1149,8 @@ impl App {
             MenuCommand::ListBookmarks => self.list_bookmarks(),
             MenuCommand::ToggleBreakpoint => self.toggle_breakpoint(None),
             MenuCommand::CopyReference => self.copy_reference(false),
+            MenuCommand::CopyGitWebLink => self.copy_or_open_file_web_link(true),
+            MenuCommand::OpenGitWebLink => self.copy_or_open_file_web_link(false),
             _ => {}
         }
     }

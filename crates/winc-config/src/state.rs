@@ -171,6 +171,12 @@ pub struct State {
     pub search_history: Vec<String>,
     /// 搜索结果面板上次拖拽停靠的一侧：`Some(true)` 为右侧，`Some(false)` 为底部，未拖动过时为 `None`。
     pub search_panel_right: Option<bool>,
+    /// 搜索是否区分大小写（上次用户选择，默认 `false`，跨重启保留）。
+    pub search_case_sensitive: bool,
+    /// 搜索是否全字匹配（上次用户选择，默认 `false`，跨重启保留）。
+    pub search_whole_word: bool,
+    /// 搜索是否使用正则表达式（上次用户选择，默认 `false`，跨重启保留）。
+    pub search_regex: bool,
     /// 提交前检查这次新增的内容里有没有 TODO、FIXME，有时先确认。所有窗口和仓库共用。
     pub commit_check_todo: bool,
     /// 提交前用格式化工具整理要提交的文件。所有窗口和仓库共用。
@@ -186,6 +192,9 @@ pub struct State {
     pub favorite_branches: BTreeMap<PathBuf, Vec<(bool, String)>>,
     /// 各仓库的自定义本地变更列表与勾选式提交下的勾选状态；键为仓库根目录，仅保存在本机。
     pub changelists: BTreeMap<PathBuf, RepoChangelists>,
+    /// 文件树是否隐藏以 `.` 开头的隐藏文件与目录；默认显示（`false`），仅作用于文件树视图，
+    /// 不改变 `files.exclude`。所有窗口共用，下次启动沿用。
+    pub hide_hidden_files: bool,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
     pub pdf_thumbnails_hidden: bool,
     /// 深色主题下 PDF 预览是否保持页面原色（白底原图，避免照片反色失真）；默认按深色主题重着色。
@@ -678,9 +687,17 @@ impl State {
             .map(str::to_owned)
             .collect();
         state.search_panel_right = root.get("searchPanelRight").and_then(Json::as_bool);
+        state.search_case_sensitive =
+            root.get("searchCaseSensitive").and_then(Json::as_bool) == Some(true);
+        state.search_whole_word = root.get("searchWholeWord").and_then(Json::as_bool) == Some(true);
+        state.search_regex = root.get("searchRegex").and_then(Json::as_bool) == Some(true);
         state.commit_check_todo = root.get("commitCheckTodo").and_then(Json::as_bool) == Some(true);
         state.commit_reformat = root.get("commitReformat").and_then(Json::as_bool) == Some(true);
         state.commit_fix = root.get("commitFix").and_then(Json::as_bool) == Some(true);
+        state.hide_hidden_files = root
+            .get("hideHiddenFiles")
+            .and_then(Json::as_bool)
+            .unwrap_or(false);
         state.pdf_thumbnails_hidden = root
             .get("pdfThumbnailsHidden")
             .and_then(Json::as_bool)
@@ -925,6 +942,15 @@ impl State {
         if let Some(right) = self.search_panel_right {
             fields.push(("searchPanelRight", Json::Bool(right)));
         }
+        if self.search_case_sensitive {
+            fields.push(("searchCaseSensitive", Json::Bool(true)));
+        }
+        if self.search_whole_word {
+            fields.push(("searchWholeWord", Json::Bool(true)));
+        }
+        if self.search_regex {
+            fields.push(("searchRegex", Json::Bool(true)));
+        }
         if self.commit_check_todo {
             fields.push(("commitCheckTodo", Json::Bool(true)));
         }
@@ -933,6 +959,9 @@ impl State {
         }
         if self.commit_fix {
             fields.push(("commitFix", Json::Bool(true)));
+        }
+        if self.hide_hidden_files {
+            fields.push(("hideHiddenFiles", Json::Bool(true)));
         }
         if self.pdf_thumbnails_hidden {
             fields.push(("pdfThumbnailsHidden", Json::Bool(true)));

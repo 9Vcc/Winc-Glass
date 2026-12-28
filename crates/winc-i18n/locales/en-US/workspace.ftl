@@ -31,6 +31,7 @@ workspace-sidebar-search = Search
 workspace-outline-title = Outline
 workspace-outline-show = Show Outline
 workspace-open-editors = Open Editors
+workspace-show-hidden-files = Show Hidden Files
 workspace-aux-move-bottom = Move to Terminal
 workspace-aux-move-right = Move to Right Panel
 workspace-aux-show-bottom = Show Terminal

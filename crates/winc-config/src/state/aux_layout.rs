@@ -26,6 +26,8 @@ pub struct AuxSession {
 pub enum AuxKind {
     /// 大纲。
     Outline,
+    /// 已打开的编辑器。
+    OpenEditors,
     /// 「搜索」标签，列出查找结果。
     Search,
     /// 书签。
@@ -33,11 +35,17 @@ pub enum AuxKind {
 }
 
 impl AuxKind {
-    const ALL: [AuxKind; 3] = [AuxKind::Outline, AuxKind::Search, AuxKind::Bookmarks];
+    const ALL: [AuxKind; 4] = [
+        AuxKind::Outline,
+        AuxKind::OpenEditors,
+        AuxKind::Search,
+        AuxKind::Bookmarks,
+    ];
 
     fn key(self) -> &'static str {
         match self {
             AuxKind::Outline => "outline",
+            AuxKind::OpenEditors => "openEditors",
             AuxKind::Search => "search",
             AuxKind::Bookmarks => "bookmarks",
         }
@@ -176,7 +184,7 @@ pub(super) fn read_aux(s: &BTreeMap<String, Json>) -> Option<AuxSession> {
             Some((AuxKind::from_key(kind)?, flag(t, "right")))
         })
         .filter(|&(kind, _)| match kind {
-            AuxKind::Outline => false,
+            AuxKind::Outline | AuxKind::OpenEditors => false,
             AuxKind::Search => search.is_some(),
             AuxKind::Bookmarks => true,
         })

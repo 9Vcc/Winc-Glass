@@ -1096,6 +1096,10 @@ impl App {
     ) {
         let id = self.editor.allocate_id();
         let mut doc = winc_editor::Document::empty(id);
+        let default_enc = self.editor.default_encoding();
+        if default_enc != winc_editor::encoding::Encoding::Utf8 && default_enc.writable() {
+            doc.encoding = default_enc;
+        }
         doc.replace_text_range(0..0, text, Selection::point(0));
         if let Some(rope) = doc.text().rope() {
             doc.line_ending = winc_core::text::LineEnding::detect(rope);
@@ -1304,7 +1308,11 @@ impl App {
                 continue;
             }
             self.deleted_told.remove(&id);
-            if candidate && doc.can_save_quietly() && !self.is_formatting(id) {
+            if candidate
+                && doc.can_save_quietly()
+                && !self.is_formatting(id)
+                && !self.start_auto_save_code_actions(id)
+            {
                 self.write_document_with(id, None, true, true);
             }
         }

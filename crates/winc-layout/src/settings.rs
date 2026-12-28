@@ -161,6 +161,10 @@ pub enum Setting {
     Outline,
     /// 大纲的位置：侧栏文件视图的底部，或编辑区右侧（`editor.outlinePosition`）。
     OutlinePosition,
+    /// 已打开的编辑器：当前打开的所有标签页列表（`editor.openEditors`）。
+    OpenEditors,
+    /// 「已打开」的位置：侧栏文件视图底部，或辅助栏标签（`editor.openEditorsPosition`）。
+    OpenEditorsPosition,
     /// 显示行号。
     LineNumbers,
     /// 差异单栏显示。
@@ -237,6 +241,10 @@ pub enum Setting {
     ExpandLongNames,
     /// 文件树、快速打开和全局搜索排除的条目（`files.exclude`）。
     FilesExclude,
+    /// 新建文件的默认编码与非 UTF-8 文件的首选解码编码（`files.encoding`）。
+    FilesEncoding,
+    /// 打开非 UTF-8 文件时按顺序尝试无损解码的候选编码列表（`files.fallbackEncodings`）。
+    FilesFallbackEncodings,
     /// 切换、打开文件时在文件树中定位该文件。
     AutoReveal,
     /// 在文件树中拖动移动文件或目录前确认（`tree.confirmDragAndDrop`）。

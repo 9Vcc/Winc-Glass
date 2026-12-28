@@ -924,6 +924,10 @@ pub fn editor_menu(
         menu.push(Item(PastePlain, editable));
     }
     menu.push(Item(CopyReference, true));
+    if in_repo {
+        menu.push(Item(CopyGitWebLink, true));
+        menu.push(Item(OpenGitWebLink, true));
+    }
     menu
 }
 

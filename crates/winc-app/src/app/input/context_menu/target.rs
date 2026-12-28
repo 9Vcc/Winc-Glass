@@ -45,6 +45,8 @@ pub enum MenuTarget {
     SearchDock(usize),
     /// 文件树下方大纲的标题行。
     OutlineHeader,
+    /// 「已打开的编辑器」的标题行。
+    OpenEditorsHeader,
     /// 文件树下方插件收缩栏的标题行。
     SectionHeader,
     /// 文件树中的一项，`None` 表示空白处，即根目录。
@@ -129,6 +131,10 @@ pub enum MenuTarget {
     SplitPreviewPosition,
     /// 设置中「大纲位置」的选项菜单。
     OutlinePosition,
+    /// 设置中「已打开的编辑器位置」的选项菜单。
+    OpenEditorsPosition,
+    /// 设置中「默认编码」的选项菜单。
+    FilesEncoding,
     /// 设置中「新建文件的默认语言」的选项菜单：纯文本和全部语言。
     DefaultLanguage,
     /// 设置的终端页中的「默认 Shell」。

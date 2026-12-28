@@ -1156,6 +1156,7 @@ impl App {
         self.bars.search.regex = true;
         self.bars.search.case_sensitive = !query.ignore_case;
         self.bars.search.whole_word = false;
+        self.bars.find.vim_highlighted = true;
         self.bars.find.input.set_text(&query.regex);
         self.bars.find.filter_key = None;
     }

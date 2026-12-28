@@ -653,6 +653,15 @@ impl Git {
             .cloned()
             .ok_or_else(|| winc_i18n::t!("git-no-remote").to_owned())
     }
+
+    /// 列出仓库 `root` 配置的所有远程名称与地址。
+    ///
+    /// # Errors
+    ///
+    /// `git` 执行失败或被取消时返回说明。
+    pub fn remote_urls(&self, root: &Path, cancel: &Cancel) -> Result<Vec<Remote>, String> {
+        self.remote_list(root, cancel).map(|(_, remotes)| remotes)
+    }
 }
 
 mod blobs;

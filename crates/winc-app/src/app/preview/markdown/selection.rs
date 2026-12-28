@@ -240,6 +240,47 @@ impl App {
         (!text.is_empty()).then_some(text)
     }
 
+    /// 若只读 Markdown 预览中的选区包含渲染后的表格，返回兼容 Word / `PowerPoint` 的富文本 HTML 表格。
+    pub(crate) fn markdown_selected_table_html(&self) -> Option<String> {
+        let (a, b) = self.preview.markdown.selection?;
+        let (from, to) = (a.min(b), a.max(b));
+        if from == to {
+            return None;
+        }
+        let layout = self.preview.markdown.layout.as_ref()?;
+        let parsed = self.preview.markdown.parsed.as_ref()?;
+        if layout.blocks.len() != parsed.blocks.len() || parsed.blocks.is_empty() {
+            return None;
+        }
+        let first = layout
+            .starts
+            .partition_point(|&s| s <= from)
+            .saturating_sub(1)
+            .min(parsed.blocks.len() - 1);
+        let last = layout
+            .starts
+            .partition_point(|&s| s < to)
+            .saturating_sub(1)
+            .min(parsed.blocks.len() - 1);
+        if first == last
+            && let winc_preview::markdown::Block::Table(aligns, rows, head) = &parsed.blocks[first]
+        {
+            let block_start = layout.starts[first];
+            return winc_preview::markdown::to_html::table_selection_to_html(
+                aligns,
+                rows,
+                *head,
+                from.saturating_sub(block_start),
+                to.saturating_sub(block_start),
+            );
+        }
+        let visible: Vec<_> = (first..=last)
+            .filter(|&i| layout.blocks[i].block.chars > 0)
+            .map(|i| parsed.blocks[i].clone())
+            .collect();
+        winc_preview::markdown::to_html::blocks_to_rich_table_html(&visible)
+    }
+
     /// 返回预览中选区覆盖的 Markdown 原文；没有选中、文档无源码（docx/EPUB/阅读标签）或解析
     /// 尚未匹配当前文档时返回 `None`。
     pub(crate) fn markdown_selected_source(&self) -> Option<String> {

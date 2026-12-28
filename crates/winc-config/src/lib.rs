@@ -21,11 +21,12 @@ mod version;
 
 pub use config::{
     AiProtocol, AutoPair, AutoPairs, AutoSave, BackgroundFit, Backup, BracketGuides,
-    CommandConflict, Config, ConfigFile, CursorStyle, ENVIRONMENT_SELECT, FolderDrop, ForwardPort,
-    Imported, LogPlacement, LspServer, NO_TOOL, OptionAsMeta, OutlinePosition, PathSeparator,
-    PullMode, RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret, SplitPosition,
-    StartupView, TerminalRightClick, TextWidth, ThemeChoice, TreeSortOrder, UpdateSource,
-    VimClipboard, VimMapMode, VimMapping, WorktreeOpen, add_settings_sections, config_path,
+    CodeActionOnSave, CodeActionsOnSave, CommandConflict, Config, ConfigFile, CursorStyle,
+    ENVIRONMENT_SELECT, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer, NO_TOOL,
+    OptionAsMeta, OutlinePosition, PathSeparator, PullMode, RemoteHost, RenderWhitespace, Saved,
+    SearchStyle, SmoothCaret, SplitPosition, StartupView, TerminalRightClick, TextWidth,
+    ThemeChoice, TreeSortOrder, UpdateSource, VimClipboard, VimMapMode, VimMapping, WorktreeOpen,
+    add_settings_sections, canonical_encoding, canonical_fallback_encoding, config_path,
     export_config, import_config, move_server_options, plugins_dir, project_config_path,
     server_settings_span, themes_dir,
 };

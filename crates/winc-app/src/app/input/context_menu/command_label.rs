@@ -47,6 +47,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CopyFileName => t!("cmd-copy-file-name"),
         MenuCommand::CopyAsPrompt => t!("menu-copy-as-prompt"),
         MenuCommand::CopyReference => t!("cmd-copy-reference"),
+        MenuCommand::CopyGitWebLink => t!("cmd-copy-git-web-link"),
+        MenuCommand::OpenGitWebLink => t!("cmd-open-git-web-link"),
         MenuCommand::Rename => t!("cmd-rename-file"),
         MenuCommand::Delete => t!("cmd-delete-file"),
         MenuCommand::Download => t!("menu-download"),
@@ -113,6 +115,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
         MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
         MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
+        MenuCommand::RunInit => t!("terminal-run-init"),
         MenuCommand::LspStart => t!("cmd-lsp-start"),
         MenuCommand::LspStop => t!("cmd-lsp-stop"),
         MenuCommand::LspRestart => t!("cmd-lsp-restart"),
@@ -161,6 +164,11 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         }
         MenuCommand::OutlinePosition(position) => winc_layout::outline_position_label(position),
         MenuCommand::MoveOutline(position) => winc_layout::outline_move_label(position),
+        MenuCommand::OpenEditorsPosition(position) => winc_layout::outline_position_label(position),
+        MenuCommand::MoveOpenEditors(position) => winc_layout::outline_move_label(position),
+        MenuCommand::FilesEncoding(i) => winc_editor::encoding::CHOICES
+            .get(i)
+            .map_or("", |(_, name)| name),
         MenuCommand::ToggleOutline => t!("workspace-outline-show"),
         MenuCommand::MoveAuxTabs(true) => t!("workspace-aux-move-right"),
         MenuCommand::MoveAuxTabs(false) => t!("workspace-aux-move-bottom"),
@@ -293,6 +301,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),
         MenuCommand::TreeCollapseAll => t!("menu-tree-collapse-all"),
         MenuCommand::ToggleOpenEditors => t!("workspace-open-editors"),
+        MenuCommand::ToggleHiddenFiles => t!("workspace-show-hidden-files"),
         MenuCommand::ToggleOutlineSection => t!("workspace-outline-title"),
         MenuCommand::TreeLocate => t!("menu-tree-locate"),
         MenuCommand::TreeFilter => t!("menu-tree-filter"),

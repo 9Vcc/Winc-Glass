@@ -139,6 +139,10 @@ pub enum Action {
     /// 将文件树中选中的文件或目录复制为提示词。
     CopyAsPrompt,
     CopyReference,
+    /// 复制当前文件及选中行在远程仓库中的网页链接（`HEAD` 永久链接）。
+    CopyGitWebLink,
+    /// 在浏览器中打开当前文件及选中行在远程仓库中的网页。
+    OpenGitWebLink,
     CopyAbsoluteReference,
     RevealInFinder,
     CopyActivePath,
@@ -352,10 +356,14 @@ pub enum Action {
     FindInFolder,
     /// 折叠文件树中的所有已展开目录。
     CollapseAllFolders,
+    /// 显示或隐藏文件树中以 `.` 开头的隐藏文件。
+    ToggleHiddenFiles,
 
     ToggleSidebar,
     FocusSidebar,
     ShowFiles,
+    /// 显示或隐藏「已打开」列表。
+    ShowOpenEditors,
     ShowOutline,
     /// 显示或隐藏问题面板。
     ToggleProblems,

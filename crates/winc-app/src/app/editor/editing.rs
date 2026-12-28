@@ -625,6 +625,16 @@ impl App {
             Some(html) => self.clipboard.set_html(html, text, whole_line),
             None => self.clipboard.set_text(text, whole_line),
         };
+        self.finish_clipboard_write(written)
+    }
+
+    /// 同时把富文本 `html` 和纯文本回退 `text` 写入剪贴板（用于只读 Markdown 预览复制表格）。
+    pub(in crate::app) fn set_clipboard_rich_html(&mut self, text: String, html: String) -> bool {
+        let written = self.clipboard.set_rich_html(html, text);
+        self.finish_clipboard_write(written)
+    }
+
+    fn finish_clipboard_write(&mut self, written: bool) -> bool {
         if written {
             self.forget_remote_copy();
         } else {
@@ -701,10 +711,15 @@ impl App {
             self.copy_table();
             return;
         }
-        // 预览中只复制选中的文字（预览只读，剪切也只复制）。
+        // 预览中只复制选中的文字（预览只读，剪切也只复制）；若选区包含表格，同时写入富文本 HTML。
         if self.markdown_focused() {
             if let Some(text) = self.markdown_selected_text() {
-                self.set_clipboard(text, false);
+                match self.markdown_selected_table_html() {
+                    Some(html) => {
+                        self.set_clipboard_rich_html(text, html);
+                    }
+                    None => self.set_clipboard(text, false),
+                }
                 self.flash(t!("editor-selection-copied"));
             }
             return;
@@ -743,7 +758,12 @@ impl App {
             content.push_str(doc.line_ending.as_str());
         }
 
-        let html = self.build_copy_html(&[range], content.len());
+        let html = if self.markdown_live() {
+            winc_preview::markdown::to_html::markdown_source_table_html(&content)
+                .or_else(|| self.build_copy_html(&[range], content.len()))
+        } else {
+            self.build_copy_html(&[range], content.len())
+        };
         if self.set_clipboard_code(content, html, whole_line) && cut {
             self.run(if whole_line {
                 Command::DeleteLine

@@ -994,6 +994,11 @@ impl App {
             self.flash(t!("editor-open-folder-first"));
             return;
         }
+        self.panels.global.saved_options.get_or_insert((
+            self.panels.global.case_sensitive,
+            self.panels.global.whole_word,
+            self.panels.global.regex,
+        ));
         self.panels.global.case_sensitive = true;
         self.panels.global.whole_word = true;
         self.panels.global.regex = false;

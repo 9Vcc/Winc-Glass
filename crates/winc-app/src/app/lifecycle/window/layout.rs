@@ -97,6 +97,7 @@ impl App {
         self.place_git_and_plugin_panels();
         self.place_terminal();
         self.place_docked_outline();
+        self.place_docked_open_editors();
         self.place_window_controls();
         self.place_panes();
         // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。
@@ -136,9 +137,9 @@ impl App {
             self.layout.picker.y = bottom - self.layout.picker.h;
         }
 
-        self.place_open_editors();
         self.place_sections();
         self.place_outline();
+        self.place_open_editors();
         self.place_tree_filter();
         // 搜索和插件页面有自己的内容，不能命中工作区文件树原来的区域。
         if matches!(

@@ -141,7 +141,10 @@ impl App {
             return Some(self.state.commit_fix);
         }
         if command == MenuCommand::ToggleOpenEditors {
-            return Some(self.panels.open_editors.visible);
+            return Some(self.open_editors_enabled());
+        }
+        if command == MenuCommand::ToggleHiddenFiles {
+            return Some(!self.state.hide_hidden_files);
         }
         if command == MenuCommand::ToggleOutlineSection {
             return Some(self.config.outline != Some(false));
@@ -369,6 +372,20 @@ impl App {
             MenuCommand::ToggleOutline => self.config.outline != Some(false),
             MenuCommand::OutlinePosition(position) => {
                 self.config.outline_position.unwrap_or_default() == position
+            }
+            MenuCommand::OpenEditorsPosition(position) => {
+                self.config.open_editors_position.unwrap_or_default() == position
+            }
+            MenuCommand::FilesEncoding(i) => {
+                let current = self
+                    .config
+                    .files_encoding
+                    .as_deref()
+                    .and_then(winc_editor::Encoding::from_key)
+                    .unwrap_or(winc_editor::Encoding::Utf8);
+                winc_editor::encoding::CHOICES
+                    .get(i)
+                    .is_some_and(|(enc, _)| *enc == current)
             }
             MenuCommand::TerminalPosition(right) => self.terminal_right() == right,
             MenuCommand::TerminalTabPosition(right) => {

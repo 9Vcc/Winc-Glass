@@ -69,15 +69,16 @@ pub(super) enum Lane {
 }
 
 /// 语言服务器格式化、全文修复或整理导入任务所处的阶段。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) enum LspTaskStep {
     /// 直接格式化全文或选区（`textDocument/formatting`、`textDocument/rangeFormatting`）。
     Format,
     /// 查询作用于全文的一类代码操作（`textDocument/codeAction`），以 `only` 限定为所带的类别，
-    /// 例如 `source.fixAll`。
-    Source(&'static str),
+    /// 例如 `source.fixAll`；第二项表示该类别是否来自用户显式配置的 `format.codeActionsOnSave`
+    /// （为 `true` 时允许对仅声明 `codeActionProvider: true`、未列 `codeActionKinds` 的服务器尝试请求）。
+    Source(String, bool),
     /// 延迟获取所选操作的编辑内容（`codeAction/resolve`），带有查询时的类别。
-    ResolveSource(&'static str),
+    ResolveSource(String),
 }
 
 /// 收到应答后要执行的操作。
@@ -214,7 +215,7 @@ impl Feature {
             }
             Self::Hover => Mode::Stream,
             Self::FormatTask {
-                step: LspTaskStep::Format | LspTaskStep::Source(_),
+                step: LspTaskStep::Format | LspTaskStep::Source(..),
                 ..
             }
             | Self::Signature
@@ -1124,7 +1125,7 @@ fn unanswered(feature: &Feature, result: &Result<Response, RequestError>) -> boo
         Ok(Response::Interactive(InteractiveResponse::Folding(ranges))) => ranges.is_empty(),
         Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => match feature {
             Feature::FormatTask {
-                step: LspTaskStep::Source(kind),
+                step: LspTaskStep::Source(kind, _),
                 ..
             } => !(actions.iter()).any(|action| action.edits_within(kind, true)),
             _ => actions.is_empty(),

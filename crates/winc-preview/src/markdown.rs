@@ -1187,6 +1187,7 @@ mod item;
 mod list;
 mod mark;
 mod parse_options;
+pub mod to_html;
 pub use budget::{parse_bounded_at, storage};
 mod shrink;
 mod source;

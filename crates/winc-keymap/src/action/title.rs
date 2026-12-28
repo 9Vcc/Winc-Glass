@@ -96,6 +96,8 @@ impl Action {
             CopyFileName => t!("cmd-copy-file-name"),
             CopyAsPrompt => t!("menu-copy-as-prompt"),
             CopyReference => t!("cmd-copy-reference"),
+            CopyGitWebLink => t!("cmd-copy-git-web-link"),
+            OpenGitWebLink => t!("cmd-open-git-web-link"),
             CopyAbsoluteReference => t!("cmd-copy-absolute-reference"),
             RevealInFinder => {
                 if cfg!(target_os = "macos") {
@@ -271,9 +273,11 @@ impl Action {
             PreviewSelected => t!("cmd-preview-selected"),
             FindInFolder => t!("cmd-find-in-folder"),
             CollapseAllFolders => t!("cmd-collapse-all-folders"),
+            ToggleHiddenFiles => t!("cmd-toggle-hidden-files"),
             ToggleSidebar => t!("cmd-toggle-sidebar"),
             FocusSidebar => t!("cmd-focus-sidebar"),
             ShowFiles => t!("cmd-show-files"),
+            ShowOpenEditors => t!("cmd-show-open-editors"),
             ShowOutline => t!("cmd-show-outline"),
             ToggleProblems => t!("cmd-toggle-problems"),
             OpenInBrowser => t!("cmd-open-in-browser"),

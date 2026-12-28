@@ -128,6 +128,8 @@ pub struct Editor {
     language_defaults: Option<LanguageDefaults>,
     /// 用户在配置中指定的缩进默认值（`editor.insertSpaces`、`editor.tabWidth`）。
     indent_defaults: (Option<bool>, Option<usize>),
+    /// 新建未命名文件的默认编码（`files.encoding`，默认 UTF-8）。
+    default_encoding: Encoding,
 }
 
 impl Default for Editor {
@@ -156,6 +158,7 @@ impl Default for Editor {
             file_associations: None,
             language_defaults: None,
             indent_defaults: (None, None),
+            default_encoding: Encoding::Utf8,
         }
     }
 }
@@ -992,9 +995,27 @@ impl Editor {
     /// 新建一个未命名的空文档并插入到当前活动标签右侧，同时切换到该标签，返回标签序号（从 0 起）。
     pub fn new_untitled(&mut self) -> usize {
         let id = self.allocate_id();
-        let index = self.insert_tab_at(Document::empty(id), self.next_to_active());
+        let mut doc = Document::empty(id);
+        if self.default_encoding != Encoding::Utf8 && self.default_encoding.writable() {
+            doc.encoding = self.default_encoding;
+        }
+        let index = self.insert_tab_at(doc, self.next_to_active());
         self.active = Some(index);
         index
+    }
+
+    /// 返回新建未命名文件的默认保存编码（`files.encoding`）。
+    pub fn default_encoding(&self) -> Encoding {
+        self.default_encoding
+    }
+
+    /// 设置新建未命名文件的默认保存编码（`files.encoding`）。
+    pub fn set_default_encoding(&mut self, encoding: Encoding) {
+        self.default_encoding = if encoding.writable() {
+            encoding
+        } else {
+            Encoding::Utf8
+        };
     }
 
     /// 新建一个带初始内容与标题的可编辑未命名文档并插入到当前活动标签右侧，返回标签序号（从 0 起）。

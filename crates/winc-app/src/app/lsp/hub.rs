@@ -1153,6 +1153,16 @@ impl Hub {
             self.answer(&from, &request, None);
         }
     }
+
+    /// 往服务器 `key` 的日志追加一条客户端诊断记录（受 [`LOG_LINES`] 上限约束）。
+    pub(in crate::app::lsp) fn append_log(&mut self, key: &ServerKey, message: String) {
+        if let Some(server) = self.servers.get_mut(key) {
+            if server.log.len() == LOG_LINES {
+                server.log.remove(0);
+            }
+            server.log.push(message);
+        }
+    }
 }
 
 /// 在后台启动 `key` 的进程，事件到达时以 `wake` 唤醒事件循环。

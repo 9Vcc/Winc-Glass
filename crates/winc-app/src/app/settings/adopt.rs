@@ -61,6 +61,10 @@ impl App {
         let tree_details = old.tree_show_details != new.tree_show_details;
         let exclude = old.files_exclude != new.files_exclude
             || old.git_ignored_repositories != new.git_ignored_repositories;
+        let encoding = old.files_encoding != new.files_encoding
+            || old.files_fallback_encodings != new.files_fallback_encodings;
+        let open_editors = old.open_editors != new.open_editors
+            || old.open_editors_position != new.open_editors_position;
         let diff_layout = old.diff_inline != new.diff_inline
             || old.diff_align_unchanged != new.diff_align_unchanged;
         let diff_collapse = old.diff_collapse_unchanged != new.diff_collapse_unchanged;
@@ -179,6 +183,19 @@ impl App {
         }
         if exclude {
             self.refresh_exclude();
+        } else if encoding {
+            self.apply_encoding_settings();
+        }
+        if open_editors {
+            self.panels.open_editors.motion = None;
+            if self.config.open_editors.is_none() {
+                self.panels.open_editors.visible = false;
+            }
+            if !self.open_editors_docked() {
+                self.panels.open_editors.in_panel = false;
+            }
+            self.collapse_empty_docks(false);
+            self.relayout();
         }
         if diff_collapse {
             self.apply_diff_collapse();
