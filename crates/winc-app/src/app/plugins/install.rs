@@ -123,7 +123,7 @@ pub struct InstallPlugin {
     /// 更新时新版本的版本号和目录内容都与已安装的相同：不替换目录，只记下新的来源。
     pub(super) unchanged: bool,
     /// 清单为本机声明的预编译程序，安装时下载并解压到 [`BIN_DIR`]。没有声明时为 `None`。
-    binary: Option<Binary>,
+    pub(super) binary: Option<Binary>,
     /// 来源为 ZIP 压缩包时原始归档字节的 SHA-256（小写十六进制），供风险清单匹配。
     pub(super) archive_sha256: Option<String>,
     /// 用户已在风险警告对话框中确认继续安装。
