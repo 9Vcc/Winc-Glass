@@ -9,6 +9,7 @@ impl App {
     /// 字号、Tab 宽度、主题和各开关，效果与在本窗口的设置页中修改相同，只是不再写文件。
     pub(crate) fn adopt_config(&mut self, config: Config) {
         let (lsp, debug) = (self.lsp_enabled(), self.debug_enabled());
+        let watch = self.workspace_watch_enabled();
         let old = std::mem::replace(&mut self.config, config);
         let lsp_module = self.lsp_enabled() != lsp;
         let debug_module = self.debug_enabled() != debug;
@@ -229,7 +230,7 @@ impl App {
             self.sync_ai_commit_visibility();
         }
         if old.remote_hosts != self.config.remote_hosts {
-            self.update_workspace_watch(&old);
+            self.update_workspace_watch(watch);
             self.refresh_host_rows();
         }
         if old.system_proxy != self.config.system_proxy

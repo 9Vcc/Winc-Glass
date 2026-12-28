@@ -987,7 +987,7 @@ impl App {
     ///
     /// 已有旧表时保留旧表，新表建好之前面板仍可使用，不会变空。测试中没有事件循环，同步建立。
     fn build_index(&mut self, root: &Path) {
-        if !watch::watch_enabled(&self.config, root) {
+        if !self.workspace_watch_enabled() {
             return;
         }
         let extra = self.extra_folders();

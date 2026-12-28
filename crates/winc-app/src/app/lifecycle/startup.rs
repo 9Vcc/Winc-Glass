@@ -227,6 +227,7 @@ impl App {
             search_dialog: Default::default(),
             hits: Default::default(),
             disk: crate::app::workspace::DiskState {
+                project_watch: None,
                 watcher: None,
                 extra_watchers: Vec::new(),
                 doc_watchers: Vec::new(),
