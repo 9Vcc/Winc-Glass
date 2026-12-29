@@ -4,6 +4,35 @@
 use super::*;
 
 #[test]
+fn typing_a_wildcard_only_opens_a_file_in_the_requested_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = winc_config::files::canonicalize(dir.path()).unwrap();
+    let current = root.join("main.go.bak");
+    let target = root.join("源码/main.GO");
+    std::fs::create_dir(root.join("源码")).unwrap();
+    std::fs::write(&current, "first\nsecond").unwrap();
+    std::fs::write(&target, "").unwrap();
+
+    let mut app = app_with(&current, false);
+    app.open_picker();
+    app.overlays.picker.input.set_text("a/*.go:2");
+    app.picker_refresh();
+    app.picker_accept();
+    assert!(app.overlays.picker.open);
+    assert_eq!(app.editor.active().unwrap().selection.head, 0);
+
+    for query in [r".\*.go", &format!("{}/*.go", root.display()), "*.g"] {
+        app.overlays.picker.input.set_text(query);
+        app.picker_refresh();
+        assert!(app.overlays.picker.hits.is_empty(), "{query}");
+    }
+    app.overlays.picker.input.set_text("*.go");
+    app.picker_refresh();
+    app.picker_accept();
+    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&target));
+}
+
+#[test]
 fn an_absolute_path_in_an_extra_folder_opens_the_exact_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = winc_config::files::canonicalize(dir.path()).unwrap();
