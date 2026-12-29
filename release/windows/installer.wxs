@@ -76,9 +76,9 @@
             <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe" Name="FriendlyAppName" Value="Winc" Type="string" KeyPath="yes"/>
             <!-- .winc-project is Winc's own project file: the extension opens with winc by default. -->
             <RegistryValue Root="HKLM" Key="Software\Classes\.winc-project" Value="winc.WINC-PROJECT" Type="string"/>
-            <!-- Files opened with winc through "Open with" show this plain document icon, not the
-                 program icon. -->
-            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\DefaultIcon" Value="[#Icon_file]" Type="string"/>
+            <!-- Files opened with winc through "Open with" show the text document icon (the same
+                 as .txt), not the program icon. -->
+            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\DefaultIcon" Value="[#Icon_text]" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
             <!-- The shell reads only the value names of SupportedTypes. An empty value means Null to
                  Windows Installer, so these hold a placeholder. The winc.<type> ProgID is not listed
@@ -89,7 +89,7 @@
             <?endforeach?>
             <!-- Each ProgID carries its type's document icon. Explorer shows it for a type whose
                  chosen program is this ProgID; a choice made through "Open with" names winc.exe
-                 instead and shows its icon. -->
+                 instead and shows the text document icon. -->
             <?foreach Type in $(var.MarkdownTypes)?>
             <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)" Value="$(var.Type) File" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\winc.$(var.Type)\DefaultIcon" Value="[#Icon_markdown]" Type="string"/>

@@ -232,6 +232,14 @@ pub fn run() {
         .name("winc-environment".to_owned())
         .spawn(winc_backend::local::environment);
 
+    // 系统为「打开方式」选择 Winc 的扩展名生成的 ProgID 没有文档图标，启动时在后台补上，
+    // 不拖慢窗口出现。
+    if !bench.silent() {
+        let _ = std::thread::Builder::new()
+            .name("winc-shell-icons".to_owned())
+            .spawn(shell_integration::repair_icons);
+    }
+
     // 在打开文件、恢复现场和建立事件循环的同时读取主题目录并预加载字体。
     let themes_dir = winc_config::themes_dir();
     let theme_loader = {

@@ -37,6 +37,26 @@ impl Registry for Fake {
         self.value(key, name).is_some()
     }
 
+    fn text(&self, key: &str, name: &str) -> Option<String> {
+        self.value(key, name).map(str::to_owned)
+    }
+
+    fn subkeys(&self, machine: bool, key: &str) -> Vec<String> {
+        let prefix = format!(r"{key}\");
+        let mut names: Vec<String> = self
+            .0
+            .keys()
+            .filter(|(m, k)| *m == machine && k.starts_with(&prefix))
+            .map(|(_, k)| &k[prefix.len()..])
+            .map(|rest| rest.split('\\').next().unwrap_or(rest))
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
     fn set_text(&mut self, key: &str, name: &str, data: &str) {
         let values = self.0.entry((false, key.to_owned())).or_default();
         values.insert(name.to_owned(), data.to_owned());
@@ -148,6 +168,132 @@ fn registering_default_apps_writes_no_default_program() {
     assert_eq!(registry.value(&files, ".txt"), Some("winc.file"));
     let command = registry.value(r"Software\Classes\winc.file\shell\open\command", "");
     assert_eq!(command, Some(r#""C:\Portable\winc.exe" "%1""#));
+    // 旁边的 icons 目录没有图标文件时退回程序自身的图标。
+    let icon = registry.value(r"Software\Classes\winc.file\DefaultIcon", "");
+    assert_eq!(icon, Some(r"C:\Portable\winc.exe,0"));
+}
+
+/// 临时目录里放有文档图标的 `winc.exe`（文件本身不需要存在）。
+struct Icons {
+    _dir: tempfile::TempDir,
+    exe: std::path::PathBuf,
+}
+
+impl Icons {
+    fn new() -> Icons {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let icons = dir.path().join("icons");
+        std::fs::create_dir_all(&icons).expect("icons dir");
+        for icon in ["text", "rust", "markdown"] {
+            std::fs::write(icons.join(format!("{icon}.ico")), b"ico").expect("icon file");
+        }
+        let exe = dir.path().join("winc.exe");
+        Icons { _dir: dir, exe }
+    }
+
+    fn icon(&self, name: &str) -> String {
+        self.exe
+            .parent()
+            .expect("exe dir")
+            .join("icons")
+            .join(format!("{name}.ico"))
+            .display()
+            .to_string()
+    }
+}
+
+/// 在内存注册表中建一个系统生成的自动 `ProgID`：只有打开命令，没有图标。
+fn add_auto_file(registry: &mut Fake, name: &str, command: &str) {
+    registry.set_text(
+        &format!(r"Software\Classes\{name}\shell\open\command"),
+        "",
+        command,
+    );
+}
+
+#[test]
+fn registering_default_apps_uses_the_text_document_icon() {
+    let fixture = Icons::new();
+    let mut registry = Fake::default();
+    register_default_apps(
+        &mut registry,
+        &fixture.exe,
+        capability_description(Locale::EnUs),
+    );
+    assert_eq!(
+        registry.value(r"Software\Classes\winc.file\DefaultIcon", ""),
+        Some(fixture.icon("text").as_str())
+    );
+}
+
+#[test]
+fn repairing_auto_file_icons_fills_in_document_icons() {
+    let fixture = Icons::new();
+    let exe = fixture.exe.as_path();
+    let mut registry = Fake::default();
+    let command = format!(r#""{}" "%1""#, exe.display());
+    // 类型表里的扩展名、没有专用图标的扩展名，以及路径大小写不同的打开命令。
+    add_auto_file(&mut registry, "gitignore_auto_file", &command);
+    add_auto_file(&mut registry, "gitattributes_auto_file", &command);
+    add_auto_file(&mut registry, "rs_auto_file", &command);
+    add_auto_file(&mut registry, "MD_auto_file", &command.to_uppercase());
+    // 别的程序的自动 ProgID 不动。
+    add_auto_file(
+        &mut registry,
+        "rb_auto_file",
+        r#""C:\Other\other.exe" "%1""#,
+    );
+    // 用户自定义过的图标不动。
+    add_auto_file(&mut registry, "lrc_auto_file", &command);
+    registry.set_text(
+        r"Software\Classes\lrc_auto_file\DefaultIcon",
+        "",
+        r"C:\Icons\custom.ico",
+    );
+    // 之前退回程序自身图标的项改掉。
+    add_auto_file(&mut registry, "log_auto_file", &command);
+    registry.set_text(
+        r"Software\Classes\log_auto_file\DefaultIcon",
+        "",
+        &format!("{},0", exe.display()),
+    );
+
+    assert!(repair_auto_file_icons(&mut registry, exe));
+    let value = |name: &str| {
+        registry
+            .value(&format!(r"Software\Classes\{name}\DefaultIcon"), "")
+            .map(str::to_owned)
+    };
+    // `.gitignore` 和 `.log` 属于文本分组，与 `.txt` 用同一个图标。
+    assert_eq!(value("gitignore_auto_file"), Some(fixture.icon("text")));
+    assert_eq!(value("log_auto_file"), Some(fixture.icon("text")));
+    // 类型表之外的扩展名用与 `.txt` 相同的图标。
+    assert_eq!(value("gitattributes_auto_file"), Some(fixture.icon("text")));
+    // 类型表里的扩展名用它自己分组的图标。
+    assert_eq!(value("rs_auto_file"), Some(fixture.icon("rust")));
+    assert_eq!(value("MD_auto_file"), Some(fixture.icon("markdown")));
+    // 别的程序和自定义图标不动。
+    assert_eq!(value("rb_auto_file"), None);
+    assert_eq!(
+        value("lrc_auto_file"),
+        Some(r"C:\Icons\custom.ico".to_owned())
+    );
+    // 再修一次没有改动。
+    assert!(!repair_auto_file_icons(&mut registry, exe));
+}
+
+#[test]
+fn repairing_auto_file_icons_without_icons_changes_nothing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let exe = dir.path().join("winc.exe");
+    let mut registry = Fake::default();
+    let command = format!(r#""{}" "%1""#, exe.display());
+    add_auto_file(&mut registry, "gitignore_auto_file", &command);
+    assert!(!repair_auto_file_icons(&mut registry, &exe));
+    assert_eq!(
+        registry.value(r"Software\Classes\gitignore_auto_file\DefaultIcon", ""),
+        None
+    );
 }
 
 #[test]
@@ -193,4 +339,32 @@ fn file_types_match_the_installer() {
     installer.sort_unstable();
     registered.sort_unstable();
     assert_eq!(registered, installer);
+}
+
+#[test]
+fn file_type_icons_match_the_installer() {
+    let nsi = include_str!("../../../../release/windows/installer.nsi");
+    let block = nsi
+        .split_once("!macro ForEachFileType Action")
+        .expect("installer file type macro")
+        .1;
+    let block = block
+        .split_once("!macroend")
+        .expect("installer file type macro end")
+        .0;
+    let mut pairs = 0;
+    for line in block
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("!insertmacro ${Action} "))
+    {
+        let mut parts = line.split_whitespace();
+        let kind = parts.next().expect("type name");
+        let icon = parts.next().expect("icon name");
+        assert_eq!(icon_for(kind), icon, "{kind}");
+        assert_eq!(icon_for(&kind.to_lowercase()), icon, "{kind}");
+        pairs += 1;
+    }
+    assert_eq!(pairs, FILE_TYPES.len());
+    // 不在类型表里的扩展名用与 `.txt` 相同的文档图标。
+    assert_eq!(icon_for("txt"), icon_for("gitattributes"));
 }

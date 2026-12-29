@@ -38,6 +38,14 @@ pub(crate) fn list_types(on: bool) {
     windows::list_types(on);
 }
 
+/// 修补系统为「打开方式」中选择 Winc 的扩展名生成的自动 `ProgID` 缺少的文档图标。
+///
+/// 系统生成的 `ProgID` 没有 `DefaultIcon`，资源管理器会显示 `winc.exe` 的程序图标；这里按扩展名
+/// 补上对应的文档图标（类型表之外的用与 `.txt` 相同的图标）。启动时调用，不依赖设置页面。
+pub(crate) fn repair_icons() {
+    windows::repair_icons();
+}
+
 /// 把 Winc 登记为 Windows「默认应用」页中的可选应用并打开该页，其他平台上什么也不做。
 ///
 /// # Errors

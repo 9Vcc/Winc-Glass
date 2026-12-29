@@ -6,15 +6,16 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WRITE, REG_DWORD,
-    REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW,
-    RegDeleteValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
+    REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
+    RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegQueryValueExW, RegSetValueExW,
 };
 use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 
 use super::Integration;
 use super::registry::{
-    Menu, Registry, capability_description, menu_labels, menu_on, register_default_apps, set_menu,
-    set_types, types_on,
+    Menu, Registry, capability_description, menu_labels, menu_on, register_default_apps,
+    repair_auto_file_icons, set_menu, set_types, types_on,
 };
 
 /// 返回以 NUL 结尾的 UTF-16 文字。
@@ -118,6 +119,91 @@ impl Registry for System {
             )
         };
         status == ERROR_SUCCESS
+    }
+
+    #[allow(unsafe_code)] // 读写注册表只能调用系统接口
+    fn text(&self, key: &str, name: &str) -> Option<String> {
+        let key = Key::open(HKEY_CURRENT_USER, key, KEY_READ)?;
+        let name = wide(name);
+        let mut size = 0u32;
+        // SAFETY: `key` 已打开；名称以 NUL 结尾；先只取数据大小，数据指针为空。
+        let status = unsafe {
+            RegQueryValueExW(
+                key.0,
+                name.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut size,
+            )
+        };
+        if status != ERROR_SUCCESS || size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        let mut kind = 0u32;
+        // SAFETY: `data` 的长度是上面取到的大小，`kind` 是有效的输出位置。
+        let status = unsafe {
+            RegQueryValueExW(
+                key.0,
+                name.as_ptr(),
+                std::ptr::null(),
+                &mut kind,
+                data.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        if status != ERROR_SUCCESS || !matches!(kind, REG_SZ | REG_EXPAND_SZ) {
+            return None;
+        }
+        let units: Vec<u16> = data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        let end = units
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(units.len());
+        Some(String::from_utf16_lossy(&units[..end]))
+    }
+
+    #[allow(unsafe_code)] // 读写注册表只能调用系统接口
+    fn subkeys(&self, machine: bool, key: &str) -> Vec<String> {
+        let root = if machine {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
+        let Some(key) = Key::open(root, key, KEY_READ) else {
+            return Vec::new();
+        };
+        let mut names = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let mut buffer = vec![0u16; 512];
+            let mut length = buffer.len() as u32;
+            // SAFETY: `key` 已打开；`buffer` 可写，容量由 `length` 给出，其余输出参数为空。
+            let status = unsafe {
+                RegEnumKeyExW(
+                    key.0,
+                    index,
+                    buffer.as_mut_ptr(),
+                    &mut length,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if status != ERROR_SUCCESS {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buffer[..length as usize]));
+            index += 1;
+        }
+        names
     }
 
     fn set_text(&mut self, key: &str, name: &str, data: &str) {
@@ -230,6 +316,16 @@ pub(super) fn show_menu(on: bool) {
 pub(super) fn list_types(on: bool) {
     set_types(&mut System, on);
     notify();
+}
+
+/// 修补「打开方式」为 Winc 生成的自动 `ProgID` 缺少的文档图标，有改动时通知资源管理器刷新。
+pub(super) fn repair_icons() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if repair_auto_file_icons(&mut System, &exe) {
+        notify();
+    }
 }
 
 /// Windows 设置中的「默认应用」页，带上应用名时 Windows 11 直接打开 Winc 的页面。
