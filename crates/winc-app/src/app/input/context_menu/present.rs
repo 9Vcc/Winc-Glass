@@ -22,7 +22,7 @@ impl App {
         {
             return;
         }
-        if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id, _) = &target
+        if let MenuTarget::Terminal(id, ..) | MenuTarget::TerminalTab(id, _) = &target
             && self.activate_terminal_menu_target(*id).is_none()
         {
             return;
@@ -580,7 +580,7 @@ impl App {
                     self.terminal.tabs.len() > 1,
                 ),
             ],
-            &MenuTarget::Terminal(_, block) => {
+            MenuTarget::Terminal(_, block, link) => {
                 let Some(tab) = self.terminal.tab() else {
                     return;
                 };
@@ -628,6 +628,21 @@ impl App {
                             MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
                         );
                     }
+                }
+                if let Some(link) = link {
+                    let mut top = vec![MenuEntry::Item(MenuCommand::OpenLink, true)];
+                    match link {
+                        crate::app::terminal::link::Target::Url(_) => {
+                            top.push(MenuEntry::Item(MenuCommand::CopyLinkUrl, true));
+                        }
+                        crate::app::terminal::link::Target::File { path, .. }
+                        | crate::app::terminal::link::Target::Problem { path, .. } => {
+                            let path = self.editor.document_path(path);
+                            top.extend(self.local_file_link_menu(&path));
+                        }
+                    }
+                    top.push(MenuEntry::Separator);
+                    menu.splice(0..0, top);
                 }
                 menu
             }

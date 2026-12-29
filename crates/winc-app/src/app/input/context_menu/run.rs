@@ -267,9 +267,9 @@ impl App {
             MenuTarget::MarkdownBlock(element, stamp) => {
                 super::block::run(self, command, element, stamp)
             }
-            MenuTarget::Terminal(id, block) => {
+            MenuTarget::Terminal(id, block, link) => {
                 if self.activate_terminal_menu_target(id).is_some() {
-                    self.run_terminal_command(command, block);
+                    self.run_terminal_command(id, command, block, link);
                 }
             }
             MenuTarget::AuxTab(tab) => match command {
@@ -1214,7 +1214,36 @@ impl App {
         self.select_terminal_id(id)
     }
 
-    fn run_terminal_command(&mut self, command: MenuCommand, block: Option<u32>) {
+    fn run_terminal_command(
+        &mut self,
+        id: u16,
+        command: MenuCommand,
+        block: Option<u32>,
+        link: Option<crate::app::terminal::link::Target>,
+    ) {
+        use crate::app::terminal::link::Target;
+        if let Some(target) = link {
+            match (command, target) {
+                (MenuCommand::OpenLink, target) => {
+                    return self.open_terminal_target(id, target, false);
+                }
+                (MenuCommand::CopyLinkUrl, Target::Url(url)) => {
+                    return self.set_clipboard(url, false);
+                }
+                (
+                    MenuCommand::CopyPath
+                    | MenuCommand::CopyRelativePath
+                    | MenuCommand::OpenWithDefaultApp
+                    | MenuCommand::Reveal
+                    | MenuCommand::RevealInTree,
+                    Target::File { path, .. } | Target::Problem { path, .. },
+                ) => {
+                    let path = self.editor.document_path(&path);
+                    return self.run_link_file_command(command, &path);
+                }
+                _ => {}
+            }
+        }
         match (command, block) {
             (MenuCommand::CopyCommand, Some(id)) => return self.copy_terminal_command(id),
             (MenuCommand::CopyOutput, Some(id)) => return self.copy_terminal_output(id),

@@ -283,8 +283,8 @@ pub enum MenuTarget {
     LogFile(usize, PathBuf),
     /// 终端标签栏上的一个标签（编号），第二项为真时是竖向列表中拆分出的一个终端。
     TerminalTab(u16, bool),
-    /// 右键点着的终端编号和命令块编号，菜单打开后不随当前焦点改变。
-    Terminal(u16, Option<u32>),
+    /// 右键点着的终端编号、命令块编号和链接目标，菜单打开后不随当前焦点或滚动改变。
+    Terminal(u16, Option<u32>, Option<crate::app::terminal::link::Target>),
     /// 全局搜索结果里的一行：文件的路径和该文件中第几处匹配（`None` 是文件行），和
     /// `GlobalSearch::selected` 的记法相同。
     SearchResult(PathBuf, Option<usize>),
