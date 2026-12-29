@@ -177,12 +177,7 @@ pub(super) fn snapshot_bytes(content: &Content, with_text: bool) -> Result<usize
 
 /// 共享编辑器版本，在写入线程展开全文，避免在窗口线程复制文字。
 pub(super) fn snapshot(content: &Content) -> Result<Content, Failure> {
-    Ok(match content {
-        Content::Rope(text) => Content::Rope(text.clone()),
-        Content::Large(text) => {
-            Content::Large(Box::new(text.try_clone().map_err(|_| Failure::Changed)?))
-        }
-    })
+    content.snapshot().ok_or(Failure::Changed)
 }
 
 pub(super) fn full_text(content: &Content) -> String {

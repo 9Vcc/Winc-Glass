@@ -24,7 +24,6 @@ fn language(id: &str) -> &'static Language {
 }
 
 /// 创建 `PATH` 依次为 `bin` 和系统目录的 `Formatter`（模拟工具的脚本里要用 `tr`、`cat`）。
-#[allow(dead_code)] // 只有 Unix 上的测试用到
 fn formatter(bin: &Path) -> Formatter {
     let path = std::env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
     Formatter::with_vars(vec![
@@ -55,6 +54,37 @@ fn format(
         rope.insert(change.start, &change.inserted);
     }
     Ok(rope.to_string())
+}
+
+#[test]
+fn only_prettier_presets_use_document_indentation() {
+    let root = scratch("prettier-indent");
+    std::fs::write(
+        root.join("package.json"),
+        r#"{"devDependencies":{"prettier":"3"}}"#,
+    )
+    .unwrap();
+    let file = root.join("a.json");
+    let formatter = formatter(&root);
+    let args = |command| {
+        let mut plan = Plan::new(language("json"), &file, Some(&root), command).unwrap();
+        plan.set_indent(Indent::Spaces(4), 2);
+        let (_, args) =
+            formatter.build_command(&plan, Path::new("prettier"), &file, None, None, &[]);
+        args
+    };
+    let mut expected = vec![
+        OsString::from("--stdin-filepath"),
+        file.as_os_str().to_owned(),
+    ];
+    assert_eq!(args(Some("./prettier --stdin-filepath {file}")), expected);
+    expected.extend([
+        OsString::from("--config-precedence=file-override"),
+        OsString::from("--tab-width=4"),
+        OsString::from("--use-tabs=false"),
+    ]);
+    assert_eq!(args(None), expected);
+    assert_eq!(args(Some("prettier --stdin-filepath {file}")), expected);
 }
 
 #[test]

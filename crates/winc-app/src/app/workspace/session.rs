@@ -355,10 +355,12 @@ impl App {
             None => {}
         }
         self.watch_extra_folders();
-        // 目录打开时已查过仓库（`folder_opened`），那时附加的目录还没有恢复，其中的仓库补查一遍。
+        // 目录打开时已查过仓库、开始建文件表（`folder_opened`），那时附加的目录还没有恢复：其中的
+        // 仓库补查一遍，文件表连同这些目录重新建。
         if !self.extra_folders().is_empty() {
             self.git_discover();
             self.git_scan_repositories();
+            self.index_folder();
         }
         // 备份和各标签的文件在后台读：要等备份锁，目录可能在很慢的磁盘上。
         self.disk.restoring = Some(root.clone());

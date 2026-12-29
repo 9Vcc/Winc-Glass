@@ -130,22 +130,15 @@ impl App {
         })
     }
 
-    /// 返回用来匹配文件的查询：去掉粘贴的路径开头的工作区目录和 `./`，使绝对路径、相对路径都能
-    /// 匹配文件表。
+    /// 返回用来匹配文件的查询：去掉粘贴的路径开头的工作区目录和 `./`，附加目录换成其在
+    /// 文件表中的前缀，使绝对路径、相对路径都能匹配文件表。
     fn file_query(&self, query: &str) -> String {
         let query = query.trim();
-        let root = self.editor.root();
-        let relative = root.and_then(|root| match winc_backend::is_remote(root) {
-            true if query.starts_with('/') => {
-                let resolved = winc_backend::resolve(root, query)?;
-                winc_backend::relative_lossy(&resolved, root)
-            }
+        let index = &self.overlays.picker.index;
+        let relative = (self.editor.root()).and_then(|root| match winc_backend::is_remote(root) {
+            true if query.starts_with('/') => index.relative(&winc_backend::resolve(root, query)?),
             true => None,
-            false => Path::new(query)
-                .strip_prefix(root)
-                .ok()
-                .and_then(Path::to_str)
-                .map(str::to_owned),
+            false => index.relative(Path::new(query)),
         });
         let query = relative.as_deref().unwrap_or(query);
         let dotted = (query.strip_prefix("./")).or_else(|| query.strip_prefix(".\\"));
@@ -597,7 +590,7 @@ impl App {
         }
         self.end_goto_preview(false);
 
-        // 写的是工作区以外的文件（本机绝对路径 / `~/`，或远端项目下的 POSIX 绝对路径）：只列出这一个文件。
+        // 完整路径只列出指定文件，避免模糊匹配忽略空格后选中另一个文件。
         let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
         let path = path.to_owned();
         self.overlays.picker.goto = goto;
@@ -605,12 +598,19 @@ impl App {
             Some(root) if winc_backend::is_remote(root) => remote_typed_path(root, &path),
             _ => typed_path(&path, home_dir().as_deref()),
         };
-        if let Some(file) = typed.filter(|file| self.overlays.picker.index.indexed(file).is_none())
-        {
-            let index = self.overlays.picker.index.outside(file);
-            self.overlays.picker.hits = vec![index];
-            self.overlays.picker.query.clear();
-            return;
+        if let Some(file) = typed {
+            let picker = &mut self.overlays.picker;
+            let index = &mut picker.index;
+            let hit = index
+                .position_of(&file)
+                .filter(|&i| index.absolute(i).as_ref() == Some(&file));
+            // 本机文件已确认存在。远端工作区内未收录的路径可能尚未输完，继续在文件表中查找。
+            if hit.is_some() || !winc_backend::is_remote(&file) || index.relative(&file).is_none() {
+                picker.hits = vec![hit.unwrap_or_else(|| index.outside(file))];
+                picker.query.clear();
+                index.forget_query();
+                return;
+            }
         }
         // 没有打开目录（已关闭）时，文件表仍属于旧目录，不能列出。
         if self.editor.root().is_none() {

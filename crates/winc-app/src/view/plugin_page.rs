@@ -781,7 +781,7 @@ fn draw_row(
                     / 0.78;
                 let ink = tone.map_or(app.palette.text_muted, |tone| tone_color(app, tone));
                 icons::spinner(frame, center(rect), 5.2, turn, ink, clip);
-                app.request_redraw();
+                app.keep_page_spinning();
                 return;
             }
             let font = Font::ui(size);
@@ -1117,7 +1117,7 @@ pub(super) fn draw_indeterminate_bar(
     let start = bar_rect.x - span + (bar_rect.w + span) * eased;
     let bar = Rect::new(start, bar_rect.y, span, bar_rect.h);
     frame.rect_clipped(bar, radius, fill, clip);
-    app.request_redraw();
+    app.keep_page_spinning();
 }
 
 fn empty_id() -> Arc<str> {

@@ -282,6 +282,8 @@ impl App {
                 frame_log: crate::frame_log::FrameLog::from_env(),
                 presented: 0,
                 dirty: true,
+                page_moving: false,
+                page_spinning: false,
                 incremental: Default::default(),
                 after_paint: None,
             },

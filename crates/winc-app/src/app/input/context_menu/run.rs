@@ -253,7 +253,7 @@ impl App {
                 }
                 MenuCommand::CopyImage => {
                     if let Some(path) = self.preview.markdown.menu_picture.take() {
-                        self.copy_image_file(path);
+                        self.copy_markdown_image(path);
                     }
                 }
                 _ => {}

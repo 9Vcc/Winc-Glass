@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use ropey::Rope;
-use winc_core::{Change, LineEnding};
+use winc_core::{Change, Indent, LineEnding};
 use winc_editor::LargeText;
 use winc_editor::format::{
     Cancel, FormatError, FormatRange, Formatted, Formatter, Job, LargeJob, Plan, Program, Survey,
@@ -203,6 +203,8 @@ pub(in crate::app) struct CommitTool {
     task: Task,
     /// 文件的语言。
     language: &'static winc_syntax::Language,
+    /// 文件内容看不出缩进时使用的一级缩进和 Tab 宽度。
+    pub(in crate::app) indent: (Indent, usize),
     /// 设置中写的命令：项目设置优先于用户设置。
     configured: Option<String>,
     plugin: bool,
@@ -424,6 +426,7 @@ impl App {
         Some(CommitTool {
             task,
             language,
+            indent: self.editor.default_indentation(language),
             configured,
             project,
             plugin: plugin.is_some(),
@@ -767,6 +770,10 @@ impl App {
                 }
                 None => return self.ask_approval(task, id, save, range, approval),
             }
+        }
+
+        if let Some(doc) = self.editor.document(id) {
+            plan.set_indent(doc.indent(), doc.tab_width(self.editor.tab_width));
         }
 
         let cancel = Cancel::default();

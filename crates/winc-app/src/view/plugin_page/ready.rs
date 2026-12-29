@@ -187,8 +187,11 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
             layout
         }
     };
-    if layout.pending || fold_animating {
+    if layout.pending {
         app.request_redraw();
+    }
+    if fold_animating {
+        app.keep_page_moving();
     }
     layout.pane = pane;
     layout.background = background;

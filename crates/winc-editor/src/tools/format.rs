@@ -49,7 +49,7 @@ use ropey::Rope;
 use winc_config::Json;
 use winc_core::diff;
 use winc_core::text::keeps_words;
-use winc_core::{Change, EditKind, LineEnding, Lines, Selection, Transaction, indent};
+use winc_core::{Change, EditKind, Indent, LineEnding, Lines, Selection, Transaction, indent};
 use winc_i18n::t;
 use winc_syntax::Language;
 
@@ -218,6 +218,10 @@ pub struct Plan {
     task: Task,
     /// 只格式化一部分时，是否只把所选内容交给命令（见 [`Fragment`]）。
     fragment: bool,
+    /// 命令对应的内置预设，含在设置中手动选中的预设。
+    preset: Option<&'static Preset>,
+    /// 文档的一级缩进及其宽度（显示列），见 [`Plan::set_indent`]。
+    indent: Option<(Indent, usize)>,
 }
 
 impl Plan {
@@ -325,6 +329,7 @@ impl Plan {
 
         Ok(Plan {
             exact_program,
+            preset: None,
             args,
             range: None,
             program,
@@ -334,6 +339,7 @@ impl Plan {
             language: "",
             task: Task::Format,
             fragment: false,
+            indent: None,
         })
     }
 
@@ -385,6 +391,8 @@ impl Plan {
                 .ok()?;
                 plan.language = self.language;
                 plan.task = self.task;
+                plan.preset = Some(preset);
+                plan.indent = self.indent;
                 if let Some(range) = &self.range
                     && let Err(e) = plan.restrict(range)
                 {
@@ -546,6 +554,7 @@ impl Survey {
             ));
         }
         let dir = file.parent().unwrap_or(Path::new("/"));
+        let mut selected = None;
         let (command, auto, guesses) = match configured {
             // 设置中停用了这种语言的工具：与无法执行一样，保存时不提示。
             Some(winc_config::NO_TOOL) => {
@@ -553,9 +562,16 @@ impl Survey {
                 let message = t!("format-tool-turned-off", language = language, task = task);
                 return Err(FormatError::Unavailable(message));
             }
-            Some(command) => (command, None, Vec::new()),
+            Some(command) => {
+                // 手选预设保存的是原始命令。自定义路径和插件命令即使程序名相同也按原样运行。
+                if matches!(origin, Origin::Settings) {
+                    selected = presets(task, language.id).find(|p| p.command == command);
+                }
+                (command, None, Vec::new())
+            }
             None => match tools::detect(self, task, language.id, dir) {
                 Detected::Preset(preset, reason) => {
+                    selected = Some(preset);
                     (preset.command, Some((preset.name, reason)), Vec::new())
                 }
                 Detected::Installed(presets) => {
@@ -583,6 +599,7 @@ impl Survey {
         // 运行前才确定工具时，使用系统中安装的程序，不在项目中查找（见 `Plan::settle`）。
         let survey = guesses.is_empty().then_some(self);
         let mut plan = Plan::with_command(command, auto, file, root, survey, origin)?;
+        plan.preset = selected;
         plan.language = language.name;
         plan.task = task;
         plan.guesses = guesses;
@@ -966,7 +983,7 @@ impl Formatter {
             .any(|arg| arg.contains(command::RUST_EDITION))
             .then(|| tools::rust_edition(dir))
             .flatten();
-        let args: Vec<_> = (plan.args.iter().enumerate().skip(1))
+        let mut args: Vec<_> = (plan.args.iter().enumerate().skip(1))
             .map(|(at, arg)| match snapshot {
                 Some(snapshot) if is_passed_file(&plan.args, at) => (snapshot, arg),
                 _ => (file, arg),
@@ -974,6 +991,7 @@ impl Formatter {
             .chain(range_args.iter().map(|arg| (file, arg)))
             .map(|(file, arg)| command::expand(arg, file, temp, edition.as_deref()))
             .collect();
+        plan.append_indent_args(&mut args);
         let cwd = dir
             .ancestors()
             .find(|d| winc_backend::fs::is_dir(d))

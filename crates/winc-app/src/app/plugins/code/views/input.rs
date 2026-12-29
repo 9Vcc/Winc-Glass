@@ -488,7 +488,7 @@ impl App {
             return true;
         }
         let ticket = if !all && self.document_selection(doc).is_some() {
-            self.clipboard.image_ticket().at()
+            self.clipboard.write_ticket().at()
         } else {
             0
         };

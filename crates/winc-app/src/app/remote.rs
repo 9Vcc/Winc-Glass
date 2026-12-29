@@ -34,6 +34,7 @@ use crate::app::animation::Card;
 use crate::app::git::form::{FormDialog, FormKind, FormPlan};
 use crate::app::git::question::Asker;
 use crate::app::lifecycle::notice::{NoticeAction, NoticeKey};
+use crate::app::workspace::picker::home_dir;
 use crate::app::workspace::project::{
     ProjectFolders, opens_on_host, project_error, project_folders,
 };
@@ -210,8 +211,7 @@ pub(crate) fn hosts() -> Vec<&'static str> {
 
 /// 用户的 `ssh` 配置文件（`~/.ssh/config`）的路径；不知道主目录时为 `None`。
 fn ssh_config() -> Option<PathBuf> {
-    let home = std::env::var_os("USERPROFILE")?;
-    Some(PathBuf::from(home).join(".ssh").join("config"))
+    Some(home_dir()?.join(".ssh").join("config"))
 }
 
 /// 配置文件 `path` 不存在时建一个空的，连同它所在的目录。
@@ -235,15 +235,10 @@ fn ensure_config(path: &Path) -> std::io::Result<()> {
 }
 
 /// 选密钥文件时的起始目录：用户的 `~/.ssh`；不存在时为 `None`，由系统决定。
-#[allow(
-    clippy::disallowed_methods,
-    reason = "只访问本机：用户主目录中的 ssh 目录"
-)]
+#[allow(clippy::disallowed_methods, reason = "只访问本机的 SSH 目录")]
 pub(in crate::app) fn key_dir() -> Option<PathBuf> {
-    ssh_config()?
-        .parent()
-        .filter(|dir| dir.is_dir())
-        .map(Path::to_path_buf)
+    let dir = ssh_config()?.parent()?.to_owned();
+    dir.is_dir().then_some(dir)
 }
 
 /// 把密钥文件的路径 `path` 写成输入框中的样子：主目录 `home` 以内的部分以 `~/` 开头，写法
@@ -258,11 +253,10 @@ fn key_text(path: &Path, home: Option<&Path>) -> String {
 /// 是否密钥文件 `key` 存在；开头的 `~/` 按用户的主目录展开，写法同 `ssh`。无法判断时返回真。
 #[allow(clippy::disallowed_methods, reason = "只访问本机：用户的密钥文件")]
 fn key_exists(key: &str) -> bool {
-    let home = std::env::var_os("USERPROFILE");
     let rest = key.strip_prefix("~/");
-    let rest = rest.or_else(|| key.strip_prefix("~\\").filter(|_| true));
-    match (rest, home) {
-        (Some(rest), Some(home)) => PathBuf::from(home).join(rest).is_file(),
+    let rest = rest.or_else(|| key.strip_prefix("~\\"));
+    match (rest, home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest).is_file(),
         // 其他以 `~` 开头的写法（`~用户/…`）由 `ssh` 展开，这里无法判断，不拦。
         _ if key.starts_with('~') => true,
         _ => Path::new(key).is_file(),
@@ -974,8 +968,7 @@ impl App {
 
     /// 在系统的面板中选好了密钥文件：填进连接对话框的密钥一行，焦点移到那里。
     pub(in crate::app) fn key_file_picked(&mut self, path: &Path) {
-        let home = std::env::var_os("USERPROFILE");
-        let text = key_text(path, home.as_deref().map(Path::new));
+        let text = key_text(path, home_dir().as_deref());
         let dialog =
             (self.overlays.form_dialog.as_mut()).filter(|d| matches!(d.kind, FormKind::Connect));
         if let Some(dialog) = dialog {
