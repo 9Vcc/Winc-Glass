@@ -178,6 +178,7 @@ impl App {
         if conflict {
             self.remember_conflict_preview(path.clone());
         }
+        self.make_room_for_editor();
         self.git.preview_seq += 1;
         self.fetch_diff(&path, Target::Preview(self.git.preview_seq), kind);
     }
