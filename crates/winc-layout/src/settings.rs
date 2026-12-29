@@ -155,6 +155,8 @@ pub enum Setting {
     WholeLines,
     /// 编辑区右侧的缩略图。
     Minimap,
+    /// 编辑区竖直滚动条的宽度（`editor.scrollbarWidth`）。
+    ScrollbarWidth,
     /// 在行号栏标出未保存的修改（`editor.markUnsavedChanges`）。
     UnsavedChanges,
     /// 大纲：当前文件的符号列表。

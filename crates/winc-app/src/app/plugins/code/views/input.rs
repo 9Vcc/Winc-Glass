@@ -381,7 +381,7 @@ impl App {
 
     /// 内部位置直接滚动，外部地址须从提示条确认。
     pub(in crate::app) fn release_document(&mut self, doc: DocumentId) {
-        if self.ink_move(doc, true) {
+        if self.ink_move(doc, true) || self.mark_selected_text(doc) {
             return;
         }
         let pos = self.pointer.mouse;

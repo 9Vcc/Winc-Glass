@@ -120,6 +120,7 @@ impl Setting {
             Setting::EditorSize
             | Setting::EditorLineHeight
             | Setting::MouseWheelSpeed
+            | Setting::ScrollbarWidth
             | Setting::EditorFontWeight
             | Setting::UiSize
             | Setting::FontWeight

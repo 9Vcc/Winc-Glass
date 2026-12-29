@@ -22,6 +22,11 @@ impl App {
     pub(in crate::app) fn run_action(&mut self, action: Action) -> bool {
         use Action::*;
 
+        if matches!(action, Copy | Cut | Paste | SelectAll | Undo | Redo)
+            && self.canvas_edit(action)
+        {
+            return true;
+        }
         if !self.action_available(action) {
             return false;
         }

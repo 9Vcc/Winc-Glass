@@ -228,6 +228,16 @@ pub(super) const EDITOR: &[Field] = &[
     bool_field!("alignColumns", align_columns),
     bool_field!("wholeLines", whole_lines),
     bool_field!("minimap", minimap),
+    Field {
+        key: "scrollbarWidth",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("settings-scrollbar-width");
+            config.scrollbar_width =
+                read_number(value, name, Config::SCROLLBAR_WIDTH_RANGE, label, problems)
+        },
+        write: |config| config.scrollbar_width.map(number),
+    },
     bool_field!("markUnsavedChanges", mark_unsaved_changes),
     bool_field!("renderLineEndings", render_line_endings),
     bool_field!("renderControlCharacters", render_control_characters),

@@ -196,7 +196,7 @@ impl App {
         let editor = self.layout.editor;
         if !self.active_shows_text()
             || !editor.contains(x, y)
-            || x >= editor.right() - SCROLLBAR_HIT
+            || x >= editor.right() - self.layout.scrollbar_hit()
             || self.layout.search.contains(x, y)
         {
             return None;

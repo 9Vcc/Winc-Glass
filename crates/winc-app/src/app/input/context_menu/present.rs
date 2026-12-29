@@ -27,7 +27,11 @@ impl App {
         }
         let mut menu_paths = Vec::new();
         let entries = match &target {
-            MenuTarget::PageCopy(..) => vec![MenuEntry::Item(MenuCommand::Copy, true)],
+            MenuTarget::PageCopy(_, _, items) => {
+                let mut entries = vec![MenuEntry::Item(MenuCommand::Copy, true)];
+                entries.extend(targets::page_options(items.len()));
+                entries
+            }
             MenuTarget::PageImage(..) => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::PreviewProviders(_, options, _) => targets::page_options(options.len()),
             MenuTarget::PageSelect(_, _, options, groups, _) => {

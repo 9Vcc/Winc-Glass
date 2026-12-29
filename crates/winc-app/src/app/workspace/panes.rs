@@ -305,7 +305,7 @@ impl App {
             rects.editor.h,
         );
         let rows = self.bars.find.row_heights();
-        l.search = winc_layout::Layout::search_rect(rects.editor, rows);
+        l.search = winc_layout::Layout::search_rect(rects.editor, rows, l.scrollbar_hit());
         l.search_find_h = rows.0;
     }
 
@@ -936,10 +936,18 @@ impl App {
 
     /// 向右（`Axis::Row`）或向下拆分前台窗格，新窗格打开当前标签。
     pub(in crate::app) fn split_editor(&mut self, axis: Axis) {
+        self.split_editor_at(axis, false);
+    }
+
+    /// 同 [`Self::split_editor`]，`before` 为真时新窗格在左侧或上方。
+    fn split_editor_at(&mut self, axis: Axis, before: bool) {
         self.capture_panes();
         let old = self.editor.panes.focused;
         self.settle_editor_glide();
-        if self.editor.split(axis).is_none() {
+        let Some(doc) = self.editor.active().map(|doc| doc.id) else {
+            return;
+        };
+        if self.editor.split_with(axis, before, doc, old).is_none() {
             return;
         }
         // 编辑器已经把新窗格换到前台；标签栏和滚动条跟着换。
@@ -982,6 +990,11 @@ impl App {
 
     /// 把当前标签移到新拆出的窗格，原窗格里不再有它；窗格里只有这一个标签时不动。
     pub(in crate::app) fn move_to_split(&mut self, axis: Axis) {
+        self.move_to_split_at(axis, false);
+    }
+
+    /// 同 [`Self::move_to_split`]，`before` 为真时新窗格在左侧或上方。
+    pub(in crate::app) fn move_to_split_at(&mut self, axis: Axis, before: bool) {
         self.capture_panes();
         let old = self.editor.panes.focused;
         let Some(doc) = self.editor.active().map(|d| d.id) else {
@@ -990,7 +1003,7 @@ impl App {
         if self.editor.tab_count() < 2 {
             return;
         }
-        self.split_editor(axis);
+        self.split_editor_at(axis, before);
         self.editor.remove_from_pane(old, doc);
         self.relayout();
     }

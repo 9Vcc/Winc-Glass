@@ -341,6 +341,8 @@ struct RowPaint {
     readouts: HashMap<Arc<str>, (crate::app::plugins::pages::controls::Thumbs, String)>,
     /// 正文列的左边。
     left: f32,
+    /// 正文列的右边。
+    right: f32,
     /// 绘制范围。
     area: Rect,
     /// 焦点环的绘制范围：容器的绘制范围在内容未被滚走的几侧向外扩出 [`FOCUS_BLEED`]，
@@ -669,14 +671,6 @@ fn draw_row(
                 content.visible(clip.y - top, clip.bottom() - top, |child| {
                     draw_row(app, frame, paint, child, top + child.y, images);
                 });
-                if let Some(key) = key
-                    && let Some((thumb, look)) =
-                        paint
-                            .bars
-                            .show(app, Some((key, *end)), track, clip, offset, max)
-                {
-                    draw_thumb(frame, &app.palette, thumb, look);
-                }
             };
             frame.within(ring, |frame| {
                 if animating {
@@ -686,6 +680,27 @@ fn draw_row(
                     draw_children(app, frame, paint);
                 }
             });
+            // 容器占满正文列时，滚动条画在页面右侧的留白中，不遮挡内容。
+            let gutter = if track.right() + 1.0 >= paint.right && !paint.in_card {
+                (area.right() - track.right()).clamp(0.0, winc_theme::SCROLLBAR_HIT)
+            } else {
+                0.0
+            };
+            let widen = |r: Rect| Rect::new(r.x, r.y, r.w + gutter, r.h);
+            if let Some(key) = key
+                && let Some((thumb, look)) = (paint.bars).show(
+                    app,
+                    Some((key, *end)),
+                    widen(track),
+                    widen(clip),
+                    offset,
+                    max,
+                )
+            {
+                frame.within(widen(clip), |frame| {
+                    draw_thumb(frame, &app.palette, thumb, look);
+                });
+            }
             paint.area = area;
             paint.ring = outer;
             paint.base = base;

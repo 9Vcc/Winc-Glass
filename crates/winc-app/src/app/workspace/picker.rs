@@ -400,7 +400,7 @@ impl App {
         };
         let rows = wanted.min(fit(space - preview)).max(1);
         let h = chrome + rows as f32 * PICKER_ROW + preview;
-        let right = editor.right() - SCROLLBAR_HIT - 8.0;
+        let right = editor.right() - self.layout.scrollbar_hit() - 8.0;
         let x = (x - 12.0).min(right - w).max(editor.x + 8.0).round();
         let y = if up {
             self.overlays.picker.places_bottom = Some(top - PLACES_GAP);

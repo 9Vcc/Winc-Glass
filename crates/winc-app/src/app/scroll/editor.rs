@@ -308,6 +308,7 @@ impl App {
         let cell = self.metrics.cell;
         let tab_width = self.editor.active_tab_width();
         let max_scroll = self.max_scroll_line();
+        let bar = self.layout.scrollbar_hit();
 
         let doc = self.editor.active_mut()?;
 
@@ -335,7 +336,7 @@ impl App {
             .metrics
             .text_x(0.0)
             .x(doc.col_to_x(line, col, tab_width));
-        let room = (width - pad - SCROLLBAR_HIT).max(0.0);
+        let room = (width - pad - bar).max(0.0);
         let margin = (cell * 4.0).min(room / 2.0);
         let right = room - margin;
 
@@ -365,7 +366,15 @@ impl App {
         if need_left < doc.scroll_x + margin {
             doc.scroll_x = (need_left - margin).max(0.0);
         } else if need_right > doc.scroll_x + right {
-            doc.scroll_x = (need_right - right).max(0.0);
+            // 目标在视口之外时右侧留出三分之一，使其后的内容可见。
+            let jumped = need_right > doc.scroll_x + room + margin;
+            let right = if jumped {
+                right.min(room * 2.0 / 3.0)
+            } else {
+                right
+            };
+            // 起止两端放不进剩下的宽度时，以左端为准。
+            doc.scroll_x = (need_right - right).min(need_left - margin).max(0.0);
         }
         self.clamp_scroll_x();
         Some(row)

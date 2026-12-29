@@ -76,6 +76,7 @@ impl App {
             .map_or(1.0, |renderer| renderer.scale());
         self.metrics = TextMetrics::of(&self.frame.fonts, &self.fonts, scale);
         self.editor.set_advance(self.metrics.advance);
+        self.code_appearance_changed();
     }
 
     /// 按配置应用新的字号（逻辑像素）。
@@ -186,6 +187,7 @@ impl App {
     fn set_theme_palette(&mut self, palette: Arc<Palette>) {
         self.palette = palette;
         self.terminal_theme_changed();
+        self.code_appearance_changed();
 
         if let Some(mut renderer) = self.frame.renderer.take() {
             renderer.set_background(self.palette.frame_bg);

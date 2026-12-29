@@ -75,6 +75,7 @@ impl Setting {
             Setting::ConfirmDelete => Some(t!("settings-confirm-delete-desc")),
             Setting::PreviewOnClick => Some(t!("settings-preview-on-click-desc")),
             Setting::Minimap => Some(t!("settings-minimap-desc")),
+            Setting::ScrollbarWidth => Some(t!("settings-scrollbar-width-desc")),
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
             Setting::RenderControlCharacters => Some(t!("settings-render-control-characters-desc")),

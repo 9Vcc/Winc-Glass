@@ -189,6 +189,10 @@ pub struct Config {
     pub whole_lines: Option<bool>,
     /// 在编辑区右侧显示缩略图，默认为否。
     pub minimap: Option<bool>,
+    /// 编辑区和差异的竖直滚动条滑块的宽度（逻辑像素），默认为 6。
+    ///
+    /// 可用范围见 [`Config::SCROLLBAR_WIDTH_RANGE`]。
+    pub scrollbar_width: Option<f32>,
     /// 在行号栏标出未保存的修改（与已保存的版本比较），默认为否；文件在 Git 仓库的 `HEAD` 中
     /// 时以 Git 的改动标记为准。
     pub mark_unsaved_changes: Option<bool>,
@@ -1166,6 +1170,8 @@ impl Config {
     /// 留出约 0.2 个字号的间隙。上限 2 即双倍行距，取自调参：一屏的行数已降到默认的约 77%。
     /// 超出范围的值在读入时忽略并报告。
     pub const LINE_HEIGHT_RANGE: std::ops::RangeInclusive<f32> = 1.2..=2.0;
+    /// 编辑区竖直滚动条滑块宽度的合法范围（逻辑像素）。
+    pub const SCROLLBAR_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 4.0..=20.0;
     /// 鼠标滚轮每格滚动距离倍数的合法范围。
     pub const WHEEL_SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.25..=5.0;
     /// 界面字号的合法范围（点）。
