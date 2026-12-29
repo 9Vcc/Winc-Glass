@@ -211,8 +211,8 @@ pub struct Vim {
     held: Option<macros::Recording>,
     /// 命令行中正在执行的是否为以 `|` 分隔的最后一条命令。
     ex_last: bool,
-    /// 等待映射的后续按键期间保存的按键，以及各按键是否已显示在文本里。
-    mapped: Vec<(Key, bool)>,
+    /// 等待映射的后续按键期间保存的按键。
+    mapped: Vec<Key>,
     /// Helix 键位的状态。
     helix: helix::Helix,
 }
@@ -457,6 +457,7 @@ impl Vim {
 
     /// 回到普通模式并结束未完成的撤销分组；切换文档之前对原文档调用。
     pub fn reset(&mut self, host: &mut impl Host) {
+        self.commit_insert_prefix(host);
         self.parser.reset();
         if self.insert_group {
             host.end_group();

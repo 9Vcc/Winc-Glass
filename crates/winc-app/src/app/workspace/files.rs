@@ -422,6 +422,7 @@ impl App {
         origin: Option<OpenOrigin>,
         open: impl FnOnce(&mut Editor) -> usize,
     ) {
+        self.vim_commit_insert_prefix();
         let replace = self.preview_index().map(|at| self.editor.documents[at].id);
         if replace.is_none()
             && let Some(id) = self.tabs.preview.take()
@@ -962,6 +963,7 @@ impl App {
         let index = self.editor.bring(index);
 
         if self.editor.active != Some(index) {
+            self.vim_commit_insert_prefix();
             self.auto_save_active();
         }
         self.editor.active = Some(index);

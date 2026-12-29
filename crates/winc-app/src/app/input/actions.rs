@@ -30,6 +30,7 @@ impl App {
         if !self.action_available(action) {
             return false;
         }
+        self.vim_commit_insert_prefix();
         // 就地重命名期间，编辑名称的命令由 `run` 限制在名称之内，其余命令先确认重命名。
         if self.lsp_renaming() && !renames_inline(action) {
             self.commit_lsp_rename();

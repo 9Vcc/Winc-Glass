@@ -14,6 +14,22 @@ use crate::app::preview::markdown::drag::{
 use crate::app::preview::markdown::{BlockTarget, CALLOUT_ALERTS};
 pub use commits::*;
 
+/// 侧栏中「大纲」与「已打开的编辑器」的标题菜单：移到底部或右侧，以及隐藏该区域。
+pub(super) fn sidebar_header_menu(
+    move_to: fn(winc_config::OutlinePosition) -> MenuCommand,
+    toggle: MenuCommand,
+) -> Vec<MenuEntry> {
+    use MenuEntry::{Item, Separator};
+    use winc_config::OutlinePosition::{Bottom, Right};
+
+    vec![
+        Item(move_to(Bottom), true),
+        Item(move_to(Right), true),
+        Separator,
+        Item(toggle, true),
+    ]
+}
+
 /// 返回块把手菜单的菜单项：
 /// 顶部横排快捷转换网格 ｜ 转换为提示块子菜单 ｜ 剪切、复制、粘贴、删除 ｜ 上移、下移 ｜
 /// 在上方 / 下方插入块。

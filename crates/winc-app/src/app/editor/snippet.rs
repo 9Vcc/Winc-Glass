@@ -316,6 +316,10 @@ impl App {
     }
 
     fn step_snippet(&mut self, back: bool) {
+        if self.vim_commit_insert_prefix() {
+            // 前缀写入当前制表位后，下一处的位置可能随之改变。
+            self.sync_snippet();
+        }
         let Some(mut session) = self.snippet.take() else {
             return;
         };

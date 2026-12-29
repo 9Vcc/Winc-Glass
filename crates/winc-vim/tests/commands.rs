@@ -275,12 +275,12 @@ fn mappings_wait_for_more_keys_and_do_not_recurse() {
             to: Mapped::Command("Save".into()),
         },
     ]);
-    // 插入模式下等待中的字符先显示，匹配之后撤回。
+    // 插入模式下等待中的字符尚不写入文本，匹配映射不会改动文本或撤销记录。
     s.keys("ij");
     assert!(s.vim.awaits_mapping());
     assert_eq!(
         (s.text().as_str(), s.vim.mode()),
-        ("jone two\nthree", Mode::Insert)
+        ("one two\nthree", Mode::Insert)
     );
     s.keys("k");
     assert!(!s.vim.awaits_mapping());
@@ -288,10 +288,11 @@ fn mappings_wait_for_more_keys_and_do_not_recurse() {
         (s.text().as_str(), s.vim.mode()),
         ("one two\nthree", Mode::Normal)
     );
-    // 没有匹配时已显示的字符留下，后面的按键按原样处理。
+    assert!(!s.host.history.is_dirty());
+    // 没有匹配时保存的字符与后面的按键按原样处理。
     s.keys("ijx<Esc>");
     assert_eq!(s.text(), "jxone two\nthree");
-    // 等待超时：已显示的字符留下。
+    // 等待超时：保存的字符写入文本。
     s.keys("uij");
     s.vim.timeout(&mut s.shared, &mut s.host);
     assert!(!s.vim.awaits_mapping());

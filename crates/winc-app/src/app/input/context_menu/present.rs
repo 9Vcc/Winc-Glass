@@ -527,28 +527,12 @@ impl App {
                 }
                 menu
             }
-            MenuTarget::OutlineHeader => [
-                winc_config::OutlinePosition::Bottom,
-                winc_config::OutlinePosition::Right,
-            ]
-            .into_iter()
-            .map(|position| MenuEntry::Item(MenuCommand::MoveOutline(position), true))
-            .chain([
-                MenuEntry::Separator,
-                MenuEntry::Item(MenuCommand::ToggleOutline, true),
-            ])
-            .collect(),
-            MenuTarget::OpenEditorsHeader => [
-                winc_config::OutlinePosition::Bottom,
-                winc_config::OutlinePosition::Right,
-            ]
-            .into_iter()
-            .map(|position| MenuEntry::Item(MenuCommand::MoveOpenEditors(position), true))
-            .chain([
-                MenuEntry::Separator,
-                MenuEntry::Item(MenuCommand::ToggleOpenEditors, true),
-            ])
-            .collect(),
+            MenuTarget::OutlineHeader => {
+                sidebar_header_menu(MenuCommand::MoveOutline, MenuCommand::ToggleOutline)
+            }
+            MenuTarget::OpenEditorsHeader => {
+                sidebar_header_menu(MenuCommand::MoveOpenEditors, MenuCommand::ToggleOpenEditors)
+            }
             MenuTarget::SectionHeader => vec![MenuEntry::Item(MenuCommand::ToggleOutline, true)],
             // 块把手菜单：作用在被点击把手的那个单元上。
             MenuTarget::MarkdownBlock(element, _) => block_menu(self, *element),

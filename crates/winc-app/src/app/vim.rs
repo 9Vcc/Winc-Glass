@@ -259,11 +259,11 @@ pub(crate) fn convert(
 }
 
 impl App {
-    /// 按键是否作为输入写进文字：没有开 Vim 模式，或者在插入模式中。
+    /// 补全能否接管按键。等待后续映射按键时，补全内容仍对应输入前的文档。
     pub(in crate::app) fn vim_typing(&self) -> bool {
         self.vim
             .as_ref()
-            .is_none_or(|state| state.vim.mode() == Mode::Insert)
+            .is_none_or(|state| state.vim.mode() == Mode::Insert && !state.vim.awaits_mapping())
     }
 
     /// 使 Vim 状态的有无与配置一致：开启时创建，关闭时结束未完成的撤销分组并销毁。
@@ -1348,8 +1348,9 @@ impl App {
         }
     }
 
-    /// 插入模式中的输入不经按键到达（输入法、粘贴）时，把对应的按键 `keys` 加入进行中的宏记录。
+    /// 输入法或粘贴绕过按键映射，先写入此前键入的字符，再把 `keys` 加入进行中的宏记录。
     pub(in crate::app) fn vim_record(&mut self, keys: impl IntoIterator<Item = winc_vim::Key>) {
+        self.vim_commit_insert_prefix();
         if self.vim_mode() == Some(Mode::Insert)
             && let Some(state) = &mut self.vim
         {

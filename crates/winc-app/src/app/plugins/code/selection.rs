@@ -132,7 +132,8 @@ impl App {
     /// 执行插件 `plugin` 的 `winc/setSelection`：重叠的选区合并，光标撤销可以退回之前的选区。
     ///
     /// 要求获准的 `commands` 权限，不改变焦点和标签。文档显示着时滚动到主光标。插件的命令现在
-    /// 不能执行，或用户正在组字、拖动文本、逐处确认替换时不改动选区，应答的 `applied` 为假。
+    /// 不能执行，或用户正在组字、输入映射前缀、拖动文本、逐处确认替换时不改动选区，应答的
+    /// `applied` 为假。
     /// Vim 层作用于该文档时丢弃用户未完成的按键，避免命令作用于新的位置。
     pub(super) fn code_set_selection(
         &mut self,
@@ -167,7 +168,7 @@ impl App {
         if !receipt.valid() {
             return Err(Failure::Changed);
         }
-        let ready = self.selection_ready();
+        let ready = self.selection_ready() && self.vim_insert_prefix_doc() != Some(id);
         if ready {
             let select = |app: &mut App| {
                 if let Some(doc) = app.editor.document_mut(id) {

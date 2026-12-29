@@ -124,6 +124,7 @@ impl App {
     /// 直接退出前检查终端、插件进程、未备份文档和仍在编辑或保存的页面。
     pub(crate) fn asks_before_quit(&self) -> bool {
         self.config.confirm_close == Some(true)
+            || self.vim_insert_prefix_doc().is_some()
             || self.terminal_busy()
             || self.has_code_processes()
             || self.plugins.is_some() && (self.page_saving(false) || self.page_composing())
@@ -323,6 +324,11 @@ impl App {
     /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。只关闭标签且
     /// 开了 `editor.closeWithoutSaving` 时不询问，与在提示框中选择「不保存」相同。
     pub(in crate::app) fn request_close(&mut self, request: CloseRequest) {
+        if let CloseRequest::Tabs(_, ids) = &request {
+            self.vim_commit_insert_in(ids);
+        } else {
+            self.vim_commit_insert_prefix();
+        }
         if !self.close_dialog_pending() {
             self.closing.keep.clear();
         }
@@ -927,6 +933,7 @@ impl App {
         if self.close_dialog_pending() {
             return;
         }
+        self.vim_commit_insert_in(ids);
         let limits = self.pending_file_inputs(ids);
         if !limits.is_empty() {
             let ids: std::sync::Arc<[DocumentId]> = ids.into();

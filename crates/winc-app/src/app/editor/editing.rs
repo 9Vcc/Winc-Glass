@@ -1044,6 +1044,7 @@ impl App {
 
     /// 更新选区和光标。查找跳转按整段匹配定位，其他操作按光标定位。
     pub(super) fn place_selection(&mut self, selection: Selection) {
+        self.vim_commit_insert_prefix();
         if let Some(doc) = self.editor.active_mut() {
             doc.selection = selection;
             doc.goal_cell = None;

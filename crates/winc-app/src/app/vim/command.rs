@@ -1108,15 +1108,66 @@ impl App {
 
     /// 按键处理之后调用：状态机在等待映射的后续按键时记下超时的时刻。
     pub(super) fn vim_await_mapping(&mut self) {
-        let wait = shared()
-            .options
-            .timeoutlen
-            .unwrap_or_else(|| self.vim_mapping_timeout());
-        if let Some(state) = &mut self.vim {
-            let waiting = state.vim.awaits_mapping();
-            state.map_deadline =
-                waiting.then(|| Instant::now() + Duration::from_millis(u64::from(wait)));
+        let configured = self.vim_mapping_timeout();
+        let Some(state) = &mut self.vim else {
+            return;
+        };
+        if !state.vim.awaits_mapping() {
+            state.map_deadline = None;
+            return;
         }
+        // 查找还在按旧文本分批定位时，继续输入即放弃之前的跳转。
+        if state.vim.mode() == Mode::Insert {
+            self.bars.find.pending_jump = None;
+        }
+        let wait = shared().options.timeoutlen.unwrap_or(configured);
+        state.map_deadline = Some(Instant::now() + Duration::from_millis(u64::from(wait)));
+    }
+
+    /// 等待插入映射后续按键的文档。
+    pub(in crate::app) fn vim_insert_prefix_doc(&self) -> Option<DocumentId> {
+        let state = self.vim.as_ref()?;
+        state
+            .doc
+            .filter(|_| state.vim.mode() == Mode::Insert && state.vim.awaits_mapping())
+    }
+
+    /// 在宿主读取或改变编辑目标之前，把等待中的字符写入原选区。返回是否处理了前缀。
+    pub(in crate::app) fn vim_commit_insert_prefix(&mut self) -> bool {
+        self.vim_insert_prefix_doc().is_some() && self.vim_resolve_mapping(false)
+    }
+
+    /// 只在保存或关闭的文档中有待写入的前缀时提交。操作后台标签不打断当前输入。
+    pub(in crate::app) fn vim_commit_insert_in(&mut self, ids: &[DocumentId]) {
+        if self
+            .vim_insert_prefix_doc()
+            .is_some_and(|id| ids.contains(&id))
+        {
+            self.vim_resolve_mapping(false);
+        }
+    }
+
+    /// 结束一次映射等待。只有计时到期时才按超时规则执行映射。
+    fn vim_resolve_mapping(&mut self, expired: bool) -> bool {
+        self.vim_sync();
+        let Some(mut state) = self.vim.take() else {
+            return false;
+        };
+        state.map_deadline = None;
+        if !state.vim.awaits_mapping() {
+            self.vim = Some(state);
+            return false;
+        }
+        let lines = self.vim_document().map_or(0, |doc| doc.text().line_count());
+        let result = self.vim_with(&mut state, |vim, shared, host| {
+            if expired {
+                vim.timeout(shared, host);
+            } else {
+                vim.commit_insert_prefix(host);
+            }
+            true
+        });
+        self.vim_finish(state, lines, result)
     }
 
     /// 映射等待后续按键超时的时刻已到时通知状态机；返回下一次需要唤醒的时刻。
@@ -1135,20 +1186,7 @@ impl App {
         if now < deadline {
             return Some(flash.map_or(deadline, |flash| flash.min(deadline)));
         }
-        // 焦点离开编辑区之后保存的按键在同步时丢弃。
-        self.vim_sync();
-        let mut state = self.vim.take()?;
-        state.map_deadline = None;
-        if state.vim.awaits_mapping() {
-            let lines = (self.editor.active()).map_or(0, |doc| doc.text().line_count());
-            let result = self.vim_with(&mut state, |vim, shared, host| {
-                vim.timeout(shared, host);
-                true
-            });
-            self.vim_finish(state, lines, result);
-        } else {
-            self.vim = Some(state);
-        }
+        self.vim_resolve_mapping(true);
         let state = self.vim.as_ref()?;
         let flash = state.yanked.map(|(_, _, until)| until);
         flash.into_iter().chain(state.map_deadline).min()

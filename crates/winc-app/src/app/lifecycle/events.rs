@@ -497,6 +497,8 @@ impl App {
         // 焦点交还正文时结束查找对选区的管理。切换标签时，查找条可能仍属于上一个文档。
         if focus == Focus::Editor {
             self.bars.find.selected_match = None;
+        } else if self.focus == Focus::Editor {
+            self.vim_commit_insert_prefix();
         }
         self.focus = focus;
         self.settle_focus();
@@ -577,6 +579,7 @@ impl App {
             if self.editing_stepper() {
                 self.settings_leave_field();
             }
+            self.vim_commit_insert_prefix();
             self.cancel_chord();
             self.dismiss_command_popup();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
