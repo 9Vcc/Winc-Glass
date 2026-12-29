@@ -4,13 +4,12 @@
 //! `PATH` 和 macOS 开发者工具链中查找工具对应的可执行文件。
 
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use winc_config::Json;
-use winc_core::Indent;
 
 use super::{Task, ToolPlace};
 use crate::tools::shell::process::{self, Cancel};
@@ -85,6 +84,13 @@ const ESLINT_FILES: &[Sign] = &[
     Sign::File(".eslintrc.yml"),
     Sign::Package("eslintConfig"),
     Sign::Package("eslint"),
+];
+
+/// Biome 的格式化和修复使用同一套项目配置。
+const BIOME_FILES: &[Sign] = &[
+    Sign::File("biome.json"),
+    Sign::File("biome.jsonc"),
+    Sign::Package("@biomejs/biome"),
 ];
 
 /// 表明项目使用 Prettier 的迹象（配置文件或 `package.json` 中的声明）。
@@ -163,11 +169,7 @@ pub const PRESETS: &[Preset] = &[
         task: Task::Format,
         command: "biome format --stdin-file-path={file}",
         languages: &["javascript", "typescript", "tsx", "css", "json", "jsonc"],
-        auto: Auto::When(&[
-            Sign::File("biome.json"),
-            Sign::File("biome.jsonc"),
-            Sign::Package("@biomejs/biome"),
-        ]),
+        auto: Auto::When(BIOME_FILES),
     },
     Preset {
         name: "Oxfmt",
@@ -308,11 +310,7 @@ pub const PRESETS: &[Preset] = &[
         task: Task::Fix,
         command: "biome lint --write --stdin-file-path={file}",
         languages: &["javascript", "typescript", "tsx", "css"],
-        auto: Auto::When(&[
-            Sign::File("biome.json"),
-            Sign::File("biome.jsonc"),
-            Sign::Package("@biomejs/biome"),
-        ]),
+        auto: Auto::When(BIOME_FILES),
     },
 ];
 
@@ -340,42 +338,6 @@ const RANGE_ARGS: &[(&str, Option<&str>, &[&str])] = &[
     ),
     ("black", None, &["--line-ranges={start-line}-{end-line}"]),
 ];
-
-impl super::Plan {
-    /// 是否需要文档缩进。Prettier 按缩进宽度在 Markdown 的列表符号之后补空格，保留其默认行为。
-    pub fn uses_indent(&self) -> bool {
-        // 工具尚未选定时也需保留缩进，最终只对选中的预设追加参数。
-        self.language != "Markdown"
-            && self
-                .preset
-                .into_iter()
-                .chain(self.guesses.iter().copied())
-                .any(|p| p.program() == "prettier")
-    }
-
-    /// 指定文档的一级缩进 `indent` 和一个 Tab 的宽度 `tab_width`（显示列）。
-    pub fn set_indent(&mut self, indent: Indent, tab_width: usize) {
-        let size = match indent {
-            Indent::Spaces(size) => size,
-            Indent::Tabs => tab_width,
-        };
-        self.indent = Some((indent, size));
-    }
-
-    /// 依赖声明只能说明项目在用 Prettier，由 Prettier 自己用配置文件中的设置覆盖文档缩进。
-    pub(super) fn append_indent_args(&self, args: &mut Vec<OsString>) {
-        if let Some((indent, size)) = self.indent
-            && self.uses_indent()
-        {
-            let tabs = matches!(indent, Indent::Tabs);
-            args.extend([
-                OsString::from("--config-precedence=file-override"),
-                format!("--tab-width={size}").into(),
-                format!("--use-tabs={tabs}").into(),
-            ]);
-        }
-    }
-}
 
 /// 返回程序 `name` 以参数 `args` 运行、只格式化一部分时要追加的参数；不支持时返回 `None`。
 pub(super) fn range_args(name: &str, args: &[String]) -> Option<&'static [&'static str]> {
@@ -447,6 +409,31 @@ pub struct Survey {
 }
 
 impl Survey {
+    /// Biome 的命令行解析选项会覆盖项目设置。项目自行指定解析规则或继承其他配置时，
+    /// 由 Biome 决定是否允许注释和尾逗号。
+    pub(super) fn biome_sets_parser(&mut self, dir: &Path) -> bool {
+        let path = self.levels(dir).into_iter().find_map(|level| {
+            let names = self.listings.get(level).and_then(Option::as_ref);
+            BIOME_FILES.iter().find_map(|&sign| {
+                let Sign::File(_) = sign else { return None };
+                self.files
+                    .shows(level, names, sign)
+                    .map(|name| level.join(name))
+            })
+        });
+        let Some(path) = path else { return false };
+        let parsers = &mut self.files.biome_parsers;
+        *parsers.entry(path).or_insert_with_key(|path| {
+            let config = winc_backend::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| Json::parse_jsonc(&text));
+            config.is_some_and(|(json, _)| {
+                json.get("extends").is_some()
+                    || json.get("json").and_then(|j| j.get("parser")).is_some()
+            })
+        })
+    }
+
     /// 返回查看迹象的各级目录：从 `dir` 起向上到文件系统根。
     ///
     /// 远端的目录只取那台主机上的各级，并先列出尚未列出的各级的内容。
@@ -474,6 +461,8 @@ struct Files {
     checked: HashMap<(PathBuf, Check), bool>,
     /// 各目录中 `package.json` 的解析结果：文件不存在或无法解析时为 `None`。
     packages: HashMap<PathBuf, Option<Json>>,
+    /// Biome 配置是否指定了解析规则。
+    biome_parsers: HashMap<PathBuf, bool>,
     /// 各目录中 `pyproject.toml` 的内容：文件不存在或无法读取时为 `None`。
     pyprojects: HashMap<PathBuf, Option<String>>,
     /// Windows 远端主机的可执行文件扩展名；一次查找中每台主机只问一次。

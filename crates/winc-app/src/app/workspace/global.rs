@@ -368,9 +368,9 @@ impl GlobalSearch {
         (self.engine.results.iter().map(|f| &f.path)).chain(dirs.iter().map(|d| &d.path))
     }
 
-    /// 是否所有文件（以树形显示时还有目录）都已折叠；没有结果时为 `false`。
+    /// 全部折叠时只剩顶层行。收起的目录里仍可有展开的文件，不影响按钮的切换。
     pub fn all_collapsed(&self) -> bool {
-        !self.engine.results.is_empty() && self.foldable_paths().all(|p| self.collapsed.contains(p))
+        !self.rows.is_empty() && self.rows.iter().all(|&row| self.row_depth(row) == 0)
     }
 
     /// 返回替换预览；搜索条件或替换文字变化时才重新编译正则。

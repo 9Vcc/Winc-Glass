@@ -86,11 +86,16 @@ pub struct Args {
 }
 
 impl Args {
-    /// 是否为一次性的临时打开（`--wait` 或读取标准输入）。
+    /// 是否可转交给正在运行的 winc。`--wait` 只能交给发起请求的内置终端所属的进程。
+    pub fn can_forward(&self, has_owner: bool) -> bool {
+        !self.new_instance && !self.stdin && (!self.wait || has_owner)
+    }
+
+    /// 由本进程打开时是否为临时窗口，不恢复或写回上次的现场。
     ///
-    /// 临时打开不恢复上次的现场，也不修改已保存的现场。
+    /// 只比较文件时使用临时窗口；同时打开目录或文件时，差异标签随它们一起打开。
     pub fn one_off(&self) -> bool {
-        self.wait || self.stdin
+        self.wait || self.stdin || (self.targets.is_empty() && !self.diffs.is_empty())
     }
 }
 

@@ -125,6 +125,7 @@ menu-compare-with-other-tab = 与其他标签比较
 menu-download = 下载…
 menu-reveal-in-tree = 在文件树中显示
 menu-tree-collapse-all = 折叠所有目录
+menu-tree-expand-all = 展开所有目录
 menu-tree-locate = 定位当前文件
 menu-tree-filter = 按名称筛选
 menu-tree-sort-order = 排序方式

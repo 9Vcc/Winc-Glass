@@ -271,10 +271,11 @@ impl Clipboard {
         };
         #[cfg(not(test))]
         let source = 'write: {
-            // Cutefish 的 XWayland 桥接会请求 arboard 无法应答的 UTF-8 别名。
-            // 编辑器复制优先保证纯文本可读，显式富文本复制仍由系统后端处理。
+            // 显式复制富文本时保留 HTML 和纯文本两种格式。
             #[cfg(target_os = "linux")]
-            if (html.is_none() || mark_editor_html) && crate::wayland::copy_cutefish_text(&text) {
+            if (html.is_none() || mark_editor_html)
+                && crate::wayland::copy_text(&text, mark_editor_html)
+            {
                 break 'write None;
             }
             let Some(system) = self.system() else {

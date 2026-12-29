@@ -47,7 +47,7 @@ impl Snapshot {
         if !passes_file(&plan.args) || winc_backend::is_remote(&plan.file) {
             return Ok(None);
         }
-        let file = temp::TempFile::create(&plan.file, text).map_err(|e| temp_file_failed(&e))?;
+        let file = temp::TempFile::create(plan, text).map_err(|e| temp_file_failed(&e))?;
         let before = text.to_owned();
         Ok(Some(Snapshot { file, before }))
     }

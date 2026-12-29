@@ -406,10 +406,9 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
             CombinedHit::View => icons::files(frame, c, 1.0, p.text, rect),
             CombinedHit::Layout if app.editor.diff_unified => icons::split(frame, c, color, rect),
             CombinedHit::Layout => icons::single_column(frame, c, color, rect),
-            CombinedHit::Collapse if app.combined_collapses() => {
-                icons::expand_all(frame, c, color, rect);
+            CombinedHit::Collapse => {
+                icons::fold_all(frame, c, app.combined_collapses(), color, rect);
             }
-            CombinedHit::Collapse => icons::collapse_all(frame, c, color, rect),
             CombinedHit::Next => icons::chevron(frame, c, 8.0, Direction::Down, color, rect),
             // 图标表示点击后的动作，同「折叠未更改的行」。
             CombinedHit::FoldFiles => {

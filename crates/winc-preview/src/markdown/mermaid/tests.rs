@@ -36,6 +36,20 @@ fn flowchart_preserves_semicolons_and_entities_in_labels_and_inline_header() {
 }
 
 #[test]
+fn unusable_subgraph_endpoints_leave_the_diagram_as_source() {
+    assert!(parse("flowchart TD; subgraph G; A; end; subgraph G; B; end; X --> G").is_none());
+    assert!(parse("flowchart TD; subgraph G; A --> B; end; B --> G").is_none());
+    // 取出局部方向的 D 后，部分重叠的外框不能再唯一确定 A 的成员。
+    let graph = "flowchart TD
+        subgraph A; X; Y; V; end
+        subgraph B; X; Z; end
+        subgraph C; Y; W; end
+        subgraph D; direction LR; V; D1; D2; D3; end
+        A --> P --> A";
+    assert!(parse(graph).is_none());
+}
+
+#[test]
 fn excessive_nodes_or_subgraph_nesting_returns_none() {
     let nodes = (0..=MAX_NODES)
         .map(|i| format!("N{i}"))

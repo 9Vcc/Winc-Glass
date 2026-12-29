@@ -528,8 +528,43 @@ impl Workspace {
         self.apply_scan(listing)
     }
 
+    /// 可见目录是否都已收起。隐藏的根目录、合并行的上级目录不参与判断。
+    pub fn all_collapsed(&self) -> bool {
+        let mut any = false;
+        // 同级目录排在文件之前。遇到首个文件时，要么只有顶层目录，要么已遇到展开的上级。
+        for row in self
+            .rows
+            .iter()
+            .take_while(|row| row.kind == EntryKind::Dir)
+        {
+            if row.expanded {
+                return false;
+            }
+            any |= !row.symlink;
+        }
+        any
+    }
+
+    /// 一次展开后台找出的各级目录。过滤期间的操作只改当前结果，不写入普通目录的展开状态。
+    pub fn expand_all(&mut self, dirs: Vec<PathBuf>) {
+        if self.filter.is_empty() {
+            self.expanded.extend(dirs);
+        } else {
+            for open in self.filter_folds.values_mut() {
+                *open = true;
+            }
+            for row in &self.rows {
+                if row.kind == EntryKind::Dir && !row.symlink {
+                    self.filter_folds.insert(row.path.clone(), true);
+                }
+            }
+        }
+        self.rebuild();
+    }
+
     /// 折叠全部目录；单目录工作区保留根目录展开，多目录工作区连同顶层目录一并折叠。
     pub fn collapse_all(&mut self) {
+        self.missing.reveal = None;
         if !self.filter.is_empty() {
             self.collapse_filtered(0..self.rows.len());
         } else if self.extra.is_empty() {

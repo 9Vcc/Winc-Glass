@@ -135,6 +135,7 @@ menu-compare-with-other-tab = Compare with Other Tab
 menu-download = Download…
 menu-reveal-in-tree = Reveal in File Tree
 menu-tree-collapse-all = Collapse All Folders
+menu-tree-expand-all = Expand All Folders
 menu-tree-locate = Reveal Active File
 menu-tree-filter = Filter by Name
 menu-tree-sort-order = Sort Order

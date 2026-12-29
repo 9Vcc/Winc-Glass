@@ -688,7 +688,7 @@ impl App {
                     start_width: self.panels.sidebar.width.clamp(least, most),
                 };
             }
-            Target::TreeTool(tool) => self.run_tree_tool(tool),
+            Target::TreeTool(tool) => self.run_tree_tool(self.tree_tool(tool)),
             Target::TreeMore => self.open_tree_tools_menu(),
             Target::ProjectName => self.open_project_menu(),
             Target::SidebarButton => self.toggle_sidebar(),

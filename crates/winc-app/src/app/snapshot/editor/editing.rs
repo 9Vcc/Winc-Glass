@@ -270,6 +270,30 @@ fn zero_width_find_advances_after_replace_and_selects_carets() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn unbound_alt_preserves_the_selection_but_altgr_replaces_it() {
+    use crate::app::input::keyboard::EditorKey;
+    use winit::keyboard::{Key, ModifiersState};
+
+    let mut app = App::for_test(Default::default(), Default::default());
+    app.new_file_with_text("keep".into(), None);
+    app.run(Command::SelectAll);
+    let mut type_char = |modifiers, value: &str| {
+        app.pointer.modifiers = modifiers;
+        let event = EditorKey {
+            key: &Key::Character(value.into()),
+            text: Some(value),
+            repeat: false,
+        };
+        app.on_key_editor(&event, false);
+        text(&app)
+    };
+    assert_eq!(type_char(ModifiersState::ALT, "b"), "keep");
+    let altgr = ModifiersState::CONTROL | ModifiersState::ALT;
+    assert_eq!(type_char(altgr, "@"), "@");
+}
+
 #[test]
 fn ime_replaces_the_selection_only_on_commit() {
     use winit::event::Ime;

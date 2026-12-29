@@ -233,6 +233,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
         Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => {
+                let tool = app.tree_tool(tool);
                 let action = match tool {
                     winc_layout::TreeTool::NewFile => Some(Action::NewFileInCurrentFolder),
                     winc_layout::TreeTool::CollapseAll => Some(Action::CollapseAllFolders),

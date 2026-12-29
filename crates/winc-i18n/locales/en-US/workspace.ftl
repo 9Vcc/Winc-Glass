@@ -8,7 +8,7 @@ workspace-quoted-name = “{ $name }”
 
 ## File tree and sidebar
 
-workspace-tree-expand-limit = Too many folders. Only the first { $count } were expanded.
+workspace-tree-expand-limit = Too many files or folders. Only some folders were expanded.
 workspace-tree-folder-hidden = This folder isn’t shown in the file tree
 workspace-tree-invalid-name = Invalid name
 workspace-tree-name-taken = An item with this name already exists
@@ -25,6 +25,7 @@ workspace-tree-tool-new-folder = New folder
 workspace-tree-tool-refresh = Refresh
 workspace-reloaded-from-disk = Reloaded from disk
 workspace-tree-tool-collapse-all = Collapse all folders
+workspace-tree-tool-expand-all = Expand all folders
 workspace-tree-tool-locate = Reveal active file
 workspace-sidebar-files = Files
 workspace-sidebar-search = Search

@@ -229,10 +229,9 @@ fn draw_panel_header(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
             // 图标是点击后换成的显示方式，同日志里文件列表的开关。
             PanelTool::Layout if app.search_tree() => icons::list_view(frame, c, color, header),
             PanelTool::Layout => icons::tree_view(frame, c, color, header),
-            PanelTool::CollapseAll if app.panels.global.all_collapsed() => {
-                icons::expand_all(frame, c, color, header);
+            PanelTool::CollapseAll => {
+                icons::fold_all(frame, c, app.panels.global.all_collapsed(), color, header);
             }
-            PanelTool::CollapseAll => icons::collapse_all(frame, c, color, header),
         }
     }
 }

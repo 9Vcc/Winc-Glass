@@ -40,6 +40,19 @@ fn existing_files_with_colons_open_as_they_are() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 仅比较文件的进程不写回会话；未指定 `-n` 或 `--wait` 时仍可将比较交给已有实例。
+#[test]
+fn diff_only_launches_keep_the_saved_session_intact() {
+    let new = args(&["-n", "-d", "left", "right"]).unwrap();
+    assert!(new.one_off() && !new.can_forward(false));
+    let diff = args(&["--diff", "left", "right"]).unwrap();
+    assert!(diff.one_off() && diff.can_forward(false));
+    let wait = args(&["--wait", "-d", "left", "right"]).unwrap();
+    assert!(wait.one_off() && !wait.can_forward(false));
+    let mixed = args(&["-d", "left", "right", "note.txt"]).unwrap();
+    assert!(!mixed.one_off());
+}
+
 /// `-m`、`--merge` 之后的四个参数依次是当前、对方、共同祖先和结果（不拆出行号，不当作选项）；
 /// 结果文件同时作为目标打开。不足四个文件时说明原因，不能与 `ssh://` 参数一起使用。
 #[test]

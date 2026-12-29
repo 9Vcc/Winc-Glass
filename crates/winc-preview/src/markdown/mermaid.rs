@@ -131,13 +131,22 @@ pub enum Head {
     Cross,
 }
 
+/// 流程图中连线指向的实体。子图的连线止于外框，不产生同名节点。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Endpoint {
+    /// 节点在 [`Flow::nodes`] 中的序号。
+    Node(usize),
+    /// 子图在 [`Flow::groups`] 中的序号。
+    Group(usize),
+}
+
 /// 流程图的一条连线。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
-    /// 起点在 [`Flow::nodes`] 中的序号。
-    pub from: usize,
-    /// 终点在 [`Flow::nodes`] 中的序号。
-    pub to: usize,
+    /// 连线起点。
+    pub from: Endpoint,
+    /// 连线终点。
+    pub to: Endpoint,
     /// 连线上的文字，可以为空。
     pub label: String,
     /// 线型样式。
@@ -172,6 +181,22 @@ pub struct Flow {
     pub edges: Vec<Edge>,
     /// `subgraph` 的外框。
     pub groups: Vec<Group>,
+}
+
+impl Flow {
+    /// 端点 `end` 是否位于子图 `g` 内部。成员完全相同时，先声明的子图在外层。
+    pub fn group_contains(&self, g: usize, end: Endpoint) -> bool {
+        let outer = &self.groups[g].members;
+        let has = |n| outer.binary_search(&n).is_ok();
+        match end {
+            Endpoint::Node(n) => has(n),
+            Endpoint::Group(i) => {
+                let inner = &self.groups[i].members;
+                (outer.len() > inner.len() || (outer.len() == inner.len() && g < i))
+                    && inner.iter().copied().all(has)
+            }
+        }
+    }
 }
 
 /// 时序图的参与者。
@@ -288,7 +313,7 @@ pub fn to_markdown(source: &str) -> String {
 
 /// 解析一段 mermaid 源码，源码中第一个非空、非注释的行决定图的种类。
 ///
-/// 无法识别的图返回 `None`，包括连线数超过上限或连线连到子图而拒绝绘制的流程图。
+/// 无法识别的图或超过规模上限的图返回 `None`。
 pub fn parse(source: &str) -> Option<Diagram> {
     // 保留行首空白：思维导图按缩进确定层级，其余种类的图使用去掉首尾空白的行。
     let raw: Vec<&str> = source
@@ -419,22 +444,28 @@ const MAX_EVENTS: usize = 500;
 
 /// 解析流程图的正文，画不出时返回 `None`（见 [`FlowBuilder::finish`]）。
 fn flowchart(dir: Dir, lines: &[&str]) -> Option<Flow> {
-    let mut b = FlowBuilder {
-        flow: Flow {
-            dir,
-            nodes: Vec::new(),
-            edges: Vec::new(),
-            groups: Vec::new(),
-        },
-        open: Vec::new(),
-        ids: HashMap::new(),
-        subgraphs: Vec::new(),
-        members: 0,
-        overflow: false,
-    };
+    let mut b = FlowBuilder::new(dir);
+    // 边可以写在子图声明之前。先收集所有子图名，使解析边时即可区分节点与子图。
+    let declarations = lines
+        .iter()
+        .filter(|l| l.contains("subgraph"))
+        .flat_map(|line| split_statements(line))
+        .filter_map(|s| subgraph(s.trim()));
+    for (g, (id, _)) in declarations.enumerate() {
+        if g >= MAX_GROUPS {
+            return None;
+        }
+        if !id.is_empty() && id_end(id) == id.len() {
+            // 同名子图可以并列显示，但不能凭名字决定连到哪一个。
+            b.subgraphs
+                .entry(id.to_owned())
+                .and_modify(|g| *g = None)
+                .or_insert(Some(g));
+        }
+    }
     for line in lines {
         for statement in split_statements(line) {
-            if b.overflow {
+            if b.invalid {
                 return None;
             }
             b.statement(statement.trim());
@@ -503,34 +534,98 @@ fn closes_entity(before: &str) -> bool {
     !tail.is_empty() && tail.len() <= 10 && tail.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// `subgraph id [标题]`、`subgraph id["标题"]`、`subgraph 标题`。
+fn subgraph(s: &str) -> Option<(&str, &str)> {
+    if s.split_whitespace().next()? != "subgraph" {
+        return None;
+    }
+    let rest = s["subgraph".len()..].trim();
+    Some(match rest.find('[') {
+        Some(i) if rest.ends_with(']') => (rest[..i].trim(), &rest[i + 1..rest.len() - 1]),
+        _ => (rest, rest),
+    })
+}
+
 struct FlowBuilder {
     flow: Flow,
     /// 尚未遇到 `end` 的 `subgraph`，内容为 [`Flow::groups`] 的序号，用于确定嵌套层级。
     open: Vec<usize>,
     /// 节点名到 [`Flow::nodes`] 中序号的对应关系。
-    ///
     ids: HashMap<String, usize>,
-    /// `subgraph` 的名字。
-    subgraphs: Vec<String>,
+    /// `subgraph` 名到 [`Flow::groups`] 中序号的对应关系。
+    subgraphs: HashMap<String, Option<usize>>,
     members: usize,
-    overflow: bool,
+    invalid: bool,
 }
 
 impl FlowBuilder {
-    /// 整理子图成员并返回流程图。连线超过 `MAX_EDGES` 条，或有节点与子图同名（连线连到子图，
-    /// 布局只能连到节点）时返回 `None`。
+    fn new(dir: Dir) -> Self {
+        Self {
+            flow: Flow {
+                dir,
+                nodes: Vec::new(),
+                edges: Vec::new(),
+                groups: Vec::new(),
+            },
+            open: Vec::new(),
+            ids: HashMap::new(),
+            subgraphs: HashMap::new(),
+            members: 0,
+            invalid: false,
+        }
+    }
+
+    /// 整理子图成员。空子图没有可供连线的外框。
     fn finish(mut self) -> Option<Flow> {
-        let named = |n: &Node| self.subgraphs.contains(&n.id);
-        if self.overflow || self.flow.edges.len() > MAX_EDGES || self.flow.nodes.iter().any(named) {
+        if self.invalid || self.flow.edges.len() > MAX_EDGES {
             return None;
         }
-        // 子图的成员也算进外面的子图。
-        let groups = &mut self.flow.groups;
-        for g in groups.iter_mut() {
+        // 删除空框后更新子图序号。成员在读取节点时已计入它的所有外层子图。
+        let mut kept = 0;
+        let mut remap = Vec::with_capacity(self.flow.groups.len());
+        self.flow.groups.retain_mut(|g| {
+            let keep = !g.members.is_empty();
+            remap.push(keep.then_some(kept));
+            kept += usize::from(keep);
             g.members.sort_unstable();
             g.members.dedup();
+            keep
+        });
+        let mut linked = false;
+        for edge in &mut self.flow.edges {
+            for end in [&mut edge.from, &mut edge.to] {
+                if let Endpoint::Group(i) = end {
+                    *i = remap[*i]?;
+                    linked = true;
+                }
+            }
         }
-        self.flow.groups.retain(|g| !g.members.is_empty());
+        if !linked {
+            return Some(self.flow);
+        }
+        // 框与自身成员间没有层间空隙，按外部连线排版会穿过框内节点。
+        let internal = |a, b| matches!(a, Endpoint::Group(g) if self.flow.group_contains(g, b));
+        if self
+            .flow
+            .edges
+            .iter()
+            .any(|e| internal(e.from, e.to) || internal(e.to, e.from))
+        {
+            return None;
+        }
+        // 连线需要确定的外框。由大到小分配节点，同一子图的成员应当有相同的外层。
+        // 若两个框只共享部分成员，拆出局部方向的子图时可能让另一个框失去全部成员。
+        let mut groups: Vec<_> = self.flow.groups.iter().collect();
+        groups.sort_unstable_by_key(|g| std::cmp::Reverse(g.members.len()));
+        let mut owner = vec![None; self.flow.nodes.len()];
+        for (i, group) in groups.into_iter().enumerate() {
+            let parent = owner[group.members[0]];
+            for &m in &group.members {
+                if owner[m].replace(i) != parent {
+                    return None;
+                }
+            }
+        }
         Some(self.flow)
     }
 
@@ -540,7 +635,7 @@ impl FlowBuilder {
             Some(&i) => i,
             None => {
                 if self.flow.nodes.len() >= MAX_NODES {
-                    self.overflow = true;
+                    self.invalid = true;
                     return 0;
                 }
                 self.flow.nodes.push(Node {
@@ -554,7 +649,7 @@ impl FlowBuilder {
             }
         };
         if self.members.saturating_add(self.open.len()) > MAX_GROUP_MEMBERS {
-            self.overflow = true;
+            self.invalid = true;
             return i;
         }
         for &g in &self.open {
@@ -568,33 +663,20 @@ impl FlowBuilder {
         if s.is_empty() {
             return;
         }
-        let word = s.split_whitespace().next().unwrap_or("");
-        match word {
-            "subgraph" => {
-                if self.flow.groups.len() >= MAX_GROUPS || self.open.len() >= MAX_NESTING {
-                    self.overflow = true;
-                    return;
-                }
-                let rest = s["subgraph".len()..].trim();
-                // `subgraph id [标题]`、`subgraph id["标题"]`、`subgraph 标题`。
-                let (id, title) = match rest.find('[') {
-                    Some(i) if rest.ends_with(']') => {
-                        (rest[..i].trim(), &rest[i + 1..rest.len() - 1])
-                    }
-                    _ => (rest, rest),
-                };
-                if !id.is_empty() && !id.contains(char::is_whitespace) {
-                    self.subgraphs.push(id.to_owned());
-                }
-                let title = label(title);
-                self.flow.groups.push(Group {
-                    title,
-                    members: Vec::new(),
-                    dir: None,
-                });
-                self.open.push(self.flow.groups.len() - 1);
+        if let Some((_, title)) = subgraph(s) {
+            if self.open.len() >= MAX_NESTING {
+                self.invalid = true;
                 return;
             }
+            self.flow.groups.push(Group {
+                title: label(title),
+                members: Vec::new(),
+                dir: None,
+            });
+            self.open.push(self.flow.groups.len() - 1);
+            return;
+        }
+        match s.split_whitespace().next().unwrap_or("") {
             "end" => {
                 self.open.pop();
                 return;
@@ -627,7 +709,7 @@ impl FlowBuilder {
                 for &to in &next {
                     // 已经超过上限，整张图不画（见 [`FlowBuilder::finish`]），不必再生成。
                     if self.flow.edges.len() > MAX_EDGES {
-                        self.overflow = true;
+                        self.invalid = true;
                         return;
                     }
                     self.flow.edges.push(Edge {
@@ -643,7 +725,7 @@ impl FlowBuilder {
     }
 
     /// `A & B[文字] & C` 这样的一组节点，返回序号和后面剩下的。
-    fn nodes<'s>(&mut self, s: &'s str) -> Option<(Vec<usize>, &'s str)> {
+    fn nodes<'s>(&mut self, s: &'s str) -> Option<(Vec<Endpoint>, &'s str)> {
         let mut out = Vec::new();
         let mut rest = s.trim_start();
         loop {
@@ -658,24 +740,34 @@ impl FlowBuilder {
     }
 
     /// 一个节点：名字，后面可以跟形状括号和文字、`:::类名`。
-    fn one_node<'s>(&mut self, s: &'s str) -> Option<(usize, &'s str)> {
+    fn one_node<'s>(&mut self, s: &'s str) -> Option<(Endpoint, &'s str)> {
         let end = id_end(s);
         if end == 0 {
             return None;
         }
         let id = &s[..end];
         let mut rest = &s[end..];
-        let i = self.node(id);
-        if let Some((shape, text, after)) = shape(rest) {
-            let node = &mut self.flow.nodes[i];
-            node.shape = shape;
-            node.label = label(text);
-            rest = after;
-        }
+        let endpoint = if let Some(&g) = self.subgraphs.get(id) {
+            // 连线目标必须唯一，显式声明的节点也不能和子图同名。
+            let Some(g) = g.filter(|_| shape(rest).is_none()) else {
+                self.invalid = true;
+                return None;
+            };
+            Endpoint::Group(g)
+        } else {
+            let i = self.node(id);
+            if let Some((shape, text, after)) = shape(rest) {
+                let node = &mut self.flow.nodes[i];
+                node.shape = shape;
+                node.label = label(text);
+                rest = after;
+            }
+            Endpoint::Node(i)
+        };
         if let Some(after) = rest.strip_prefix(":::") {
             rest = &after[id_end(after)..];
         }
-        Some((i, rest))
+        Some((endpoint, rest))
     }
 }
 
@@ -802,8 +894,8 @@ fn edge(s: &str) -> Option<(Edge, &str)> {
     let dashes = body.chars().filter(|&c| c == '-' || c == '=').count();
     Some((
         Edge {
-            from: 0,
-            to: 0,
+            from: Endpoint::Node(0),
+            to: Endpoint::Node(0),
             label: text,
             line,
             head,
@@ -879,19 +971,7 @@ fn closing(s: &str, open: &str) -> Option<(usize, usize)> {
 /// 解析状态图的正文，排成流程图：状态是圆角框，`[*]` 是开始、结束的圆点，`state X { … }`
 /// 是外面的框；连线超过 [`MAX_EDGES`] 条时返回 `None`。
 fn state(lines: &[&str]) -> Option<Flow> {
-    let mut b = FlowBuilder {
-        flow: Flow {
-            dir: Dir::Down,
-            nodes: Vec::new(),
-            edges: Vec::new(),
-            groups: Vec::new(),
-        },
-        open: Vec::new(),
-        ids: HashMap::new(),
-        subgraphs: Vec::new(),
-        members: 0,
-        overflow: false,
-    };
+    let mut b = FlowBuilder::new(Dir::Down);
     // `[*]` 在每层框里各是一对开始、结束。
     let mut scope = String::new();
     let state_node = |b: &mut FlowBuilder, name: &str, scope: &str, start: bool| -> usize {
@@ -913,7 +993,7 @@ fn state(lines: &[&str]) -> Option<Flow> {
     };
     let mut scopes: Vec<String> = Vec::new();
     for line in lines {
-        if b.overflow || b.flow.edges.len() > MAX_EDGES {
+        if b.invalid || b.flow.edges.len() > MAX_EDGES {
             return None;
         }
         let line = line.trim();
@@ -980,8 +1060,8 @@ fn state(lines: &[&str]) -> Option<Flow> {
             let from = state_node(&mut b, from.trim(), &scope, true);
             let to = state_node(&mut b, to.trim(), &scope, false);
             b.flow.edges.push(Edge {
-                from,
-                to,
+                from: Endpoint::Node(from),
+                to: Endpoint::Node(to),
                 label: label(text),
                 line: Line::Solid,
                 head: Head::Arrow,

@@ -63,13 +63,13 @@ impl PendingChord {
 }
 
 impl App {
-    /// 处理键盘按下事件 `event`。
+    /// 处理键盘事件 `event`。先处理拖动与浮层，再按键位表和焦点分发。
     ///
     /// 要退出时置 `Closing::quit_requested`，由应用层结束事件循环。
-    ///
-    /// 处理顺序：取消文件树拖动、关闭「⋯」菜单、设置浮层（模态）、键位表中的快捷键，
-    /// 最后按焦点分发。
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
+        if self.input.menu_repeat(event.physical_key, event.repeat) {
+            return;
+        }
         let composed = ime::composed_with_space(event, self.pointer.modifiers);
         let event = composed.as_ref().unwrap_or(event);
         self.input.repeating_key = event.repeat;
@@ -171,16 +171,13 @@ impl App {
             return;
         }
 
-        // 「⋯」菜单打开时，按任意键（单独按修饰键除外）都会先关闭菜单；按的是 `Esc` 时只关闭
-        // 菜单，不再继续处理。
-        let modifier = is_modifier(&event.logical_key);
         // 名字旁边的提示气泡在按下任意键（单独按修饰键除外）时淡出。
-        if !modifier {
+        if !is_modifier(&event.logical_key) {
             self.dismiss_hint();
             self.dismiss_lsp_hover();
         }
         // 菜单、就地重命名和标签页切换列表依次处理按键，先于 Vim 层和键位表。
-        if self.popup_key(event)
+        if self.popup_key(&event.logical_key, event.physical_key, stroke, altgr)
             || self.lsp_rename_key(&event.logical_key)
             || self.tab_switch_key(event)
         {
@@ -244,7 +241,7 @@ impl App {
         if self.vim.is_some()
             && !self.lsp_renaming()
             && self.input.pending_chord.is_none()
-            && (self.helix_takes_alt(event) || !self.alt_shortcut(event, &base))
+            && (self.helix_takes_alt(event) || !self.reserved_alt(&event.logical_key, stroke))
             && (!preview && !log && self.vim_key_event(event)
                 || (!preview || log || self.page_tree_focused())
                     && self.vim_list_key(&event.logical_key, &base))
@@ -411,22 +408,19 @@ impl App {
             })
     }
 
-    /// 按键 `event` 是否为应用在当前上下文中绑定的 `Alt` 组合；`Ctrl`+`Alt`（AltGr）不算。
-    fn alt_shortcut(&self, event: &KeyEvent, base: &str) -> bool {
-        let stroke =
-            || self.stroke_of(&event.logical_key, base, event.physical_key, event.location);
-        self.pointer.modifiers.alt_key()
-            && !self.pointer.modifiers.control_key()
-            && stroke().is_some_and(|stroke| self.binds(stroke))
-    }
-
-    /// 应用是否在当前的上下文中绑定了按键 `stroke`，含两步组合键的第一步。
-    pub(in crate::app) fn binds(&self, stroke: Stroke) -> bool {
-        if self.plugin_key(stroke, None).is_some() {
-            return true;
-        }
-        let lookup = self.lookup_shortcut(stroke, None);
-        !matches!(lookup, Lookup::None)
+    /// `Alt` 组合是否留给应用。进入 Vim 前传入 `stroke`，同时检查快捷键和两步组合键的第一步。
+    ///
+    /// Windows 的 `Alt` 组合即使未绑定也会产生字符，不能当作 Vim 命令或写入文档。
+    /// `Ctrl`+`Alt` 可能是 `AltGr` 输入，仍按原来的按键分发。
+    pub(super) fn reserved_alt(&self, key: &Key, stroke: Option<Stroke>) -> bool {
+        let mods = self.pointer.modifiers;
+        mods.alt_key()
+            && !mods.control_key()
+            && (cfg!(windows) && matches!(key, Key::Character(_))
+                || stroke.is_some_and(|s| {
+                    self.plugin_key(s, None).is_some()
+                        || !matches!(self.lookup_shortcut(s, None), Lookup::None)
+                }))
     }
 
     /// 放弃等待中的两段组合键，撤下状态栏的提示；没有在等待时不做任何事。
@@ -596,6 +590,10 @@ impl App {
         // 面板模式下日志在 Git 面板中，按键经 `Focus::GitPanel` 交给它。
         if !self.git.panel.docked && self.log_active() {
             self.log_key(event.key);
+            return;
+        }
+        // 差异视图会在加载文档前缓存输入，因此在转交之前排除未绑定的 `Alt` 字符。
+        if self.reserved_alt(event.key, None) {
             return;
         }
         let diff = self.combined_active() || self.editor.active().is_some_and(|d| d.diff.is_some());

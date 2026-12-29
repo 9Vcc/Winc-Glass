@@ -1394,6 +1394,8 @@ impl App {
             }
             _ => None,
         };
+        // 右键不一定移动焦点，菜单关闭后不能继续等待之前组合键的第二段。
+        self.cancel_chord();
         self.overlays.context_menu = Some(ContextMenu {
             providers,
             log_root,

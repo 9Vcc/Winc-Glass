@@ -211,14 +211,14 @@ pub struct Plan {
     /// 运行前（[`Formatter::resolve`]）确定为第一个
     /// 已安装的；在那之前命令取自第一个预设。
     guesses: Vec<&'static Preset>,
-    /// 语言显示名，用于提示信息。
-    language: &'static str,
+    /// 文档当前使用的语言，可能与按文件名识别的语言不同。
+    language: &'static Language,
     /// 这次要做的是格式化还是修复。
     task: Task,
     /// 只格式化一部分时，是否只把所选内容交给命令（见 [`Fragment`]）。
     fragment: bool,
-    /// 命令对应的内置预设，含在设置中手动选中的预设。
-    preset: Option<&'static Preset>,
+    /// 内置预设如何识别文档的语言。
+    hint: command::Hint,
     /// 文档的一级缩进及其宽度（显示列），见 [`Plan::set_indent`]。
     indent: Option<(Indent, usize)>,
 }
@@ -233,7 +233,7 @@ impl Plan {
     ///
     /// 无法识别语言、项目里看不出该用哪个工具、命令为空或解析失败时返回 [`FormatError`]。
     pub fn new(
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         configured: Option<&str>,
@@ -248,7 +248,7 @@ impl Plan {
     /// 与 [`Plan::new`] 相同。
     pub fn for_task(
         task: Task,
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         configured: Option<&str>,
@@ -265,7 +265,7 @@ impl Plan {
     /// 命令无法解析或不适用于文档时返回错误。
     pub fn for_plugin(
         task: Task,
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         command: &str,
@@ -285,6 +285,7 @@ impl Plan {
     fn with_command(
         command: &str,
         auto: Option<(&'static str, Option<String>)>,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         survey: Option<&mut Survey>,
@@ -328,14 +329,14 @@ impl Plan {
 
         Ok(Plan {
             exact_program,
-            preset: None,
+            hint: command::Hint::Original,
             args,
             range: None,
             program,
             auto,
             file: file.to_path_buf(),
             guesses: Vec::new(),
-            language: "",
+            language,
             task: Task::Format,
             fragment: false,
             indent: None,
@@ -382,15 +383,15 @@ impl Plan {
                 let mut plan = Plan::with_command(
                     preset.command,
                     auto,
+                    self.language,
                     &self.file,
                     None,
                     None,
                     Origin::Settings,
                 )
                 .ok()?;
-                plan.language = self.language;
                 plan.task = self.task;
-                plan.preset = Some(preset);
+                plan.hint = plan.preset_hint(preset, None);
                 plan.indent = self.indent;
                 if let Some(range) = &self.range
                     && let Err(e) = plan.restrict(range)
@@ -401,7 +402,7 @@ impl Plan {
             }
         }
         let names: Vec<&str> = self.guesses.iter().map(|p| p.name).collect();
-        let (language, names) = (self.language, tool_list(&names));
+        let (language, names) = (self.language.name, tool_list(&names));
         Some(Err(FormatError::NoTool {
             message: t!(
                 "format-no-formatter-installed",
@@ -443,7 +444,7 @@ impl Plan {
         if !self.is_guess()
             && let Err(unsupported) = self.range_args()
         {
-            if (self.auto.is_some() && self.language != "Markdown")
+            if (self.auto.is_some() && self.language.id != "markdown")
                 || self.args.iter().any(|a| a == ESLINT_DRY_RUN)
             {
                 return Err(unsupported);
@@ -469,7 +470,7 @@ impl Plan {
         let tool = self.tool();
         // Prettier 的 `--range-start`/`--range-end` 不支持 Markdown（返回原文不变），
         // 交由调用方按片段切出所选内容格式化。
-        if tool == "prettier" && self.language == "Markdown" {
+        if tool == "prettier" && self.language.id == "markdown" {
             return Err(FormatError::Unavailable(t!(
                 "format-no-range",
                 tool = tool.as_ref()
@@ -510,7 +511,7 @@ impl Survey {
     pub fn plan(
         &mut self,
         task: Task,
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         configured: Option<&str>,
@@ -528,7 +529,7 @@ impl Survey {
     pub fn plan_plugin(
         &mut self,
         task: Task,
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         command: &str,
@@ -541,7 +542,7 @@ impl Survey {
     fn plan_mode(
         &mut self,
         task: Task,
-        language: &Language,
+        language: &'static Language,
         file: &Path,
         root: Option<&Path>,
         configured: Option<&str>,
@@ -596,10 +597,11 @@ impl Survey {
             },
         };
         // 运行前才确定工具时，使用系统中安装的程序，不在项目中查找（见 `Plan::settle`）。
-        let survey = guesses.is_empty().then_some(self);
-        let mut plan = Plan::with_command(command, auto, file, root, survey, origin)?;
-        plan.preset = selected;
-        plan.language = language.name;
+        let survey = guesses.is_empty().then_some(&mut *self);
+        let mut plan = Plan::with_command(command, auto, language, file, root, survey, origin)?;
+        if let Some(preset) = selected {
+            plan.hint = plan.preset_hint(preset, Some(self));
+        }
         plan.task = task;
         plan.guesses = guesses;
         Ok(plan)
@@ -974,7 +976,6 @@ impl Formatter {
         &self,
         plan: &Plan,
         program: &Path,
-        file: &Path,
         temp: Option<&Path>,
         snapshot: Option<&Path>,
         range_args: &[String],
@@ -987,15 +988,22 @@ impl Formatter {
             .any(|arg| arg.contains(command::RUST_EDITION))
             .then(|| tools::rust_edition(dir))
             .flatten();
+        // 路径提示只传给读取标准输入的预设，工作目录和 WINC_FILE 始终取自真实文件。
+        let host = remote.then(|| PathBuf::from(winc_backend::host_text(&plan.file)));
+        let file = host.as_deref().unwrap_or(&plan.file);
+        let hint = match plan.hint {
+            command::Hint::Extension(ext) if temp.is_none() => Some(file.with_added_extension(ext)),
+            _ => None,
+        };
         let mut args: Vec<_> = (plan.args.iter().enumerate().skip(1))
             .map(|(at, arg)| match snapshot {
                 Some(snapshot) if is_passed_file(&plan.args, at) => (snapshot, arg),
-                _ => (file, arg),
+                _ => (hint.as_deref().unwrap_or(file), arg),
             })
             .chain(range_args.iter().map(|arg| (file, arg)))
             .map(|(file, arg)| command::expand(arg, file, temp, edition.as_deref()))
             .collect();
-        plan.append_indent_args(&mut args);
+        plan.append_preset_args(&mut args);
         let cwd = dir
             .ancestors()
             .find(|d| winc_backend::fs::is_dir(d))
@@ -1003,15 +1011,13 @@ impl Formatter {
 
         let mut command = if remote {
             let mut command = std::process::Command::new(program);
-            command.current_dir(cwd);
             command.envs(crate::remote_env::tool_env(cwd));
             command
         } else {
-            let mut command = self.0.shell.command(program);
-            command.current_dir(cwd);
-            command
+            self.0.shell.command(program)
         };
         command
+            .current_dir(cwd)
             .args(&args)
             .env("WINC_FILE", file)
             .stderr(Stdio::piped());
@@ -1036,13 +1042,6 @@ impl Formatter {
         };
         let program = self.locate_program(plan, &tool)?;
 
-        // 远端主机上的工具只接受那台主机上的路径。
-        let remote = winc_backend::is_remote(&plan.file);
-        let file = if remote {
-            PathBuf::from(winc_backend::host_text(&plan.file))
-        } else {
-            plan.file.clone()
-        };
         // 工具收到的内容统一为 LF，使只用 CR 换行的旧文件不会被当作一整行；输出再转换回文件
         // 原有的换行符。`old` 留着和输出比较；送去格式化的输入直接移交给写标准输入的线程。
         let old = job.text.to_string();
@@ -1058,11 +1057,11 @@ impl Formatter {
         // 用临时文件的命令把内容交给文件而不是标准输入，结果也从文件读回；只有本机的文件能这样
         // 处理。
         let temp = if uses_temp_file(&plan.args) {
-            if remote {
+            if winc_backend::is_remote(&plan.file) {
                 let message = t!("format-temp-file-local-only", tool = tool.as_str());
                 return Err(FormatError::Failed(message));
             }
-            let created = temp::TempFile::create(&plan.file, &input);
+            let created = temp::TempFile::create(plan, &input);
             Some(created.map_err(|e| temp_file_failed(&e))?)
         } else {
             None
@@ -1074,7 +1073,6 @@ impl Formatter {
         let (mut command, args) = self.build_command(
             plan,
             &program,
-            &file,
             temp.as_ref().map(temp::TempFile::path),
             snapshot.as_ref().map(Snapshot::path),
             &range_args,

@@ -15,6 +15,7 @@ use winc_editor::{
     Watcher,
 };
 
+use super::tree::AfterFetch;
 use super::*;
 use crate::app::tickets::Tickets;
 
@@ -115,8 +116,6 @@ pub(crate) struct TreeScans {
     /// 后台为展开、定位读好的目录的通道，和各自读好后要做的事（按编号）。
     fetched: (mpsc::Sender<FetchBack>, mpsc::Receiver<FetchBack>),
     then: Vec<(u64, AfterFetch)>,
-    /// 最近一次定位的编号：更早发出的读好后不再定位。
-    reveals: u64,
     /// 定位的路径还在等目录读好，读好选中后要滚到那里。
     scroll_to_revealed: bool,
     /// 定位的路径选中之后要在其中新建文件的目录，为 `None` 时只定位。
@@ -126,8 +125,41 @@ pub(crate) struct TreeScans {
 /// 后台为展开、定位读好的目录：要继续做的事的编号和读到的内容。
 type FetchBack = (u64, winc_editor::DirFetched);
 
-/// 目录读好并放进文件树的缓存后要做的事，参数是递归展开的范围。
-type AfterFetch = Box<dyn FnOnce(&mut App, winc_editor::Expansion)>;
+impl TreeScans {
+    /// 已请求全部展开，下一次点击可以取消本次展开。
+    pub(super) fn expanding_all(&self) -> bool {
+        self.then
+            .iter()
+            .any(|(_, action)| matches!(action, AfterFetch::ExpandAll))
+    }
+
+    /// 单独操作目录后，先前的整树展开不能覆盖用户的选择。
+    pub(super) fn cancel_expand_all(&mut self) {
+        self.then
+            .retain(|(_, action)| !matches!(action, AfterFetch::ExpandAll));
+    }
+
+    /// 视图范围变化时，丢弃尚未完成的展开，保留定位文件的请求。
+    pub(super) fn cancel_expansions(&mut self) {
+        self.then
+            .retain(|(_, action)| matches!(action, AfterFetch::Reveal(_)));
+    }
+
+    /// 定位只保留最后一次请求。需要新建文件时，选中目录后再插入输入行。
+    pub(super) fn begin_reveal(&mut self, new_file: Option<PathBuf>) {
+        self.then
+            .retain(|(_, action)| !matches!(action, AfterFetch::Reveal(_)));
+        self.scroll_to_revealed = false;
+        self.new_file = new_file;
+    }
+
+    /// 全部收起或目录列表失效时，先前发出的展开和定位均不再生效。
+    pub(super) fn cancel_fetches(&mut self) {
+        self.then.clear();
+        self.scroll_to_revealed = false;
+        self.new_file = None;
+    }
+}
 
 impl Default for TreeScans {
     fn default() -> Self {
@@ -141,7 +173,6 @@ impl Default for TreeScans {
             issued: 0,
             fetched: mpsc::channel(),
             then: Vec::new(),
-            reveals: 0,
             scroll_to_revealed: false,
             new_file: None,
         }
@@ -660,7 +691,7 @@ impl App {
         }
     }
 
-    /// 在后台重读文件树中全部已缓存的目录，读好换入后在界面线程上调用 `after`。
+    /// 在后台重读文件树中全部已缓存的目录，读好换入后在界面线程上执行 `after`。
     ///
     /// 用于本程序刚改过磁盘（删除、复制、粘贴）或用户要求刷新时；没有打开目录时不调用 `after`。
     pub(in crate::app) fn rescan_tree(&mut self, after: impl FnOnce(&mut App) + 'static) {
@@ -721,18 +752,14 @@ impl App {
         });
     }
 
-    /// 在后台执行 `fetch`，读到的目录放进文件树的缓存后在界面线程上调用 `after`。
+    /// 在后台执行 `fetch`，读到的目录放进文件树的缓存后在界面线程上执行 `after`。
     ///
-    /// 用于展开目录、定位文件之前；期间换了打开的目录时不调用 `after`。
-    pub(in crate::app) fn fetch_dirs_then(
-        &mut self,
-        fetch: winc_editor::DirFetch,
-        after: impl FnOnce(&mut App, winc_editor::Expansion) + 'static,
-    ) {
+    /// 用于展开目录、定位文件之前；期间换了打开的目录时不执行 `after`。
+    pub(super) fn fetch_dirs_then(&mut self, fetch: winc_editor::DirFetch, after: AfterFetch) {
         let scans = &mut self.panels.tree.scans;
         scans.issued += 1;
         let id = scans.issued;
-        scans.then.push((id, Box::new(after)));
+        scans.then.push((id, after));
         let sender = scans.fetched.0.clone();
         self.spawn_then(UserEvent::TreeScanned, move || {
             let _ = sender.send((id, fetch.run()));
@@ -749,33 +776,14 @@ impl App {
             let (_, after) = then.remove(at);
             let workspace = self.editor.workspace.as_mut();
             if let Some(expansion) = workspace.and_then(|ws| ws.adopt(fetched)) {
-                after(self, expansion);
+                self.finish_dir_fetch(after, expansion);
             }
         }
-    }
-
-    /// 记下一次新的定位并返回它的编号；见 [`App::is_latest_reveal`]。
-    pub(in crate::app) fn next_reveal(&mut self) -> u64 {
-        let scans = &mut self.panels.tree.scans;
-        scans.reveals += 1;
-        scans.scroll_to_revealed = false;
-        scans.new_file = None;
-        scans.reveals
-    }
-
-    /// 编号为 `reveal` 的定位之后是否没有再发出别的定位。
-    pub(in crate::app) fn is_latest_reveal(&self, reveal: u64) -> bool {
-        self.panels.tree.scans.reveals == reveal
     }
 
     /// 定位的路径所在的目录读好、选中它之后滚到那里。
     pub(in crate::app) fn scroll_once_revealed(&mut self) {
         self.panels.tree.scans.scroll_to_revealed = true;
-    }
-
-    /// 最近一次定位选中路径之后，在目录 `dir` 中新建文件（[`App::take_revealed_new_file`]）。
-    pub(in crate::app) fn new_file_once_revealed(&mut self, dir: PathBuf) {
-        self.panels.tree.scans.new_file = Some(dir);
     }
 
     /// 取走定位之后要在其中新建文件的目录。
