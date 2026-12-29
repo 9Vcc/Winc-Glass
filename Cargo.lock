@@ -3114,6 +3114,7 @@ dependencies = [
  "notify",
  "winc-backend",
  "winc-config",
+ "winc-search",
 ]
 
 [[package]]

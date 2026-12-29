@@ -112,6 +112,8 @@ pub enum Setting {
     AutoPair(AutoPair),
     /// 粘滞滚动：滚动时在编辑区顶部钉住当前所在的函数、类和标题。
     StickyScroll,
+    /// 可以把最后一行滚到编辑区顶部（`editor.scrollBeyondLastLine`）。
+    ScrollBeyondLastLine,
     /// 编辑区光标的形状（`editor.cursorStyle`）。
     CursorStyle,
     /// 光标是否闪烁（`editor.cursorBlinking`）。

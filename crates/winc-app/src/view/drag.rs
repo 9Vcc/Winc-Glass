@@ -2,12 +2,15 @@
 
 use super::*;
 
-/// 拖动文件经过窗口、拖动标签经过插件页面时，为松手后接收该文件的终端面板、编辑区（含标签栏）或
-/// 页面节点绘制放置目标底色。
+/// 拖动外部文件、文件树条目或标签时，标出接收文件的终端、编辑区或插件页面节点。
 ///
 /// 底色与文件树中放置目标的颜色相同；拖到文件树上时由文件树标出目标目录。
 pub(super) fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
-    let area = match app.file_hover().or(app.tabs.page_into.as_ref()) {
+    let target = app
+        .file_hover()
+        .or(app.tabs.page_into.as_ref())
+        .or_else(|| app.tree_dragging().and_then(|drag| drag.open.as_ref()));
+    let area = match target {
         Some(DropZone::Terminal(group)) => app.terminal_dock_card(app.terminal.group_dock(*group)),
         Some(DropZone::Open(Some(drop))) => {
             let Some(area) = app.drop_area(drop.pane, drop.edge) else {

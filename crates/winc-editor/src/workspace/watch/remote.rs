@@ -6,12 +6,12 @@
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread;
 
 use winc_backend::remote::{Running, Stopper};
 
-use super::Pending;
+use super::{Pending, lock};
 
 /// 已启动，尚未开始监视。
 const STARTING: u8 = 0;
@@ -23,8 +23,10 @@ const EXITED: u8 = 2;
 const FAILED: u8 = 3;
 /// 超出系统允许的监视数量，重试也不会成功。
 const LIMITED: u8 = 4;
-/// 开始监视后超出系统允许的监视数量：已有的目录仍在监视，新建的目录不一定。
+/// 开始监视后超出系统允许的监视数量，已有的监视仍然有效。
 const PARTIAL: u8 = 5;
+/// 已成功监视未被忽略的目录，断线后可以重新启动。
+const FILTERED: u8 = 6;
 
 /// 接收监视程序的一条消息（不含结尾 NUL）。
 type Follower = Box<dyn FnMut(&[u8]) + Send>;
@@ -96,7 +98,7 @@ impl Helper {
         let state = remote.state.load(Ordering::Relaxed);
         let Some(all) = followers
             .as_mut()
-            .filter(|_| matches!(state, STARTING | LIVE | PARTIAL))
+            .filter(|_| matches!(state, STARTING | LIVE | PARTIAL | FILTERED))
         else {
             return Err(follower);
         };
@@ -177,7 +179,10 @@ impl Helper {
 
     /// 程序是否正在监视，包括只监视部分目录。
     pub(crate) fn watching(&self) -> bool {
-        matches!(self.state.load(Ordering::Relaxed), LIVE | PARTIAL)
+        matches!(
+            self.state.load(Ordering::Relaxed),
+            LIVE | PARTIAL | FILTERED
+        )
     }
 
     /// 程序是否在监视过之后退出了：连接恢复后重新启动可能成功。
@@ -217,10 +222,6 @@ impl Drop for Helper {
     }
 }
 
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// 共用监视的各方，释放时不再接受加入，并释放各方。
 struct Shared(Followers);
 
@@ -253,17 +254,19 @@ fn read(
             // 由 `Helper` 释放时状态已经是 `EXITED`，不再改变。
             let exchange =
                 |from, to| state.compare_exchange(from, to, Ordering::Relaxed, Ordering::Relaxed);
+            let from_live = |to| exchange(LIVE, to).is_ok() || exchange(FILTERED, to).is_ok();
             for message in BufReader::new(stdout).split(0).map_while(Result::ok) {
                 match message.first() {
                     Some(b'S') => _ = exchange(STARTING, LIVE),
-                    Some(b'E') if exchange(LIVE, PARTIAL).is_err() => {
+                    Some(b'E') if !from_live(PARTIAL) => {
                         let _ = exchange(STARTING, LIMITED);
                     }
+                    Some(b'I') => _ = exchange(LIVE, FILTERED),
                     _ => {}
                 }
                 follower(&message);
             }
-            if exchange(LIVE, EXITED).is_ok() {
+            if from_live(EXITED) {
                 follower(b"R");
             } else if exchange(PARTIAL, LIMITED).is_err() {
                 let _ = exchange(STARTING, FAILED);
@@ -306,7 +309,7 @@ fn parse(message: &[u8], to_local: &impl Fn(&str) -> PathBuf) -> Option<Report> 
 
 /// 把 `report` 记入 `pending`，需要唤醒界面线程时返回 `true`。
 pub(super) fn apply(pending: &Mutex<Pending>, base: &Path, report: Report) -> bool {
-    let mut pending = pending.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut pending = lock(pending);
     match report {
         Report::Path { path, .. } => pending.add_paths(base, [path]),
         // 开始监视时重新扫描一次，弥补打开目录到开始监视之间的变化。

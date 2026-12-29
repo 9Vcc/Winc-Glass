@@ -45,6 +45,7 @@ impl App {
             old.word_wrap != new.word_wrap,
             old.sticky_scroll != new.sticky_scroll,
         );
+        let beyond = old.scroll_beyond_last_line != new.scroll_beyond_last_line;
         let align = (old.align_columns != new.align_columns).then_some(new.align_columns);
         let controls = (old.render_control_characters != new.render_control_characters)
             .then_some(new.render_control_characters);
@@ -151,6 +152,9 @@ impl App {
         }
         if sticky {
             self.caches.sticky_cache.clear();
+        }
+        if beyond {
+            self.clamp_text_scroll();
         }
         if extension_languages {
             self.extension_languages_changed();

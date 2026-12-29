@@ -451,6 +451,7 @@ impl App {
             self.set_focus(Focus::Editor);
             self.activate_editor_terminal();
             self.relayout();
+            self.clamp_text_scroll();
             self.request_redraw();
         }
     }
@@ -736,7 +737,7 @@ impl App {
         Some((drop, self.drop_area(pane.id, edge)?))
     }
 
-    /// 从系统拖进来的文件 `path` 在窗格 `pane` 旁边拆出的新窗格里打开（新窗格按 `axis` 和
+    /// 拖进来的文件 `path` 在窗格 `pane` 旁边拆出的新窗格里打开（新窗格按 `axis` 和
     /// `before` 放）。同一次拖进来的几个文件开在同一个新窗格里。
     pub(in crate::app) fn open_dropped_in_split(
         &mut self,
@@ -753,31 +754,9 @@ impl App {
             self.open_path(path);
             return;
         }
-        self.capture_panes();
         self.focus_pane(pane);
-        let canonical = self.editor.document_path(path);
-        let had = (self.editor.tabs().iter()).any(|d| d.path.as_deref() == Some(&*canonical));
-        self.open_path(path);
-        // 没打开（读不了、被拒绝）时当前标签还是原来的，不拆。
-        let Some(doc) = (self.editor.active())
-            .filter(|d| d.path.as_deref() == Some(&*canonical))
-            .map(|d| d.id)
-        else {
-            return;
-        };
-        self.settle_editor_glide();
-        if self.editor.split_with(axis, before, doc, pane).is_none() {
-            return;
-        }
-        self.park_pane_ui(pane);
-        if !had {
-            self.editor.remove_from_pane(pane, doc);
-        }
-        self.forget_closed_panes();
+        self.in_new_pane(axis, before, |app| app.open_path(path));
         self.panes.dropped_into = Some(self.editor.panes.focused);
-        self.set_focus(Focus::Editor);
-        self.relayout();
-        self.request_redraw();
     }
 
     /// 在窗格 `pane` 的标签栏上横坐标 `x` 处插入标签：插在第几个标签的位置，以及标出插入处的
@@ -963,24 +942,26 @@ impl App {
         self.in_side_pane(|app| app.open_path(path));
     }
 
-    /// 在旁边窗格执行 `open`：已有分栏时切到下一个窗格，否则向右拆分；若是新拆出的窗格且
-    /// `open` 打开了另一个文档，从新窗格关闭顺带复制过去的原标签，原窗格保持不变。
+    /// 在旁边窗格执行 `open`：已有分栏时切到下一个窗格，否则向右拆分。
     pub(in crate::app) fn in_side_pane(&mut self, open: impl FnOnce(&mut Self)) {
+        if self.editor.panes.is_split() {
+            self.cycle_pane(true);
+            open(self);
+        } else {
+            self.in_new_pane(Axis::Row, false, open);
+        }
+    }
+
+    /// 先拆分再打开，保留原窗格的当前标签。打开其他文档时，从新窗格去掉拆分时带入的标签。
+    fn in_new_pane(&mut self, axis: Axis, before: bool, open: impl FnOnce(&mut Self)) {
         let Some(old_doc) = self.editor.active().map(|d| d.id) else {
             open(self);
             return;
         };
-        let created = if self.editor.panes.is_split() {
-            self.cycle_pane(true);
-            false
-        } else {
-            self.split_editor(Axis::Row);
-            true
-        };
+        self.split_editor_at(axis, before);
         open(self);
-        if created
-            && self.editor.active().is_some_and(|d| d.id != old_doc)
-            && let Some(idx) = self.editor.tabs().iter().position(|d| d.id == old_doc)
+        if self.editor.active().is_some_and(|d| d.id != old_doc)
+            && let Some(idx) = self.tab_index(old_doc)
         {
             self.editor.close(idx);
             self.relayout();

@@ -181,6 +181,8 @@ pub struct Config {
     pub open_files_in_new_window: Option<bool>,
     /// 滚动时，把已滚出可视区域的函数、类、标题的开头行固定在编辑区顶部，默认为开。
     pub sticky_scroll: Option<bool>,
+    /// 是否可以把最后一行滚到编辑区顶部，默认为否：滚到底时下方留出可见高度 40% 的空白。
+    pub scroll_beyond_last_line: Option<bool>,
     /// 自动换行：按编辑区宽度把长行断开显示（不修改文件），默认为否。
     pub word_wrap: Option<bool>,
     /// CSV、TSV 按列对齐显示（不修改文件），默认为开；关闭时按原文排布，仍按列着色。

@@ -971,6 +971,7 @@ impl App {
         self.activate_editor_terminal();
         self.note_recent_file();
         self.relayout();
+        self.clamp_text_scroll();
         self.auto_reveal_active();
         self.request_redraw();
     }

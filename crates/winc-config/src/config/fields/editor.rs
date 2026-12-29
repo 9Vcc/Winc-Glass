@@ -220,6 +220,7 @@ pub(super) const EDITOR: &[Field] = &[
         },
     },
     bool_field!("stickyScroll", sticky_scroll),
+    bool_field!("scrollBeyondLastLine", scroll_beyond_last_line),
     bool_field!("dragAndDrop", drag_and_drop),
     auto_pair_field!(Brackets),
     auto_pair_field!(Quotes),

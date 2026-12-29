@@ -160,6 +160,7 @@ impl Setting {
             | Setting::ConfirmDelete
             | Setting::PreviewOnClick
             | Setting::StickyScroll
+            | Setting::ScrollBeyondLastLine
             | Setting::VimMode
             | Setting::VimHelix
             | Setting::VimFindBar

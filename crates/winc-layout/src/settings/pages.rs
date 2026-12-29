@@ -287,6 +287,7 @@ impl SettingsPage {
                         S::Minimap,
                         S::ScrollbarWidth,
                         S::StickyScroll,
+                        S::ScrollBeyondLastLine,
                         S::UnsavedChanges,
                         S::RenderWhitespace,
                         S::RenderLineEndings,
@@ -749,6 +750,7 @@ impl Setting {
             S::Minimap
             | S::ScrollbarWidth
             | S::StickyScroll
+            | S::ScrollBeyondLastLine
             | S::RenderWhitespace
             | S::RenderLineEndings
             | S::RenderControlCharacters => SettingsPage::Editor,

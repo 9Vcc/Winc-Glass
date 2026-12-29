@@ -28,6 +28,7 @@ impl App {
             Setting::DragAndDrop => self.config.drag_and_drop != Some(false),
             Setting::AutoPair(pair) => self.config.auto_pairs.enabled(pair),
             Setting::StickyScroll => self.config.sticky_scroll != Some(false),
+            Setting::ScrollBeyondLastLine => self.config.scroll_beyond_last_line == Some(true),
             Setting::VimMode => self.config.vim_enabled == Some(true),
             Setting::VimHelix => self.config.vim_helix == Some(true),
             Setting::VimFindBar => self.config.vim_find_bar == Some(true),
@@ -221,6 +222,10 @@ impl App {
             Setting::DragAndDrop => self.config.drag_and_drop = Some(on),
             Setting::AutoPair(pair) => self.config.auto_pairs.set(pair, Some(on)),
             Setting::StickyScroll => self.config.sticky_scroll = Some(on),
+            Setting::ScrollBeyondLastLine => {
+                self.config.scroll_beyond_last_line = Some(on);
+                self.clamp_text_scroll();
+            }
             Setting::VimMode => {
                 self.config.vim_enabled = Some(on);
                 self.vim_apply_config();
