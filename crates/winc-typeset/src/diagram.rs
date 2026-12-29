@@ -5,15 +5,16 @@
 //! 交叉，再按邻居对齐确定横坐标。时序图、饼图见子模块。坐标单位均为逻辑像素。
 
 use cpui_render::{Color, Font, Rect, Stroke};
+use winc_preview::markdown::Align;
 use winc_preview::markdown::mermaid::{
     self, Diagram, Dir, Edge, Endpoint, Flow, Head, Line, Shape,
 };
-use winc_preview::markdown::{Align, Inline, Run, Style};
 
 use super::math::polyline;
 use super::memo::Piece;
 use super::{Cx, Env, Flow as Laid, Item, Para};
 
+mod architecture;
 mod class;
 mod gantt;
 mod git;
@@ -216,7 +217,10 @@ impl Cx<'_, '_> {
             if wrap > NARROW_WRAP
                 && matches!(
                     diagram,
-                    Diagram::Flow(_) | Diagram::Class(_) | Diagram::Er(_)
+                    Diagram::Flow(_)
+                        | Diagram::Class(_)
+                        | Diagram::Er(_)
+                        | Diagram::Architecture(_)
                 )
             {
                 wrap = NARROW_WRAP;
@@ -386,6 +390,7 @@ impl Cx<'_, '_> {
             Diagram::Mindmap(map) => self.mindmap(map, size, look, items),
             Diagram::Git(git) => self.git(git, size, look, items),
             Diagram::Gantt(gantt) => self.gantt(gantt, size, look, items),
+            Diagram::Architecture(graph) => self.architecture(graph, size, wrap, look, items),
             Diagram::Unsupported(_) => (0.0, 0.0),
         };
         let bounds = items
@@ -419,14 +424,6 @@ impl Cx<'_, '_> {
             line: 1.35,
             align: Align::Center,
         };
-        let inline = Inline {
-            text: text.to_owned(),
-            runs: vec![Run {
-                end: text.len(),
-                style: Style::default(),
-            }],
-            ..Inline::default()
-        };
         if text.is_empty() {
             let piece = self.isolated(|_, _| Laid {
                 height: 0.0,
@@ -438,9 +435,8 @@ impl Cx<'_, '_> {
                 h: 0.0,
             };
         }
-        let (word, line, _) = self.measure(&inline, para);
-        let w = line.min(max).max(word.min(max)).ceil();
-        let piece = self.isolated(|cx, out| cx.flow_at(&inline, 0.0, 0.0, w, para, out));
+        let inline = mermaid::label_inline(text);
+        let (piece, w) = self.fit_label(&inline, para, max);
         let h = piece.height;
         Label { piece, w, h }
     }
@@ -818,7 +814,10 @@ impl Cx<'_, '_> {
             look,
             out,
             Ports::Shared,
-            |cx, k, points, out| cx.edge(&f.edges[k], points, s, look, out),
+            |_, k, points, out| {
+                let e = &f.edges[k];
+                Self::edge(e.line, [e.tail, e.head], points, s, look, out);
+            },
         );
 
         // 节点画在连线上面，独立子图按占位节点的位置放入。
@@ -841,22 +840,22 @@ impl Cx<'_, '_> {
 
     /// 画一条连线 `points`（已经平滑过）和两头的线头。
     fn edge(
-        &mut self,
-        edge: &Edge,
+        line: Line,
+        [tail, head]: [Head; 2],
         points: &mut [(f32, f32)],
         s: f32,
         look: Look,
         out: &mut Vec<Item>,
     ) {
-        if edge.line == Line::Hidden {
+        if line == Line::Hidden {
             return;
         }
-        let width = match edge.line {
+        let width = match line {
             Line::Thick => EDGE_THICK,
             _ => EDGE_WIDTH,
         };
         let len = s * 0.6;
-        for (head, at_end) in [(edge.head, true), (edge.tail, false)] {
+        for (head, at_end) in [(head, true), (tail, false)] {
             if head == Head::None {
                 continue;
             }
@@ -873,7 +872,7 @@ impl Cx<'_, '_> {
                 points[0] = base;
             }
         }
-        let strokes = if edge.line == Line::Dotted {
+        let strokes = if line == Line::Dotted {
             dashed(points, s * 0.25, s * 0.25)
         } else {
             polyline(points)
@@ -911,18 +910,23 @@ fn group_frames(
     });
     for &g in &outer_first {
         let Some(rect) = boxes[g] else { continue };
-        out.push(Item::Fill {
-            rect,
-            color: look.group_fill,
-            radius: GROUP_RADIUS,
-        });
-        out.push(Item::path(
-            outline(rect, GROUP_RADIUS),
-            1.0,
-            look.group_border,
-        ));
+        group_frame(rect, look, out);
     }
     (boxes, outer_first)
+}
+
+/// 绘制分组底色和外框。
+fn group_frame(rect: Rect, look: Look, out: &mut Vec<Item>) {
+    out.push(Item::Fill {
+        rect,
+        color: look.group_fill,
+        radius: GROUP_RADIUS,
+    });
+    out.push(Item::path(
+        outline(rect, GROUP_RADIUS),
+        1.0,
+        look.group_border,
+    ));
 }
 
 /// 屏幕上的一点（逻辑像素）。

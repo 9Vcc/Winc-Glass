@@ -251,8 +251,13 @@ impl App {
         self.open_file(path, true, false, None);
     }
 
+    /// 从文件树或位置历史打开 `path`。要求保留标签（`keep`）时直接打开，否则按预览标签设置打开。
+    pub(in crate::app) fn open_from_navigation(&mut self, path: &Path, keep: bool) {
+        self.open_file(path, !keep && self.preview_on_click(), false, None);
+    }
+
     /// 设置中是否启用了预览标签（`tree.previewOnClick`）。
-    pub(in crate::app) fn preview_on_click(&self) -> bool {
+    pub(super) fn preview_on_click(&self) -> bool {
         self.config.preview_on_click == Some(true)
     }
 
@@ -269,18 +274,18 @@ impl App {
     /// 返回前台窗格中预览标签的序号。没有预览标签，或者它不在前台窗格、已固定、已关闭或已修改时
     /// 为 `None`。
     ///
-    /// 未启用预览标签时，提交视图仍在预览标签中打开未跟踪的文件。修改过（有可撤销或重做的修改）
-    /// 的预览标签成为普通标签，撤销修改后仍是普通标签。
+    /// 未启用预览标签时，提交视图仍在预览标签中打开未跟踪的文件。未保存的内容不能替换，
+    /// 有撤销或重做记录的标签在保存或撤销修改后也保留。
     pub(crate) fn preview_index(&self) -> Option<usize> {
         let id = self.tabs.preview?;
         let index = self.tab_index(id)?;
         let doc = &self.editor.documents[index];
-        (!doc.is_pinned() && !doc.history.has_changes()).then_some(index)
+        (!doc.is_pinned() && !doc.is_dirty() && !doc.history.has_changes()).then_some(index)
     }
 
-    /// 第 `index` 个标签是预览标签时，使其成为普通标签。
+    /// 将第 `index` 个文档在各窗格中的预览标签转为普通标签。
     pub(in crate::app) fn keep_tab(&mut self, index: usize) {
-        if let Some(tab) = self.editor.tabs().get(index)
+        if let Some(tab) = self.editor.documents.get(index)
             && self.forget_preview_tab(tab.id)
         {
             self.queue_recent_file(index);

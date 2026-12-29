@@ -307,42 +307,11 @@ fn shape(
         unit = place.side / scale / cpui_icons::GRID;
     }
     let half = cpui_icons::GRID / 2.0;
-    let (sin, cos) = angle.sin_cos();
-    // 转动绕图标的中心；屏幕坐标的 `y` 轴向下，该旋转在屏幕上表现为顺时针。
     let center = (origin.0 + half * unit, origin.1 + half * unit);
-    let at = |(x, y): (f32, f32)| {
-        let (dx, dy) = ((x - half) * unit, (y - half) * unit);
-        (
-            center.0 + dx * cos - dy * sin,
-            center.1 + dx * sin + dy * cos,
-        )
-    };
     let mut out = Strokes::new();
-    for part in &icon.shapes() {
-        if !keep(part) {
-            continue;
-        }
-        out.push(match *part {
-            cpui_icons::Shape::Line { from, to } => {
-                let ((x0, y0), (x1, y1)) = (at(from), at(to));
-                Stroke::Line(x0, y0, x1, y1)
-            }
-            cpui_icons::Shape::Circle { center, radius } => {
-                let (x, y) = at(center);
-                Stroke::Circle(x, y, radius * unit)
-            }
-            cpui_icons::Shape::Arc {
-                center,
-                radius,
-                start,
-                end,
-            } => {
-                let (x, y) = at(center);
-                let (start, end) = (start.to_radians() + angle, end.to_radians() + angle);
-                Stroke::Arc(x, y, radius * unit, start, end)
-            }
-        });
-    }
+    let shapes = icon.shapes();
+    let parts = shapes.iter().copied().filter(keep);
+    out.extend(winc_typeset::icon_strokes(parts, center, unit, angle));
     out
 }
 

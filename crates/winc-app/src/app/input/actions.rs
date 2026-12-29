@@ -1234,11 +1234,7 @@ impl App {
         }
         let path = entry.path.clone();
         self.editor.choose_spelling(&path);
-        if keep_focus && self.preview_on_click() {
-            self.preview_path(&path);
-        } else {
-            self.open_path(&path);
-        }
+        self.open_from_navigation(&path, !keep_focus);
         // 预览后焦点留在文件树；文件树没有显示时（从命令面板执行）焦点留在打开的编辑区。
         if keep_focus
             && self.panels.sidebar.visible

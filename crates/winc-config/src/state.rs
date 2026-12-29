@@ -919,34 +919,11 @@ impl State {
                 Json::Array(self.sign_off_repos.iter().map(path).collect()),
             ));
         }
-        if !self.favorite_branches.is_empty() {
-            let repos: BTreeMap<String, Json> = (self.favorite_branches.iter())
-                .filter(|(_, items)| !items.is_empty())
-                .map(|(repo, items)| {
-                    let entries = items
-                        .iter()
-                        .map(|(remote, name)| Json::String(format_branch_key(*remote, name)))
-                        .collect();
-                    (repo.to_string_lossy().into_owned(), Json::Array(entries))
-                })
-                .collect();
-            if !repos.is_empty() {
-                fields.push(("favoriteBranches", Json::Object(repos)));
-            }
+        if let Some(json) = repositories::favorite_branches_json(&self.favorite_branches) {
+            fields.push(("favoriteBranches", json));
         }
-        if !self.log_trunk_branches.is_empty() {
-            let repos: BTreeMap<String, Json> = (self.log_trunk_branches.iter())
-                .filter(|(_, (_, name))| !name.is_empty())
-                .map(|(repo, (remote, name))| {
-                    (
-                        repo.to_string_lossy().into_owned(),
-                        Json::String(format_branch_key(*remote, name)),
-                    )
-                })
-                .collect();
-            if !repos.is_empty() {
-                fields.push(("logTrunkBranches", Json::Object(repos)));
-            }
+        if let Some(json) = repositories::log_trunk_branches_json(&self.log_trunk_branches) {
+            fields.push(("logTrunkBranches", json));
         }
         if let Some(json) = changelists::changelists_json(&self.changelists) {
             fields.push(("changelists", json));
@@ -1432,59 +1409,6 @@ fn settings_view_json(view: &SettingsView) -> Json {
     ])
 }
 
-/// 序列化分支标识：本地为 `"local:<name>"`，远程为 `"remote:<name>"`。
-fn format_branch_key(remote: bool, name: &str) -> String {
-    let prefix = if remote { "remote:" } else { "local:" };
-    format!("{prefix}{name}")
-}
-
-/// 解析 `"local:<name>"` 或 `"remote:<name>"` 分支标识；为空或格式不符时返回 `None`。
-fn parse_branch_key(text: &str) -> Option<(bool, String)> {
-    let (remote, name) = if let Some(name) = text.strip_prefix("remote:") {
-        (true, name)
-    } else {
-        (false, text.strip_prefix("local:")?)
-    };
-    (!name.is_empty()).then(|| (remote, name.to_owned()))
-}
-
-/// 读取 `favoriteBranches`：每个仓库根目录对应一个字符串数组（`"local:<name>"` 或 `"remote:<name>"`）。
-fn favorite_branches(json: Option<&Json>) -> BTreeMap<PathBuf, Vec<(bool, String)>> {
-    let Some(Json::Object(repos)) = json else {
-        return BTreeMap::new();
-    };
-    repos
-        .iter()
-        .filter_map(|(repo, value)| {
-            let items = value.as_array()?;
-            let mut entries = Vec::new();
-            for item in items {
-                let Some(key) = item.as_str().and_then(parse_branch_key) else {
-                    continue;
-                };
-                if !entries.contains(&key) {
-                    entries.push(key);
-                }
-            }
-            (!repo.is_empty() && !entries.is_empty()).then(|| (PathBuf::from(repo), entries))
-        })
-        .collect()
-}
-
-/// 读取 `logTrunkBranches`：每个仓库根目录对应一个分支标识（`"local:<name>"` 或 `"remote:<name>"`）。
-fn log_trunk_branches(json: Option<&Json>) -> BTreeMap<PathBuf, (bool, String)> {
-    let Some(Json::Object(repos)) = json else {
-        return BTreeMap::new();
-    };
-    repos
-        .iter()
-        .filter_map(|(repo, value)| {
-            let key = value.as_str().and_then(parse_branch_key)?;
-            (!repo.is_empty()).then(|| (PathBuf::from(repo), key))
-        })
-        .collect()
-}
-
 /// 读取 `previewMode`：对象按种类取各自的方式，字符串用于全部种类。
 fn preview_modes(json: Option<&Json>) -> BTreeMap<String, String> {
     const KINDS: [&str; 5] = ["markdown", "svg", "table", "latex", "mermaid"];
@@ -1549,7 +1473,7 @@ pub use plugin_updates::PluginUpdate;
 pub use plugins::{ApprovalKey, PluginSource, RegistrySource, RegistryStatus};
 pub use recent::{BADGE_COLORS, MAX_RECENT, MAX_RECENT_FILES, RECENT_IN_MENU};
 pub use repositories::SessionRepositories;
-use repositories::repositories_json;
+use repositories::{favorite_branches, log_trunk_branches, repositories_json};
 pub use sections::SessionSection;
 use session::read_session;
 pub use sizes::PanelSizes;

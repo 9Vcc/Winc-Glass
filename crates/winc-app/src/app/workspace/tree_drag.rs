@@ -380,11 +380,7 @@ impl App {
             }
         } else {
             self.editor.choose_spelling(path);
-            if keep || !self.preview_on_click() {
-                self.open_path(path);
-            } else {
-                self.preview_path(path);
-            }
+            self.open_from_navigation(path, keep);
             self.set_focus(Focus::Tree);
         }
     }

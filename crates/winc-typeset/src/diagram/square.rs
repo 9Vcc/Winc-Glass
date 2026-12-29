@@ -354,7 +354,7 @@ pub(super) fn square_routes(
 }
 
 /// 把折线 `points` 的各个拐角换成半径不超过 `radius` 的圆角（以二次贝塞尔曲线近似，各取 4 点）。
-fn rounded(points: &[Point], radius: f32) -> Vec<Point> {
+pub(super) fn rounded(points: &[Point], radius: f32) -> Vec<Point> {
     let mut out = vec![points[0]];
     for w in points.windows(3) {
         let (a, corner, b) = (w[0], w[1], w[2]);

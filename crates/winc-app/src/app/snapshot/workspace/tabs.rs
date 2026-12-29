@@ -91,6 +91,35 @@ fn pinned_previews_survive_mixed_tab_drags() {
 }
 
 #[test]
+fn history_reuses_the_preview_tab_and_preserves_edits() {
+    let dir = sample_folder("history-preview");
+    let mut app = app_with(&dir, false);
+    app.config.preview_on_click = Some(true);
+    app.preview_path(&dir.join("a.txt"));
+    app.select(6, 6);
+    app.track_navigation();
+    app.preview_path(&dir.join("short.rs"));
+    app.select(9, 9);
+
+    app.navigate(false);
+    assert_eq!(app.editor.tab_count(), 1);
+    let first = app.editor.active().unwrap();
+    assert_eq!(first.name(), "a.txt");
+    assert_eq!(first.selection.head, 6);
+    let id = first.id;
+
+    // 没有撤销记录的未保存内容也不能被下一次导航替换。
+    app.editor.active_mut().unwrap().history.mark_unsaved();
+    app.navigate(true);
+    assert!(app.editor.document(id).unwrap().is_dirty());
+    assert_eq!(app.preview_index(), app.editor.active);
+    let second = app.editor.active().unwrap();
+    assert_eq!(second.name(), "short.rs");
+    assert_eq!(second.selection.head, 9);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn each_pane_reuses_its_own_preview_tab() {
     use winc_editor::panes::Axis;
     let dir = sample_folder("preview-per-pane");

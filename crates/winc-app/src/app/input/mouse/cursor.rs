@@ -190,11 +190,13 @@ impl App {
                 self.pointer.drag,
                 Drag::LogText
                     | Drag::MarkdownText
+                    | Drag::Table { card: true, .. }
                     | Drag::DiffSelect { .. }
                     | Drag::DiffSelectRead { .. }
                     | Drag::MergeSelectSide { .. }
                     | Drag::DiffColumns { .. }
             )
+            || matches!(target, Target::Table) && self.preview.table_layout.over_text(x, y)
             || matches!(target, Target::MarkdownText(None))
             || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some());
 

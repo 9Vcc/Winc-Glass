@@ -202,8 +202,8 @@ impl App {
             self.save_config();
         }
         // 拖动分隔条期间不重新断行（`sync_wrap`）；松开后重绘，重绘前的布局按最终宽度断行。
-        // 松开分栏后也要重绘，去掉拖动时的强调色竖线。
-        if was_divider || was_split {
+        // 松开分栏时去掉拖动高亮，松开表格选区时恢复完整文字卡片。
+        if was_divider || was_split || matches!(text_drag, Drag::Table { card: false, .. }) {
             self.request_redraw();
         }
         if was_scrollbar || was_slider || was_tab || was_block || was_split {

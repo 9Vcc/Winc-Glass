@@ -697,8 +697,12 @@ enum Drag {
         rect: Rect,
         high: bool,
     },
-    /// 在表格中拖选单元格（`App::drag_table`）。
-    TableCells,
+    /// 在按下时的窗格与工作表中拖选。卡片内起拖时不扩展到其他单元格。
+    Table {
+        pane: winc_editor::panes::PaneId,
+        sheet: preview::tables::SheetKey,
+        card: bool,
+    },
     /// 拖动图片预览中的图片（`App::drag_picture`）；`at` 是上一次的鼠标位置（窗口坐标）。
     Picture {
         at: (f32, f32),

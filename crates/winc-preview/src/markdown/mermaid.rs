@@ -2,11 +2,12 @@
 //!
 //! 支持的图：流程图（`graph`、`flowchart`，含 `subgraph`）、状态图（`stateDiagram`）、时序图
 //! （`sequenceDiagram`）、饼图（`pie`）、类图（`classDiagram`）、实体关系图（`erDiagram`）、
-//! 思维导图（`mindmap`）、Git 提交图（`gitGraph`）和甘特图（`gantt`）。样式设置与点击事件被
-//! 忽略，其余种类的图返回 [`Diagram::Unsupported`]。
+//! 思维导图（`mindmap`）、Git 提交图（`gitGraph`）、甘特图（`gantt`）和架构图（`architecture-beta`）。
+//! 忽略样式设置与点击事件，其余种类的图返回 [`Diagram::Unsupported`]。
 
 use std::collections::HashMap;
 
+pub mod architecture;
 mod class;
 mod er;
 mod gantt;
@@ -38,7 +39,9 @@ pub enum Diagram {
     Git(Git),
     /// 甘特图。
     Gantt(Gantt),
-    /// 识别出种类但尚未支持绘制的图，内容为种类名（如 `classDiagram`）。
+    /// 架构图。
+    Architecture(architecture::Architecture),
+    /// 识别出种类但尚未支持绘制的图，内容为种类名（如 `radar-beta`）。
     Unsupported(String),
 }
 
@@ -371,9 +374,12 @@ pub fn parse(source: &str) -> Option<Diagram> {
             gantt.title = gantt.title.or(title);
             Diagram::Gantt(gantt)
         }
+        "architecture-beta" | "architecture" => {
+            Diagram::Architecture(architecture::parse(args, &rest)?)
+        }
         "journey" | "timeline" | "quadrantChart" | "requirementDiagram" | "C4Context"
         | "sankey-beta" | "xychart-beta" | "block-beta" | "packet-beta" | "kanban"
-        | "architecture-beta" | "radar-beta" => Diagram::Unsupported(kind.to_owned()),
+        | "radar-beta" => Diagram::Unsupported(kind.to_owned()),
         _ => return None,
     })
 }
@@ -394,13 +400,124 @@ fn unquote(s: &str) -> &str {
         .unwrap_or(s)
 }
 
-/// 返回节点或连线上的显示文字：去掉引号和 Markdown 字符串的反引号，把 `<br>` 与实体转成文字。
+/// 从 `start` 开始找未转义的引号或 `$$`。`\$$$` 中的后两个美元符号仍可结束公式。
+fn marker(text: &str, start: usize, mark: &str) -> Option<usize> {
+    text[start..]
+        .match_indices(&mark[..1])
+        .map(|(i, _)| start + i)
+        .find(|&i| text[i..].starts_with(mark) && !super::syntax::escaped(&text[..i]))
+}
+
+/// 双引号或 `$$` 在 `at` 处成对出现时，返回结束标记之后的字节偏移。
+fn span_end(text: &str, at: usize) -> Option<usize> {
+    let mark = match text.as_bytes()[at] {
+        b'"' => "\"",
+        b'$' if text[at..].starts_with("$$") => "$$",
+        _ => return None,
+    };
+    if super::syntax::escaped(&text[..at]) {
+        return None;
+    }
+    marker(text, at + mark.len(), mark).map(|i| i + mark.len())
+}
+
+/// 未加引号的公式不能跨过标签边界。`\sqrt[3]{x}` 中成对的括号属于公式，
+/// `A[$$x] --> B[$$y$$]` 中的第一个 `]` 则结束 A 的标签。
+fn graph_span_end(text: &str, at: usize) -> Option<usize> {
+    let end = span_end(text, at)?;
+    if text.as_bytes()[at] == b'"' {
+        return Some(end);
+    }
+    let tex = &text[at + 2..end - 2];
+    let mut depth = 0_usize;
+    for (i, ch) in tex.match_indices(['(', ')', '[', ']', '{', '}', '|', '>']) {
+        if super::syntax::escaped(&tex[..i]) {
+            continue;
+        }
+        match ch {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.checked_sub(1)?,
+            // 两条连线之间也可能没有节点括号，如 `A -->|$$x| B -->|$$y$$| C`。
+            "|" | ">" if depth == 0 && (ch == "|" || tex[..i].ends_with(['-', '='])) => {
+                let node = tex[i + 1..].trim_start();
+                let n = id_end(node);
+                let rest = node[n..].trim_start();
+                if n > 0 && (rest.starts_with(';') || edge_body_len(rest).is_some()) {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    // 边上的单个竖线也可能是公式符号；后面还出现未闭合的节点括号才是跨标签。
+    if depth > 0
+        && ["|", "--", "==", ".-"]
+            .into_iter()
+            .any(|mark| tex.contains(mark))
+    {
+        return None;
+    }
+    Some(end)
+}
+
+/// 依次给出标签中的文字和公式。缺失右侧 `$$` 时保留余下的原文，避免把 `\neq` 转成换行。
+fn label_parts(text: &str, mut visit: impl FnMut(&str, bool)) {
+    let mut start = 0;
+    while let Some(at) = marker(text, start, "$$") {
+        if at > start {
+            visit(&text[start..at], false);
+        }
+        let end = marker(text, at + 2, "$$").map_or(text.len(), |i| i + 2);
+        visit(&text[at..end], true);
+        start = end;
+    }
+    if start < text.len() {
+        visit(&text[start..], false);
+    }
+}
+
+/// 将标签分成正文和公式，无法排版的公式保留原文和标记。
+pub fn label_inline(text: &str) -> super::Inline {
+    use super::{Inline, Run, Style};
+
+    let mut end = 0;
+    let mut runs = Vec::new();
+    label_parts(text, |part, math| {
+        // 相邻两段公式各自排版，不合并同样式的段。
+        end += part.len();
+        runs.push(Run {
+            end,
+            style: Style {
+                flags: if math { Style::MATH_LABEL } else { 0 },
+                ..Style::default()
+            },
+        });
+    });
+    Inline {
+        text: text.to_owned(),
+        runs,
+        ..Inline::default()
+    }
+}
+
+/// 去掉引号和 Markdown 字符串的反引号。公式中的 `\neq`、`*` 等保留给 TeX 解析。
 fn label(raw: &str) -> String {
-    let s = unquote(raw.trim());
-    let s = s
-        .strip_prefix('`')
-        .and_then(|s| s.strip_suffix('`'))
-        .unwrap_or(s);
+    let plain = unquote(raw.trim());
+    let marked = plain.strip_prefix('`').and_then(|s| s.strip_suffix('`'));
+    let s = marked.unwrap_or(plain);
+    let mut out = String::with_capacity(s.len());
+    label_parts(s, |part, math| {
+        if math {
+            out.push_str(part);
+        } else {
+            out.push_str(&label_text(part, marked.is_some()));
+        }
+    });
+    out.trim().to_owned()
+}
+
+/// 将公式以外的换行和实体转成显示文字。
+fn label_text(s: &str, marked: bool) -> String {
     let mut out = s
         .replace("<br/>", "\n")
         .replace("<br />", "\n")
@@ -415,10 +532,10 @@ fn label(raw: &str) -> String {
         out = out.replace(entity, c);
     }
     // 去掉了首尾反引号的 Markdown 字符串里，粗体和斜体记号不参与显示。
-    if s.len() != unquote(raw.trim()).len() {
-        out = out.replace("**", "").replace('*', "");
+    if marked {
+        out.retain(|c| c != '*');
     }
-    out.trim().to_owned()
+    out
 }
 
 fn direction(s: &str) -> Dir {
@@ -480,7 +597,6 @@ fn split_statements(line: &str) -> Vec<&str> {
     let bytes = line.as_bytes();
     let mut parts = Vec::new();
     let mut start = 0;
-    let mut in_quote = false;
     let mut in_pipe = false;
     let mut round = 0_usize;
     let mut square = 0_usize;
@@ -488,19 +604,11 @@ fn split_statements(line: &str) -> Vec<&str> {
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
-        if in_quote {
-            if b == b'\\' && i + 1 < bytes.len() {
-                i += 2;
-                continue;
-            }
-            if b == b'"' {
-                in_quote = false;
-            }
-            i += 1;
+        if let Some(end) = graph_span_end(line, i) {
+            i = end;
             continue;
         }
         match b {
-            b'"' => in_quote = true,
             b'|' if round == 0 && square == 0 && curly == 0 => in_pipe = !in_pipe,
             b'(' if !in_pipe => round += 1,
             b')' if !in_pipe => round = round.saturating_sub(1),
@@ -790,6 +898,26 @@ fn id_end(s: &str) -> usize {
     end
 }
 
+/// 节点和边标签的结束标记。跳过引号和公式中的同名标记。
+fn label_end(text: &str, close: &str) -> Option<usize> {
+    let mut i = text.len() - text.trim_start().len();
+    if text[i..].starts_with('"') {
+        i = span_end(text, i)?;
+    }
+    while i < text.len() {
+        if text.as_bytes()[i] == b'$'
+            && let Some(end) = graph_span_end(text, i)
+        {
+            i = end;
+        } else if text.as_bytes()[i..].starts_with(close.as_bytes()) {
+            return Some(i);
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
 /// 节点名字后面的形状括号：形状、里面的文字、后面剩下的。
 fn shape(s: &str) -> Option<(Shape, &str, &str)> {
     // 长的开头先认。
@@ -813,26 +941,27 @@ fn shape(s: &str) -> Option<(Shape, &str, &str)> {
         let Some(after) = s.strip_prefix(open) else {
             continue;
         };
-        // 文字里有引号时，引号里的括号不算。
-        let text_end = if after.trim_start().starts_with('"') {
-            let start = after.find('"')? + 1;
-            start + after[start..].find('"')? + 1
-        } else {
-            0
-        };
-        let Some(i) = after[text_end..].find(close).map(|i| i + text_end) else {
+        let Some(i) = label_end(after, close) else {
             continue;
         };
         // `[/文字/]` 和 `[/文字\]` 开头一样：找到的收尾里面不能再有另一种收尾。
-        if (open == "[/" || open == "[\\") && after[..i].contains(['/', '\\']) && text_end == 0 {
+        if open == "[/" || open == "[\\" {
             let other = if close.starts_with('/') { "\\]" } else { "/]" };
-            if after.find(other).is_some_and(|j| j < i) {
+            if label_end(&after[..i], other).is_some() {
                 continue;
             }
         }
         return Some((shape, &after[..i], &after[i + close.len()..]));
     }
     None
+}
+
+/// 连线开头的线身长度，不含两端的箭头。
+fn edge_body_len(s: &str) -> Option<usize> {
+    let len = s
+        .find(|c: char| !matches!(c, '-' | '=' | '.' | '~'))
+        .unwrap_or(s.len());
+    (len >= 2).then_some(len)
 }
 
 /// 一条连线（及上面的文字）：样子和后面剩下的。
@@ -849,12 +978,7 @@ fn edge(s: &str) -> Option<(Edge, &str)> {
             break;
         }
     }
-    let body_len = rest
-        .find(|c: char| !matches!(c, '-' | '=' | '.' | '~'))
-        .unwrap_or(rest.len());
-    if body_len < 2 && !rest.starts_with("-.") {
-        return None;
-    }
+    let body_len = edge_body_len(rest)?;
     let mut body = rest[..body_len].to_owned();
     rest = &rest[body_len..];
     let mut head = arrow_head(&mut rest);
@@ -877,7 +1001,7 @@ fn edge(s: &str) -> Option<(Edge, &str)> {
     // `-->|文字|`。
     let trimmed = rest.trim_start();
     if let Some(after) = trimmed.strip_prefix('|')
-        && let Some(end) = after.find('|')
+        && let Some(end) = label_end(after, "|")
     {
         text = label(&after[..end]);
         rest = &after[end + 1..];
@@ -932,10 +1056,8 @@ fn closing(s: &str, open: &str) -> Option<(usize, usize)> {
     let bytes = s.as_bytes();
     let mut i = 0;
     while i + 1 < bytes.len() {
-        if bytes[i] == b'"'
-            && let Some(end) = s[i + 1..].find('"')
-        {
-            i += end + 2;
+        if let Some(end) = graph_span_end(s, i) {
+            i = end;
             continue;
         }
         let len = match open {

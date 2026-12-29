@@ -1,5 +1,4 @@
-//! 公式的排版：把 [`math::parse`] 解析出的树排成一块（宽、基线上方的高、下方的深和要画的
-//! 项）。
+//! 公式的排版：把公式树 [`Node`] 排成一块（宽、基线上方的高、下方的深和要画的项）。
 //!
 //! 按 TeX 的排版规则简化：符号按类别（普通、运算、关系……）在中间留不同宽的空，上下标、
 //! 分式按「数学轴」（减号的高度）定位置，括号、根号按内容的墨迹高度变高。字用数学字体
@@ -8,7 +7,7 @@
 //! 坐标和尺寸都是逻辑像素。
 
 use cpui_render::{Color, FontKind, Rect, Stroke};
-use winc_preview::markdown::math::{self, Accent, Arrow, Class, Font, Grid, Node};
+use winc_preview::markdown::math::{Accent, Arrow, Class, Font, Grid, Node};
 
 use super::{Cx, Item};
 
@@ -110,16 +109,15 @@ impl MathBox {
 }
 
 impl Cx<'_, '_> {
-    /// 排公式 `tex`：正文字号 `size`，`display` 为真时是单独成行的（大运算符更大，上下限放在
+    /// 排公式 `node`：正文字号 `size`，`display` 为真时是单独成行的（大运算符更大，上下限放在
     /// 正上下方）。
-    pub(crate) fn math(&mut self, tex: &str, size: f32, display: bool, color: Color) -> MathBox {
-        let node = math::parse(tex);
+    pub(crate) fn math(&mut self, node: &Node, size: f32, display: bool, color: Color) -> MathBox {
         let level = if display { Level::Display } else { Level::Text };
         let mut m = Math {
             cx: self,
             size: size * SCALE,
         };
-        m.node(&node, Env { level, color }).b
+        m.node(node, Env { level, color }).b
     }
 }
 
