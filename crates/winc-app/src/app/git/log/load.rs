@@ -196,10 +196,84 @@ impl App {
             .any(|b| b != "HEAD" && Some(b.as_str()) != current_branch)
     }
 
+    /// 根据当前视图范围与分支筛选，计算需要固定在提交图车道 0 的主干提交标识。
+    fn resolve_log_trunk(&self, view: &LogView) -> Option<String> {
+        if view.query.graphless()
+            || view.query.skips_commits()
+            || view.query.since_days.is_some()
+            || view.query.path.is_some()
+            || !view.query.paths.is_empty()
+        {
+            return None;
+        }
+        let (root, qualified) = if view.repositories.is_empty() {
+            (view.root.as_deref()?, false)
+        } else if view.repositories.len() == 1 {
+            (view.repositories[0].as_path(), true)
+        } else {
+            return None;
+        };
+        let &(remote, ref name) = self.log_trunk_for(Some(root))?;
+        let branch = self
+            .log_refs(Some(root))
+            .0
+            .iter()
+            .find(|b| b.remote == remote && b.name == *name)?;
+        if branch.oid.is_empty() {
+            return None;
+        }
+        let matches_ref =
+            |r: &str| r == branch.full_ref() || r == branch.name || (branch.current && r == "HEAD");
+        let shown = if !view.query.repository_branches.is_empty() {
+            view.query.repository_branches.len() > 1
+                && view
+                    .query
+                    .repository_branches
+                    .iter()
+                    .any(|(p, r)| p == root && matches_ref(r))
+        } else if !view.query.branches.is_empty() {
+            view.query.branches.len() > 1 && view.query.branches.iter().any(|r| matches_ref(r))
+        } else {
+            match view.query.branch_scope {
+                BranchScope::All => true,
+                BranchScope::Local => !remote,
+                BranchScope::Remote => remote,
+            }
+        };
+        if !shown {
+            return None;
+        }
+        Some(if qualified {
+            format!("0:{}", branch.oid)
+        } else {
+            branch.oid.clone()
+        })
+    }
+
+    /// 将当前固定主干提交同步到所有已打开的日志视图（必要时就地重算提交图）。
+    pub(in crate::app) fn sync_log_trunks(&mut self) {
+        let updates: Vec<(DocumentId, Option<String>)> = self
+            .log_documents()
+            .filter_map(|doc| {
+                let view = doc.log.as_deref()?;
+                Some((doc.id, self.resolve_log_trunk(view)))
+            })
+            .collect();
+        for (id, trunk) in updates {
+            if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
+                view.set_trunk(trunk);
+            }
+        }
+    }
+
     /// 在后台读取文档 `id` 的下一批提交。
     ///
     /// 正在读取或已全部读取时不做任何操作。
     pub(crate) fn load_log(&mut self, id: DocumentId) {
+        let trunk = self
+            .log_document(id)
+            .and_then(|d| d.log.as_deref())
+            .and_then(|view| self.resolve_log_trunk(view));
         let Some(view) = self
             .git
             .panel
@@ -208,6 +282,7 @@ impl App {
         else {
             return;
         };
+        view.set_trunk(trunk);
         if view.complete || view.is_loading() {
             return;
         }

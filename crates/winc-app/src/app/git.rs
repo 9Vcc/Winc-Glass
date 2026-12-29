@@ -1134,10 +1134,13 @@ impl App {
                     }
                     self.carry_checks_in();
                     self.carry_commit_rows(old, rows);
+                    let mut refs_updated = false;
                     if let Some(refs) = outcome.refs {
+                        refs_updated = true;
                         let before =
                             std::mem::replace(&mut self.git.branches, Arc::new(refs.branches));
                         self.prune_favorite_branches();
+                        self.prune_log_trunk_branch();
                         self.git.stashes = refs.stashes;
                         self.git.tags = refs.tags;
                         self.git.recent_branches = refs.recent_branches;
@@ -1217,6 +1220,9 @@ impl App {
                             self.git.log_reload_due = Some(Instant::now() + LOG_RELOAD_COALESCE);
                         }
                         self.git.commit.history.outdate();
+                    }
+                    if refs_updated && self.git.log_reload_due.is_none() {
+                        self.sync_log_trunks();
                     }
                 }
                 Err(e) => {

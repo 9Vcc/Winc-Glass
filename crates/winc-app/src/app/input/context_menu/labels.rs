@@ -554,6 +554,10 @@ impl App {
                 Some(b) if self.is_favorite_branch(b) => t!("git-branch-unfavorite").to_owned(),
                 _ => t!("git-branch-favorite").to_owned(),
             },
+            MenuCommand::GitBranch(BranchOp::ToggleLogTrunk, i) => match self.git.branches.get(i) {
+                Some(b) if self.is_log_trunk_branch(b) => t!("git-branch-unpin-trunk").to_owned(),
+                _ => t!("git-branch-pin-trunk").to_owned(),
+            },
             MenuCommand::GitContinue | MenuCommand::GitAbort => {
                 use winc_editor::git::Operation;
                 let operation = self.git.status.as_ref().and_then(|s| s.operation);

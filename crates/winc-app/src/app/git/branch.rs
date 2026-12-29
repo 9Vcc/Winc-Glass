@@ -42,6 +42,8 @@ pub enum BranchOp {
     Rename,
     /// 收藏或取消收藏分支（按仓库持久化保存，并在分组内置顶）。
     ToggleFavorite,
+    /// 在 Git 提交图中将此分支固定到最左侧（或取消固定），按仓库持久化保存。
+    ToggleLogTrunk,
     /// 把分支名复制到剪贴板；当前分支和远程分支同样可用。
     CopyName,
     /// 删除本地或远程跟踪分支（先确认；本地未合并的再确认一次才强制删除）。
@@ -72,6 +74,7 @@ impl BranchOp {
         &[BranchOp::Merge, BranchOp::Rebase],
         &[
             BranchOp::ToggleFavorite,
+            BranchOp::ToggleLogTrunk,
             BranchOp::Rename,
             BranchOp::CopyName,
             BranchOp::Delete,
@@ -87,6 +90,7 @@ impl BranchOp {
             BranchOp::Merge => t!("git-branch-merge-into-current"),
             BranchOp::Rebase => t!("git-branch-rebase-current-onto"),
             BranchOp::ToggleFavorite => t!("git-branch-favorite"),
+            BranchOp::ToggleLogTrunk => t!("git-branch-pin-trunk"),
             BranchOp::Rename => t!("git-branch-rename"),
             BranchOp::CopyName => t!("git-branch-copy-name"),
             BranchOp::Delete => t!("git-branch-delete"),
@@ -403,6 +407,7 @@ pub(crate) fn branch_ops(
                         | BranchOp::Pull
                         | BranchOp::Push
                         | BranchOp::ToggleFavorite
+                        | BranchOp::ToggleLogTrunk
                         | BranchOp::Rename
                         | BranchOp::CopyName
                 ),
@@ -428,6 +433,7 @@ pub(crate) fn branch_ops(
                     BranchOp::Delete => !busy && !elsewhere && !gone,
                     // 复制名字与收藏不改仓库，忙的时候也能点。
                     BranchOp::ToggleFavorite
+                    | BranchOp::ToggleLogTrunk
                     | BranchOp::CopyName
                     | BranchOp::OpenInBrowser
                     | BranchOp::CopyWebLink => true,
@@ -717,6 +723,9 @@ impl App {
             }
             BranchOp::ToggleFavorite => {
                 self.toggle_favorite_branch_key(branch.remote, branch.name);
+            }
+            BranchOp::ToggleLogTrunk => {
+                self.toggle_log_trunk_key(branch.remote, branch.name);
             }
             BranchOp::Rename => self.open_rename_prompt(name),
             BranchOp::CopyName => {
@@ -1323,6 +1332,7 @@ impl App {
                     }
                     if let Then::RenamedBranch(old, new) = &then {
                         self.rename_favorite_branch(old, new);
+                        self.rename_log_trunk_branch(old, new);
                     }
                     self.worktree_done(then);
                     // 只更新帧间隔：对勾是操作结果，动态效果关闭时也要显示。

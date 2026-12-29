@@ -993,10 +993,14 @@ impl App {
         let system_changed = system_recents_changed(&self.state, &state);
         let plugins_changed = self.plugins_wanted() && self.state.plugin_approvals_changed(&state);
         let changelists_changed = self.state.changelists != state.changelists;
+        let log_trunks_changed = self.state.log_trunk_branches != state.log_trunk_branches;
         let history_changed = self.state.search_history != state.search_history;
         let shared_draft = self.commit_shares_draft();
         self.adopt_state(state);
         self.switch_commit_draft(shared_draft);
+        if log_trunks_changed {
+            self.sync_log_trunks();
+        }
         if history_changed {
             if self.state.search_history.is_empty() {
                 self.clear_search_history_fields();

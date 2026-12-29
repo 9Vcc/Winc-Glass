@@ -390,6 +390,20 @@ fn favorite_branches_round_trip_per_repository() {
 }
 
 #[test]
+fn log_trunk_branches_round_trip_per_repository() {
+    let mut state = State::default();
+    state
+        .log_trunk_branches
+        .insert(PathBuf::from("/work/repo-a"), (false, "dev".to_owned()));
+    state.log_trunk_branches.insert(
+        PathBuf::from("/work/repo-b"),
+        (true, "origin/main".to_owned()),
+    );
+    let parsed = State::parse(&state.to_json());
+    assert_eq!(parsed.log_trunk_branches, state.log_trunk_branches);
+}
+
+#[test]
 fn registry_rename_preserves_origin_but_transfer_does_not() {
     let mut a = PluginSource {
         url: "https://github.com/acme/tool".into(),

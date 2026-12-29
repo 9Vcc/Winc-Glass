@@ -138,12 +138,15 @@ impl App {
                 {
                     return;
                 }
-                if previous.is_some() {
-                    self.reload_logs_for(&root);
-                }
-                let cached = self.git.kept.entry(root).or_default();
+                let had_previous = previous.is_some();
+                let cached = self.git.kept.entry(root.clone()).or_default();
                 cached.branches = Arc::new(refs.branches);
                 cached.tags = refs.tags;
+                if had_previous {
+                    self.reload_logs_for(&root);
+                } else {
+                    self.sync_log_trunks();
+                }
             }
             Err(error) => {
                 trees.errors.insert(root, error);

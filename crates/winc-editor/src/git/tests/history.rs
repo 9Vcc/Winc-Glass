@@ -367,3 +367,55 @@ fn commit_graph_detection_and_write_cover_standard_split_and_worktree_repos() {
 
     let _ = remove_repo(&base);
 }
+
+#[test]
+fn log_view_set_trunk_rebuilds_in_place_and_survives_reset() {
+    let commit = |oid: &str, parents: &[&str]| Commit {
+        oid: oid.to_owned(),
+        parents: parents.iter().map(|s| (*s).to_owned()).collect(),
+        author: String::new(),
+        email: String::new(),
+        time: 0,
+        committed: 0,
+        repository: None,
+        local: String::new(),
+        committed_local: None,
+        refs: Vec::new(),
+        subject: oid.to_owned(),
+        links: None,
+    };
+    let batch = || {
+        vec![
+            commit("feat", &["base"]),
+            commit("dev", &["base"]),
+            commit("base", &[]),
+        ]
+    };
+
+    let mut view = super::log::LogView::new();
+    let req = view.begin().unwrap();
+    view.finish(req.generation, Ok(batch()));
+    assert_eq!(view.graph[0].lane, 0);
+    assert_eq!(view.graph[1].lane, 1);
+
+    // 就地启用固定主干：feature 移到车道 1，dev 占车道 0 且颜色为 0。
+    view.set_trunk(Some("dev".to_owned()));
+    assert_eq!(view.graph[0].lane, 1);
+    assert_eq!(view.graph[1].lane, 0);
+    assert_eq!(view.graph[1].color, 0);
+    assert_eq!(view.graph[2].lane, 0);
+
+    // reset 后新批次到达（经过 drop_stale）仍保留固定主干。
+    view.reset();
+    assert!(view.stale);
+    let req = view.begin().unwrap();
+    view.finish(req.generation, Ok(batch()));
+    assert_eq!(view.graph[0].lane, 1);
+    assert_eq!(view.graph[1].lane, 0);
+    assert_eq!(view.graph[1].color, 0);
+
+    // 取消固定后就地恢复默认车道分配。
+    view.set_trunk(None);
+    assert_eq!(view.graph[0].lane, 0);
+    assert_eq!(view.graph[1].lane, 1);
+}

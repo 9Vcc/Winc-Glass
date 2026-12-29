@@ -256,6 +256,7 @@ impl App {
             }
         }
         self.git.log.reset_navigation();
+        self.sync_log_trunks();
         if loading_any {
             self.git.log.list_waiting = Some(Instant::now() + LOADING_DELAY);
         }
