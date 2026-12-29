@@ -371,12 +371,44 @@ pub struct Session {
     pub repositories: SessionRepositories,
     /// 辅助栏；没有辅助标签时为 `None`。
     pub aux: Option<AuxSession>,
+    /// 侧栏全局搜索的文件筛选条件与选项；全为默认值时为 `None`。
+    pub search: Option<SearchSession>,
     /// `tabs` 中以插件的文件页面打开的标签。
     pub page_tabs: Vec<file_pages::PageTab>,
     /// 工作区外经 LSP 导航打开的文件及其借用的来源工作区根目录。
     pub lsp_origins: Vec<(PathBuf, PathBuf)>,
     /// 该目录中最近打开过的文件（含已关闭文件），按最近优先排列，供 `⌘E` / `⌘P` 跨重启使用。
     pub recent_files: Vec<PathBuf>,
+}
+
+/// 现场里侧栏全局搜索的文件筛选条件与选项。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchSession {
+    /// 「包含」文件筛选的文字。
+    pub include: String,
+    /// 「排除」文件筛选的文字。
+    pub exclude: String,
+    /// 在多根项目中从文件树查找时所选的根。
+    pub mask_root: Option<PathBuf>,
+    /// 是否暂不应用「包含」里的文件掩码。
+    pub mask_off: bool,
+    /// 是否也搜索被忽略的文件。
+    pub include_ignored: bool,
+    /// 是否只在打开的文件中搜索。
+    pub open_only: bool,
+    /// 「包含」「排除」筛选行是否展开。
+    pub details_open: bool,
+}
+
+impl SearchSession {
+    /// 所有筛选条件和选项是否都处于默认空状态。
+    pub fn is_empty(&self) -> bool {
+        self.include.is_empty()
+            && self.exclude.is_empty()
+            && !self.include_ignored
+            && !self.open_only
+            && !self.details_open
+    }
 }
 
 /// 现场里的终端面板：各标签的工作目录（按标签栏中的顺序）、正在看的标签、面板开着没有。

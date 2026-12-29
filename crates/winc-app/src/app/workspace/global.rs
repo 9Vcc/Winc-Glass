@@ -637,6 +637,66 @@ impl App {
         self.request_redraw();
     }
 
+    /// 仅在 `include` 非空且 `mask_root` 仍位于当前附加目录中时保留该根路径。
+    fn valid_mask_root(&self, include: &str, mask_root: Option<&PathBuf>) -> Option<PathBuf> {
+        if include.is_empty() {
+            return None;
+        }
+        let root = mask_root?;
+        let extra = self.extra_folders();
+        extra.iter().any(|f| f == root).then(|| root.clone())
+    }
+
+    /// 提取侧栏全局搜索需要按工作区保存的文件筛选条件与选项；全为默认值时返回 `None`。
+    pub(super) fn search_filter_session(&self) -> Option<winc_config::SearchSession> {
+        let g = &self.panels.global;
+        let include = g.include.text().to_owned();
+        let has_include = !include.is_empty();
+        let session = winc_config::SearchSession {
+            mask_root: self.valid_mask_root(&include, g.engine.mask_root.as_ref()),
+            include,
+            exclude: g.exclude.text().to_owned(),
+            mask_off: has_include && g.mask_off,
+            include_ignored: g.include_ignored,
+            open_only: g.open_only,
+            details_open: g.details_open,
+        };
+        (!session.is_empty()).then_some(session)
+    }
+
+    /// 清空侧栏全局搜索的文件筛选条件与选项，并重置展开动画初态。
+    pub(super) fn clear_search_filters(&mut self) {
+        let g = &mut self.panels.global;
+        g.include.set_text("");
+        g.exclude.set_text("");
+        g.engine.mask_root = None;
+        g.mask_off = false;
+        g.include_ignored = false;
+        g.open_only = false;
+        g.details_open = false;
+        g.details_fx = Presence::default();
+        g.fx_primed = false;
+    }
+
+    /// 从工作区会话恢复侧栏全局搜索的文件筛选条件与选项；没有记录时恢复默认空状态。
+    pub(super) fn restore_search_session(&mut self, session: Option<&winc_config::Session>) {
+        self.clear_search_filters();
+        let Some(s) = session.and_then(|s| s.search.as_ref()) else {
+            return;
+        };
+        let mask_root = self.valid_mask_root(&s.include, s.mask_root.as_ref());
+        let g = &mut self.panels.global;
+        let has_include = !s.include.is_empty();
+        g.include.set_text(&s.include);
+        g.exclude.set_text(&s.exclude);
+        g.engine.mask_root = mask_root;
+        g.mask_off = has_include && s.mask_off;
+        g.include_ignored = s.include_ignored;
+        g.open_only = s.open_only;
+        g.details_open = s.details_open;
+        g.fx_primed = false;
+    }
+
     /// 处理查找条件的变化：`now` 为 `true` 时立即搜索，否则等待 [`SEARCH_DELAY`] 之后再搜索。
     ///
     /// 查找内容删空时立即搜索：统计行随输入框清空而消失，结果列表须在同一帧清除，
@@ -898,14 +958,17 @@ impl App {
             }
             PanelButton::Ignored => {
                 g.include_ignored = !g.include_ignored;
+                self.remember_session();
                 self.global_changed(true);
             }
             PanelButton::OpenOnly => {
                 g.open_only = !g.open_only;
+                self.remember_session();
                 self.global_changed(true);
             }
             PanelButton::Mask => {
                 g.mask_off = !g.mask_off;
+                self.remember_session();
                 self.global_changed(true);
             }
             PanelButton::Details => {
@@ -916,6 +979,7 @@ impl App {
                 } else if matches!(self.focus, Focus::GlobalInclude | Focus::GlobalExclude) {
                     self.set_focus(Focus::GlobalQuery);
                 }
+                self.remember_session();
             }
             PanelButton::ReplaceAll => self.ask_replace_all(),
         }

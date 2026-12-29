@@ -354,6 +354,12 @@ impl App {
             }
             None => {}
         }
+        self.restore_search_session(session.as_ref());
+        if self.panels.sidebar.view == SidebarView::Search
+            && !self.panels.global.query.text().is_empty()
+        {
+            self.run_global_search();
+        }
         self.watch_extra_folders();
         // 目录打开时已查过仓库、开始建文件表（`folder_opened`），那时附加的目录还没有恢复：其中的
         // 仓库补查一遍，文件表连同这些目录重新建。
@@ -384,6 +390,7 @@ impl App {
         let session = self.state.session_for(&root).cloned();
         self.restore_group(session.as_ref());
         self.add_idea_modules(&root);
+        self.restore_search_session(session.as_ref());
         self.restore_session_extras(session.as_ref());
     }
 
@@ -471,11 +478,6 @@ impl App {
         self.reset_folder_views();
         self.watch_folder();
         self.set_sidebar(true);
-        if self.panels.sidebar.view == SidebarView::Search
-            && !self.panels.global.query.text().is_empty()
-        {
-            self.run_global_search();
-        }
         self.update_window_title();
         self.remember_workspace();
     }
@@ -528,6 +530,7 @@ impl App {
         self.panels.global.collapsed.clear();
         self.panels.global.selected = None;
         self.panels.global.due = None;
+        self.clear_search_filters();
         self.panels.global.rebuild_rows();
         self.search_dialog.engine.clear();
         self.search_dialog.due = None;
@@ -746,6 +749,7 @@ impl App {
 
         let terminal = self.terminal_session_with_tabs(&slots);
         let aux = self.aux_session();
+        let search = self.search_filter_session();
         let (run, run_folder) = self.session_run();
         let workspace = self.editor.workspace.as_ref();
         // 第 0 项是打开的目录。
@@ -841,6 +845,7 @@ impl App {
                 panes,
                 repositories,
                 aux,
+                search,
                 page_tabs,
                 lsp_origins,
                 recent_files,

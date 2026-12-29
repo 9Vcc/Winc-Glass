@@ -210,6 +210,7 @@ impl App {
         }
         self.panels.global.mask_off &= include.is_empty();
         self.panels.global.details_open |= !include.is_empty();
+        self.remember_session();
         // 打开面板时，若选中的文字覆盖了查询，面板已用新掩码启动过搜索。
         let version = self.panels.global.engine.version();
         self.open_global_search(false);
