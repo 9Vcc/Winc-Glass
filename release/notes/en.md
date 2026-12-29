@@ -1,3 +1,10 @@
+## 0.3.807 · 2026-12-29
+
+### What's changed
+
+- Fixed Windows continuing to show the Winc app icon after a file's default open app was set to Winc through "Open with": on startup Winc now fills in the missing document icon on the system-generated `*_auto_file` associations, using the type's group icon for listed extensions and the same text document icon as `.txt` for all others (including files without a dedicated icon such as `.gitattributes`); existing associations are repaired as well.
+- Changed the shared `winc.file` default-app association and the installer's `Applications\winc.exe` icon to the same text document icon as `.txt`.
+
 ## 0.3.806 · 2026-12-29
 
 ### What's changed
