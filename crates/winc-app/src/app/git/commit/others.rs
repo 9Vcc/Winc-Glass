@@ -778,10 +778,10 @@ impl App {
             | CommitTarget::OtherRevert(repo, entry)
             | CommitTarget::OtherStage(repo, entry, _) => (repo, Pick::Entry(entry)),
             CommitTarget::OtherGroupStage(repo, on) => {
-                let group = if on {
-                    OtherGroup::Changes
-                } else {
-                    OtherGroup::Staged
+                let group = match (self.git.commit.staging(), on) {
+                    (false, true) => OtherGroup::Untracked,
+                    (_, true) => OtherGroup::Changes,
+                    (_, false) => OtherGroup::Staged,
                 };
                 (repo, Pick::Group(group))
             }
@@ -1174,7 +1174,12 @@ impl App {
     }
 
     /// 暂存或取消暂存其他仓库中选出的文件。暂存前先保存文件；冲突留到切换仓库后处理。
-    fn stage_other_paths(&mut self, root: &Path, paths: &[PathBuf], on: bool) {
+    pub(in crate::app::git) fn stage_other_paths(
+        &mut self,
+        root: &Path,
+        paths: &[PathBuf],
+        on: bool,
+    ) {
         let paths: HashSet<&PathBuf> = paths.iter().collect();
         if on {
             let unsaved = self.status_in(root, |status| {

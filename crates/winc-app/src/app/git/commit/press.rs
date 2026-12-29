@@ -315,7 +315,11 @@ impl App {
                 let Some(status) = self.git.status.as_ref() else {
                     return;
                 };
-                let held = status.entries.iter().filter(|e| group.holds(e, true));
+                let root = self.git.root.as_deref();
+                let held = status
+                    .entries
+                    .iter()
+                    .filter(|e| self.git.commit.group_holds(root, group, e));
                 let paths: Vec<PathBuf> = held.map(|e| e.path.clone()).collect();
                 self.stage_paths(&paths, group != CommitGroup::Staged);
             }

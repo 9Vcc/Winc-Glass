@@ -1099,6 +1099,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         ) => {
             let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
             let label = match target {
+                _ if !app.git.commit.staging() => t!("menu-git-add"),
                 CommitTarget::GroupStage(crate::app::CommitGroup::Staged)
                 | CommitTarget::OtherGroupStage(_, false) => t!("git-commit-unstage-group"),
                 CommitTarget::GroupStage(_) | CommitTarget::OtherGroupStage(_, true) => {

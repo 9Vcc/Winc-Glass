@@ -512,6 +512,10 @@ impl App {
                 self.move_paths_to_changelist(root, paths, target)
             }
             MenuCommand::CommitCheck(on) => self.check_commit_paths(&root, &paths, on),
+            MenuCommand::GitAddFile => {
+                let untracked = self.untracked_in(&root, &paths);
+                self.stage_paths_in(&root, &untracked, true);
+            }
             MenuCommand::GitIgnore(file, kind) => self.git_ignore(path, file, kind),
             MenuCommand::CopyPath | MenuCommand::CopyRelativePath => {
                 self.copy_paths(&paths, command == MenuCommand::CopyRelativePath);

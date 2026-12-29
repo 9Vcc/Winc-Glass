@@ -1006,14 +1006,22 @@ impl App {
         self.repo_of(target).map(|(root, _)| root)
     }
 
-    /// 执行文件树菜单中的命令 `command`；`path` 为右键点中的项，`None` 表示根目录。
-    pub(in crate::app) fn run_tree_command(&mut self, command: MenuCommand, path: Option<PathBuf>) {
-        let Some(root) = self.editor.root().map(Path::to_path_buf) else {
-            return;
-        };
-        let target = path.clone().unwrap_or_else(|| root.clone());
+    /// `targets` 非空且全部位于同一个仓库内时返回该仓库根目录。
+    pub(super) fn single_repo_of(&self, targets: &[PathBuf]) -> Option<PathBuf> {
+        let first = targets.first()?;
+        let (root, _) = self.repo_of(first)?;
+        targets
+            .iter()
+            .skip(1)
+            .all(|p| self.repo_of(p).is_some_and(|(r, _)| r == root))
+            .then_some(root)
+    }
 
-        // 选中了多项时（菜单只有这几项）作用于选中的各项。
+    /// 返回文件树右键菜单中 Git 更改操作对应的仓库和目标路径列表；多选跨仓库时返回 `None`。
+    pub(super) fn tree_git_repo_and_targets(
+        &self,
+        path: Option<&Path>,
+    ) -> Option<(PathBuf, Vec<PathBuf>)> {
         if path.is_some()
             && self
                 .editor
@@ -1021,6 +1029,76 @@ impl App {
                 .as_ref()
                 .is_some_and(|w| w.multi_selected())
         {
+            let targets = self.tree_targets();
+            let root = self.single_repo_of(&targets)?;
+            return Some((root, targets));
+        }
+        let target = path
+            .map(Path::to_path_buf)
+            .or_else(|| self.editor.root().map(Path::to_path_buf))?;
+        let (root, _) = self.repo_of(&target)?;
+        Some((root, vec![target]))
+    }
+
+    /// 执行文件树上的 Git 更改命令（添加、提交、暂存/取消暂存、回滚）；已处理时返回 `true`。
+    fn run_tree_git_change_command(&mut self, command: MenuCommand, path: Option<&Path>) -> bool {
+        if !matches!(
+            command,
+            MenuCommand::GitAddFile
+                | MenuCommand::GitCommitFile
+                | MenuCommand::CommitCheck(_)
+                | MenuCommand::GitRollbackFile
+        ) {
+            return false;
+        }
+        let Some((root, targets)) = self.tree_git_repo_and_targets(path) else {
+            return true;
+        };
+        match command {
+            MenuCommand::GitAddFile => {
+                let paths = self.matching_git_paths(&root, &targets, |e| e.untracked());
+                self.stage_paths_in(&root, &paths, true);
+            }
+            MenuCommand::CommitCheck(on) => {
+                let paths = self.matching_git_paths(&root, &targets, |e| match on {
+                    true => e.unstaged.is_some(),
+                    false => e.staged.is_some() && !e.conflicted(),
+                });
+                self.stage_paths_in(&root, &paths, on);
+            }
+            MenuCommand::GitCommitFile => {
+                let paths = self.matching_git_paths(&root, &targets, |_| true);
+                self.commit_paths(&root, &paths);
+            }
+            MenuCommand::GitRollbackFile => {
+                let paths = self.matching_git_paths(&root, &targets, |_| true);
+                if !paths.is_empty() {
+                    self.confirm_commit_rollback(paths);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// 执行文件树菜单中的命令 `command`；`path` 为右键点中的项，`None` 表示根目录。
+    pub(in crate::app) fn run_tree_command(&mut self, command: MenuCommand, path: Option<PathBuf>) {
+        let Some(root) = self.editor.root().map(Path::to_path_buf) else {
+            return;
+        };
+        let target = path.clone().unwrap_or_else(|| root.clone());
+
+        // 选中了多项时作用于选中的各项。
+        if path.is_some()
+            && self
+                .editor
+                .workspace
+                .as_ref()
+                .is_some_and(|w| w.multi_selected())
+        {
+            if self.run_tree_git_change_command(command, path.as_deref()) {
+                return;
+            }
             let selection = self.editor.workspace.as_ref().map(|w| w.selection());
             let selection = selection.unwrap_or_default();
             match command {
@@ -1086,10 +1164,12 @@ impl App {
                     self.open_compare_branch_picker(path);
                 }
             }
-            MenuCommand::CommitCheck(on) => self.stage_paths(&[target], on),
-            MenuCommand::GitAddFile => self.stage_paths(&[target], true),
-            MenuCommand::GitCommitFile => self.commit_file(&target),
-            MenuCommand::GitRollbackFile => self.confirm_commit_rollback(vec![target]),
+            MenuCommand::CommitCheck(_)
+            | MenuCommand::GitAddFile
+            | MenuCommand::GitCommitFile
+            | MenuCommand::GitRollbackFile => {
+                self.run_tree_git_change_command(command, path.as_deref());
+            }
             MenuCommand::NewFile | MenuCommand::NewFolder => {
                 // 右键时已选中了那一行（空白处则取消选中），新建的位置由选中的行决定。
                 self.start_new_entry(command == MenuCommand::NewFolder);
@@ -1289,19 +1369,16 @@ impl App {
                     self.open_compare_branch_picker(path);
                 }
             }
-            MenuCommand::CommitCheck(on) => {
-                if let Some(path) = path {
-                    self.stage_paths(&[path], on);
-                }
-            }
-            MenuCommand::GitAddFile => {
-                if let Some(path) = path {
-                    self.stage_paths(&[path], true);
-                }
-            }
-            MenuCommand::GitCommitFile => {
-                if let Some(path) = path {
-                    self.commit_file(&path);
+            MenuCommand::CommitCheck(_) | MenuCommand::GitAddFile | MenuCommand::GitCommitFile => {
+                if let Some(path) = path
+                    && let Some((root, _)) = self.repo_of(&path)
+                {
+                    match command {
+                        MenuCommand::CommitCheck(on) => self.stage_paths_in(&root, &[path], on),
+                        MenuCommand::GitAddFile => self.stage_paths_in(&root, &[path], true),
+                        MenuCommand::GitCommitFile => self.commit_paths(&root, &[path]),
+                        _ => {}
+                    }
                 }
             }
             MenuCommand::GitRollbackFile => {

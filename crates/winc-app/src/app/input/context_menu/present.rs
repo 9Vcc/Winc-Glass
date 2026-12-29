@@ -227,7 +227,15 @@ impl App {
                 menu_paths = self.tree_targets();
                 let remote =
                     !menu_paths.is_empty() && menu_paths.iter().all(|p| winc_backend::is_remote(p));
-                tree_selection_menu(self.tree_selected_files().len(), remote)
+                let mut menu = tree_selection_menu(self.tree_selected_files().len(), remote);
+                if let Some(root) = self.single_repo_of(&menu_paths) {
+                    let git_items = self.git_change_items_for(&root, &menu_paths);
+                    if !git_items.is_empty() {
+                        menu.push(MenuEntry::Separator);
+                        menu.push(MenuEntry::Submenu(t!("menu-git").into(), git_items));
+                    }
+                }
+                menu
             }
             MenuTarget::Tree(path) => {
                 // 目录自己的一行和空白处一样：不能改名、剪切、删除。
@@ -261,8 +269,17 @@ impl App {
                 let file_in_repo = (path.as_deref())
                     .filter(|path| kind == Some(EntryKind::File) && self.in_repo(path));
                 let containing_repo = self.tree_repository(path.as_deref()).is_some();
+                let change_items = self
+                    .tree_git_repo_and_targets(path.as_deref())
+                    .map_or_else(Vec::new, |(root, targets)| {
+                        self.git_change_items_for(&root, &targets)
+                    });
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if containing_repo || file_in_repo.is_some() || !ignore.is_empty() {
+                if containing_repo
+                    || file_in_repo.is_some()
+                    || !change_items.is_empty()
+                    || !ignore.is_empty()
+                {
                     let mut git_items = Vec::new();
                     if containing_repo {
                         git_items.extend([
@@ -276,7 +293,7 @@ impl App {
                             git_items.push(MenuEntry::Item(MenuCommand::CompareWithBranch, true));
                         }
                     }
-                    if let Some(path) = file_in_repo {
+                    if file_in_repo.is_some() {
                         if !git_items.is_empty() {
                             git_items.push(MenuEntry::Separator);
                         }
@@ -285,7 +302,12 @@ impl App {
                             MenuEntry::Item(MenuCommand::CompareWithPrevious, true),
                             MenuEntry::Item(MenuCommand::CompareWithBranch, true),
                         ]);
-                        git_items.extend(self.git_change_items(path));
+                    }
+                    if !change_items.is_empty() {
+                        if !git_items.is_empty() && file_in_repo.is_none() {
+                            git_items.push(MenuEntry::Separator);
+                        }
+                        git_items.extend(change_items);
                     }
                     if !ignore.is_empty() {
                         if !git_items.is_empty() {
@@ -832,7 +854,11 @@ impl App {
                         items.push(MenuEntry::Item(MenuCommand::GitRollbackFile, true));
                         menu.splice(at..=at, items);
                     } else if !self.git.commit.staging() {
+                        let has_untracked = !self.untracked_in(root, paths).is_empty();
                         menu.insert(at, self.changelist_move_submenu(root));
+                        if has_untracked {
+                            menu.insert(at, MenuEntry::Item(MenuCommand::GitAddFile, true));
+                        }
                     } else if !multi {
                         let stage = self
                             .status_in(root, |s| {
