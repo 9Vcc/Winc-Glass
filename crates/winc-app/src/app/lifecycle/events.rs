@@ -498,6 +498,8 @@ impl App {
         if focus == Focus::Editor {
             self.bars.find.selected_match = None;
         } else if self.focus == Focus::Editor {
+            // 离开正文后，迟到的引用查询不能用符号名覆盖用户正在输入的搜索词。
+            self.cancel_pending_navigation();
             self.vim_commit_insert_prefix();
         }
         self.focus = focus;

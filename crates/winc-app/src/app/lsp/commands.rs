@@ -40,7 +40,7 @@ pub(super) struct Problem {
 
 impl App {
     /// 语言服务器模块开启，并且插件或配置提供了该语言的服务器，或官方插件仍在安装。
-    fn lsp_language(&self, doc: &Document) -> bool {
+    pub(super) fn lsp_language(&self, doc: &Document) -> bool {
         let language = doc.highlighter.language().id;
         self.lsp_enabled()
             && !self.lsp_off(language)

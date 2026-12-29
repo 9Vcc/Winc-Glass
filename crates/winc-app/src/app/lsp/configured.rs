@@ -200,6 +200,15 @@ impl Projects {
         self.project(path)?.options.as_ref()
     }
 
+    /// 仅在文档确实等待读取配置时返回该次读取的标识。
+    pub(super) fn pending_read(&self, path: &Path, id: DocumentId) -> Option<&Arc<()>> {
+        let project = self.project(path)?;
+        project
+            .read
+            .as_ref()
+            .filter(|_| project.waiting.contains_key(&id))
+    }
+
     pub(super) fn selected(&self, path: &Path, language: &str) -> Option<&String> {
         self.project(path)?.select.get(language)
     }
@@ -524,6 +533,7 @@ impl App {
         if recheck {
             self.read_lsp_project(root.to_owned(), None);
         }
+        self.resume_navigation(ticket);
         true
     }
 

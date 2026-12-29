@@ -27,6 +27,7 @@ impl App {
         if self.lsp_off(language) {
             self.lsp.probes.remove(&id);
             self.lsp.pending.remove(&id);
+            self.lsp.navigation.take_if(|nav| nav.origin.document == id);
             return;
         }
         let Some(path) = doc.path.as_ref() else {
@@ -331,16 +332,18 @@ impl App {
             .is_some_and(|pending| std::sync::Arc::ptr_eq(&pending.ticket, &ticket))
         {
             self.lsp.pending.remove(&probe.id);
-            self.lsp_probed(probe);
+            if self.lsp_probed(probe) {
+                self.resume_navigation(&ticket);
+            }
         }
     }
 
-    /// 接收后台查找结果。文档、语言和配置均未改变时才使用。
-    pub(in crate::app) fn lsp_probed(&mut self, probe: Probe) {
+    /// 返回是否采用了后台查找结果。文档、语言或配置改变时丢弃结果。
+    pub(super) fn lsp_probed(&mut self, probe: Probe) -> bool {
         let id = probe.id;
         let fell_back = self.lsp.fell_back.remove(&id);
         if !self.current_lsp_probe(&probe) {
-            return;
+            return false;
         }
         let epoch = probe.epoch;
         let (start, missing) = (probe.start, probe.missing.clone());
@@ -418,6 +421,7 @@ impl App {
         }
         self.sync_lsp_documents();
         self.request_redraw();
+        true
     }
 
     /// 本项目的服务器未运行时，改用根目录包含文件的同命令服务器。

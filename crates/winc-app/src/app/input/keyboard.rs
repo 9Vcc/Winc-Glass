@@ -225,7 +225,7 @@ impl App {
             && self.input.pending_chord.is_none()
             && !self.overlays.picker.open
             && !self.bars.find.open
-            && self.cancel_references()
+            && self.cancel_pending_navigation()
         {
             return;
         }

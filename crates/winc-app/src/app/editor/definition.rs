@@ -22,9 +22,10 @@ use super::*;
 use crate::app::lsp::LspSource;
 use winc_layout::SidebarView;
 
-/// 后台查找的位置。源文档或显示该文档的标签发生变化时，旧结果不再适用。
+/// 后台查找的位置。源文档、标签或所在窗格发生变化时，旧结果不再适用。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::app) struct NavigationPoint {
+    pane: winc_editor::panes::PaneId,
     tab: DocumentId,
     pub document: DocumentId,
     revision: u64,
@@ -221,6 +222,7 @@ impl App {
         let active = self.editor.active()?;
         let doc = self.diff_navigation_doc().unwrap_or(active);
         Some(NavigationPoint {
+            pane: self.editor.panes.focused,
             tab: self.diff.navigation_tab.unwrap_or(active.id),
             document: doc.id,
             revision: doc.revision,

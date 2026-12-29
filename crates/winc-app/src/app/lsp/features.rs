@@ -441,7 +441,7 @@ impl App {
     ) -> Option<std::time::Instant> {
         let manifest = (self.manifest_tick(now).into_iter())
             .chain(self.lsp_workspace_symbols_tick(now))
-            .chain(self.reference_tick(now))
+            .chain(self.navigation_tick(now))
             .min();
         // 就地重命名期间不查询悬停说明、补全等：临时修改不发给服务器。
         if self.lsp_renaming() {
