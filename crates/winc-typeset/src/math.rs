@@ -106,6 +106,16 @@ impl MathBox {
         self.items
             .extend(other.items.iter().map(|item| item.moved(x, y, 0)));
     }
+
+    /// 横线沿中心线描边，避免不足一个物理像素时矩形的上下边取整到同一位置。
+    fn bar(&mut self, x: f32, y: f32, w: f32, t: f32, color: Color) {
+        if w > 0.0 {
+            // 圆头各占半个线宽。
+            let inset = t.min(w) / 2.0;
+            let line = Stroke::Line(x + inset, y, x + w - inset, y);
+            self.items.push(Item::path(vec![line], t, color));
+        }
+    }
 }
 
 impl Cx<'_, '_> {
@@ -368,14 +378,9 @@ impl Math<'_, '_, '_> {
         out.put(d, (w - dw) / 2.0, v);
         out.w = w;
         if bar {
-            out.items.push(Item::Fill {
-                rect: Rect::new(pad / 2.0, -axis - t / 2.0, w - pad, t),
-                color: env.color,
-                radius: 0.0,
-            });
+            out.bar(pad / 2.0, -axis, w - pad, t, env.color);
             out.asc = out.asc.max(axis + t);
-        }
-        if !bar {
+        } else {
             // `\binom`：两边加圆括号。
             let target = self.fence_height(&out, level);
             let env = Env { level, ..env };
@@ -665,20 +670,12 @@ impl Math<'_, '_, '_> {
             Accent::Bar => {
                 let w = if single { s * 0.45 } else { bw };
                 let x = if single { cx - w / 2.0 } else { 0.0 };
-                out.items.push(Item::Fill {
-                    rect: Rect::new(x, top - t, w, t),
-                    color,
-                    radius: 0.0,
-                });
+                out.bar(x, top - t / 2.0, w, t, color);
                 out.asc = out.asc.max(-top + t);
             }
             Accent::Underline => {
                 let y = desc + s * 0.1;
-                out.items.push(Item::Fill {
-                    rect: Rect::new(0.0, y, bw, t),
-                    color,
-                    radius: 0.0,
-                });
+                out.bar(0.0, y + t / 2.0, bw, t, color);
                 out.desc = out.desc.max(y + t);
             }
             Accent::Hat | Accent::Check => {

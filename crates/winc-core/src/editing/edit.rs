@@ -49,6 +49,11 @@ pub enum EditKind {
     /// 连续删除（退格、向后删除，无选区）：删除的文字首尾相接、不跨行时可以和上一次合并成一个
     /// 撤销单元。
     Deleting,
+    /// 复制整行，重做时按同一方向复制行内的折叠块。
+    CopyLines {
+        /// 副本是否放在原行下方。
+        down: bool,
+    },
     /// 其他编辑，各自是独立的撤销单元。
     Other,
     /// 整体换成了另一份文本：事务不记录修改的文字，撤销、重做时由调用方换回自己保存的文本（见
@@ -1346,7 +1351,7 @@ pub fn copy_line_block(
         }],
         selection,
         after,
-        EditKind::Other,
+        EditKind::CopyLines { down },
     )
 }
 

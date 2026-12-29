@@ -982,6 +982,10 @@ impl App {
             return;
         };
         let revision = doc.revision;
+        let keep_folds = matches!(command, Command::CopyLines { .. })
+            || doc
+                .history_transaction(&command)
+                .is_some_and(|t| matches!(t.kind, winc_core::EditKind::CopyLines { .. }));
         doc.execute_with_auto_pairs(command, page, tab_width, self.config.auto_pairs);
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
         if doc.revision != revision {
@@ -1002,7 +1006,12 @@ impl App {
             }
         }
 
-        if !select_all {
+        if keep_folds
+            && let Some(doc) = self.editor.active()
+            && let Some(pos) = doc.folded_selection_caret(doc.selection)
+        {
+            self.reveal_position(Some(pos));
+        } else if !select_all {
             self.ensure_caret_visible();
         }
         self.reset_blink();

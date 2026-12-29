@@ -1,6 +1,36 @@
-//! 附加目录的测试：添加和移除、文件树的顶层行、菜单、相对路径、随会话恢复。
+//! 启动时分配目录和恢复目录现场的测试。
 
 use super::*;
+
+#[test]
+fn launching_multiple_folders_keeps_the_files_in_the_first_window() {
+    use crate::cli::{Args, Target};
+    use crate::winc::{Request, Winc};
+
+    let dir = sample_folder("folders-launch-multiple");
+    let file = dir.join("a.txt");
+    let src = dir.join("src");
+    let mut args = Args {
+        targets: [file.clone(), dir.clone(), src.clone(), src.join("main.rs")]
+            .map(Target::path)
+            .into(),
+        ..Default::default()
+    };
+    let (first, others) = Winc::split_folders(&mut args.targets);
+    let mut editor = Editor::default();
+    let opened = crate::open_targets(&mut editor, &args);
+    assert_eq!(first.map(|i| args.targets[i].path.as_path()), editor.root());
+    assert_eq!(editor.root(), Some(dir.as_path()));
+    assert_eq!(opened.files, [file, src.join("main.rs")]);
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(App::for_test(editor, Config::default()));
+    winc.open_other_folders(key, others);
+    assert!(matches!(
+        winc.settle_for_test().0.as_slice(),
+        [Request::OpenOutside(path), Request::Focus(focus, None)] if path == &src && *focus == key
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// 回归：不带参数启动时恢复上次打开的目录，现场中附加的目录同样加回来；退出时记下的现场仍有这些
 /// 目录，不会在下一次启动后丢失。

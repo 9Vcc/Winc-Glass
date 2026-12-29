@@ -25,7 +25,7 @@ use winc_syntax::{Highlighter, Token, TokenContext};
 use crate::Command;
 use crate::diff_view::DiffView;
 use crate::editing::cursors::others;
-use crate::editing::folding::{Folds, LineWindow, Tracked, WindowKey, WrapCancel, WrapKey};
+use crate::editing::folding::{Folds, LineWindow, WindowKey, WrapCancel, WrapKey};
 use crate::editing::long_lines::WholeLines;
 use crate::editing::modal::Marks;
 use crate::editing::scopes::{self, FoldRange, ImportRule, Scope, ScopeMemo};
@@ -1224,19 +1224,7 @@ impl Document {
 
         let measured = self.measure_change(&transaction.changes, false);
 
-        transaction.apply(&mut Tracked {
-            text: &mut self.text,
-            folds: &mut self.folds,
-            bookmarks: &mut self.bookmarks,
-            whole: &mut self.whole,
-            marks: &mut self.marks,
-            parked: &mut self.parked,
-            lsp: &mut self.lsp,
-            inlays: &mut self.inlays,
-            run: &mut self.run,
-            snippet: &mut self.snippet_edits,
-            hold: false,
-        });
+        transaction.apply(&mut self.tracked(transaction.kind, false).0);
         self.selection = transaction.after.clamped(self.text.end_pos());
         let extra = transaction.extra_after.clone();
 

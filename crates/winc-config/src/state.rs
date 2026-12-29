@@ -114,8 +114,8 @@ pub struct State {
     pub places: Vec<(PathBuf, FilePlace)>,
     /// 每个目录上次的现场，最近的在前，每个目录一条，最多 [`MAX_SESSIONS`] 条。
     pub sessions: Vec<Session>,
-    /// 没有打开目录的窗口中的标签，下次启动时恢复，现场的 `folder` 为空。退出时取自当前窗口，运行中
-    /// 窗口失去焦点时取自当前窗口，它打开了目录时取自最近用过的一个。
+    /// 没有打开目录的窗口中的标签与侧栏开关，下次启动时恢复，现场的 `folder` 为空。退出时取自当前
+    /// 窗口，运行中窗口失去焦点时取自当前窗口，它打开了目录时取自最近用过的一个。
     pub standalone: Option<Session>,
     /// 上次退出时记下的目录；没有可恢复的目录时为 `None`。
     pub last: Option<PathBuf>,
@@ -355,7 +355,7 @@ pub struct Session {
     pub encodings: Vec<(PathBuf, String)>,
     /// 窗口是否把全部标签设为只读。
     pub readonly_all: bool,
-    /// 侧栏是否收起；没有记录过的目录为 `false`，打开时显示文件树。
+    /// 侧栏是否收起。没有记录时，有目录的窗口默认展开，无目录的窗口默认收起。
     pub sidebar_hidden: bool,
     /// 左侧文件树下方的大纲是否展开；没有记录过的目录为 `false`。
     pub outline_open: bool,

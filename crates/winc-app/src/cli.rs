@@ -32,6 +32,13 @@ impl Target {
     pub fn path(path: PathBuf) -> Self {
         Self { path, pos: None }
     }
+
+    /// 本机目录和项目文件都按目录分配窗口。
+    pub(crate) fn opens_folder(&self) -> bool {
+        !winc_backend::is_remote(&self.path)
+            && (winc_config::project_kind(&self.path).is_some()
+                || winc_backend::fs::is_dir(&self.path))
+    }
 }
 
 /// 命令行上要比较的两个文件（`-d`、`--diff`）。

@@ -217,6 +217,15 @@ impl History {
                     can_merge(last, &transaction)
                 })
         {
+            // 行内的连带修改（如 Markdown 列表重编号）不改变副本的行范围。
+            if matches!(last.kind, EditKind::CopyLines { .. })
+                && (!amend
+                    || transaction.changes.iter().any(|c| {
+                        c.removed.contains(['\n', '\r']) || c.inserted.contains(['\n', '\r'])
+                    }))
+            {
+                last.kind = EditKind::Other;
+            }
             // 紧邻的插入直接追加到上一处修改的 `inserted` 末尾：逐字符各记一处修改，会使每个
             // 字符多占一个 `Change` 和一次堆分配，撤销栈随键入量线性增大。
             // 多光标的修改各在一处，只能整组追加。分组期间不经 `can_merge`，在此判断是否紧邻。

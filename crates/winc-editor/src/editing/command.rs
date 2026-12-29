@@ -13,7 +13,6 @@ use winc_syntax::{Highlighter, Language};
 
 use crate::Document;
 use crate::document::Measured;
-use crate::editing::folding::Tracked;
 
 /// 编辑命令推算行首状态时最多推算的行数：超出时，查找内嵌代码的语言按整个文件的语言，判断
 /// 结束引号按不在字符串中。
@@ -250,6 +249,15 @@ impl Command {
 }
 
 impl Document {
+    /// 撤销或重做命令将处理的事务，其他命令返回 `None`。
+    pub fn history_transaction(&self, command: &Command) -> Option<&Transaction> {
+        match command {
+            Command::Undo => self.history.upcoming().0,
+            Command::Redo => self.history.upcoming().1,
+            _ => None,
+        }
+    }
+
     /// 在文档上执行 `command`，括号和引号的自动配对全部开启。
     ///
     /// `page_lines` 是翻页命令一次移动的行数（行），`tab_width` 是制表符宽度（列）。只读文档
@@ -406,26 +414,14 @@ impl Document {
         match command {
             Command::Undo | Command::Redo => {
                 let undo = command == Command::Undo;
-                let (back, forward) = self.history.upcoming();
-                let next = if undo { back } else { forward };
+                let next = self.history_transaction(&command);
                 let measured = next.and_then(|t| self.measure_change(&t.changes, undo));
-                let mut text = Tracked {
-                    text: &mut self.text,
-                    folds: &mut self.folds,
-                    bookmarks: &mut self.bookmarks,
-                    whole: &mut self.whole,
-                    marks: &mut self.marks,
-                    parked: &mut self.parked,
-                    lsp: &mut self.lsp,
-                    inlays: &mut self.inlays,
-                    run: &mut self.run,
-                    snippet: &mut self.snippet_edits,
-                    hold: false,
-                };
+                let kind = next.map_or(EditKind::Other, |t| t.kind);
+                let (mut text, history) = self.tracked(kind, false);
                 let result = if undo {
-                    self.history.undo(&mut text)
+                    history.undo(&mut text)
                 } else {
-                    self.history.redo(&mut text)
+                    history.redo(&mut text)
                 };
                 drop(text);
                 if let Some(version) = result.as_ref().and_then(|r| r.replaced) {

@@ -14,7 +14,6 @@ use winc_core::text::EditBuffer;
 
 use super::*;
 use crate::Command;
-use crate::editing::folding::Tracked;
 
 impl Document {
     /// 替换一段文字并记入独立的撤销单元，完成后将主选区定位到 `after`。
@@ -57,20 +56,9 @@ impl Document {
         let Some(saved) = self.text.snapshot() else {
             return false;
         };
-        Tracked {
-            text: &mut self.text,
-            folds: &mut self.folds,
-            bookmarks: &mut self.bookmarks,
-            whole: &mut self.whole,
-            marks: &mut self.marks,
-            parked: &mut self.parked,
-            lsp: &mut self.lsp,
-            run: &mut self.run,
-            inlays: &mut self.inlays,
-            snippet: &mut self.snippet_edits,
-            hold: false,
-        }
-        .replace(range.start, range.len(), &inserted);
+        self.tracked(EditKind::Replaced, false)
+            .0
+            .replace(range.start, range.len(), &inserted);
 
         let held = match &saved {
             Content::Large(large) => large.held_bytes(),
@@ -122,19 +110,7 @@ impl Document {
         let mut ranges: Vec<(usize, usize)> =
             selections.iter().map(|s| (s.from(), s.to())).collect();
         ranges.sort_unstable();
-        let mut text = Tracked {
-            text: &mut self.text,
-            folds: &mut self.folds,
-            bookmarks: &mut self.bookmarks,
-            whole: &mut self.whole,
-            marks: &mut self.marks,
-            parked: &mut self.parked,
-            lsp: &mut self.lsp,
-            inlays: &mut self.inlays,
-            run: &mut self.run,
-            snippet: &mut self.snippet_edits,
-            hold: false,
-        };
+        let (mut text, _) = self.tracked(EditKind::Replaced, false);
         for &(from, to) in ranges.iter().rev() {
             text.replace(from, to - from, &inserted);
         }

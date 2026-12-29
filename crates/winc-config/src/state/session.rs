@@ -23,7 +23,8 @@ pub(super) fn session_json(session: &Session) -> Json {
         Tab::Untitled(name) => Json::object(vec![("untitled", Json::String(name.clone()))]),
     };
     let mut items = vec![("files", Json::Array(session.tabs.iter().map(tab).collect()))];
-    if !session.folder.as_os_str().is_empty() {
+    let standalone = session.folder.as_os_str().is_empty();
+    if !standalone {
         items.insert(0, ("folder", path(&session.folder)));
     }
     if let Some(active) = session.active {
@@ -142,9 +143,9 @@ pub(super) fn session_json(session: &Session) -> Json {
     if let Some(project) = &session.project {
         items.push(("project", path(project)));
     }
-    // 展开是默认状态，不写。
-    if session.sidebar_hidden {
-        items.push(("sidebarHidden", Json::Bool(true)));
+    // 有目录时侧栏默认展开，没有目录时默认收起，只写与默认状态不同的开关。
+    if session.sidebar_hidden != standalone {
+        items.push(("sidebarHidden", Json::Bool(session.sidebar_hidden)));
     }
     if session.outline_open {
         items.push(("outlineOpen", Json::Bool(true)));
@@ -389,6 +390,7 @@ pub(super) fn read_session(
             recent_files.push(path);
         }
     }
+    let standalone = folder.as_os_str().is_empty();
     Some(Session {
         folder,
         active,
@@ -408,7 +410,7 @@ pub(super) fn read_session(
         readonly_all: s.get("readOnlyAll").and_then(Json::as_bool) == Some(true),
         name: s.get("name").and_then(Json::as_str).map(str::to_owned),
         project: s.get("project").and_then(Json::as_str).map(PathBuf::from),
-        sidebar_hidden: (s.get("sidebarHidden").and_then(Json::as_bool)).unwrap_or(false),
+        sidebar_hidden: (s.get("sidebarHidden").and_then(Json::as_bool)).unwrap_or(standalone),
         outline_open: (s.get("outlineOpen").and_then(Json::as_bool)).unwrap_or(false),
         sections: read_sections(s.get("sections")),
         open_editors: (s.get("openEditors").and_then(Json::as_bool)).unwrap_or(false),

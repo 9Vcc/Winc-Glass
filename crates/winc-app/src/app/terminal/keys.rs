@@ -260,9 +260,9 @@ impl App {
         if ctrl_v && self.ctrl_v_uploads() {
             return;
         }
-        if let Some(bytes) = self.encode_terminal_key(event, modes, keyboard) {
+        let mods = self.terminal_key_mods(event);
+        if let Some(bytes) = self.encode_terminal_key(event, mods, modes, keyboard) {
             // 输入文字时清除选区，否则 ⌘C 会复制旧内容；方向键和快捷键保留选区。
-            let mods = self.terminal_key_mods(event);
             let typed = event.text.as_deref().is_some_and(|text| {
                 !text.chars().any(char::is_control)
                     && !mods.ctrl
@@ -322,15 +322,23 @@ impl App {
     }
 
     /// 把一次按键编码成写给终端的字节；这个键在终端里没有意义时返回 `None`。
-    fn encode_terminal_key(&self, event: &KeyEvent, modes: Modes, keyboard: u8) -> Option<Vec<u8>> {
+    fn encode_terminal_key(
+        &self,
+        event: &KeyEvent,
+        mods: Mods,
+        modes: Modes,
+        keyboard: u8,
+    ) -> Option<Vec<u8>> {
         let m = self.pointer.modifiers;
-        let option = m.alt_key();
-        let mods = self.terminal_key_mods(event);
+        let encode = |key, mods| {
+            let mut bytes = Vec::new();
+            input::encode(key, mods, modes, keyboard, &mut bytes).then_some(bytes)
+        };
 
-        // 文本框的按键约定只用于主屏上的行编辑：⌘← ⌘→ 到行首行尾，⌘⌫ 删到行首，⌥← ⌥→ 按词
-        // 移动。备用屏上的程序和启用了键盘协议的程序自行解释这些键，按修饰键原样编码。
+        // 行编辑按键只用于主屏：备用屏上的程序和启用了键盘协议的程序自行解释这些键，按修饰键
+        // 原样编码。
         let editing = !modes.has(Modes::ALT_SCREEN) && keyboard == 0;
-        if option && !mods.ctrl && editing {
+        if m.alt_key() && !mods.ctrl && editing {
             match &event.logical_key {
                 Key::Named(NamedKey::ArrowLeft) => return Some(b"\x1bb".to_vec()),
                 Key::Named(NamedKey::ArrowRight) => return Some(b"\x1bf".to_vec()),
@@ -391,13 +399,10 @@ impl App {
                 if text.chars().any(char::is_control) {
                     return None;
                 }
-                let mut bytes = Vec::new();
-                input::encode(TermKey::Text(text), mods, modes, keyboard, &mut bytes);
-                return Some(bytes);
+                TermKey::Text(text)
             }
         };
-        let mut bytes = Vec::new();
-        input::encode(key, mods, modes, keyboard, &mut bytes).then_some(bytes)
+        encode(key, mods)
     }
 }
 

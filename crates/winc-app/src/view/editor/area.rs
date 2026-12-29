@@ -185,7 +185,13 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         // Vim 的可视模式下光标画在选区的光标一端所含的字符上。
         let vim_caret = app.vim_caret();
         let helix = app.helix_caret(doc, selection).is_some();
-        let caret = vim_caret.map_or(selection.head, |(pos, _)| pos);
+        let caret = vim_caret.map_or_else(
+            || {
+                doc.folded_selection_caret(selection)
+                    .unwrap_or(selection.head)
+            },
+            |(pos, _)| pos,
+        );
         let (caret_line, caret_col) = text.pos_to_line_col(caret);
         let text_drop = app.text_drop().map(|pos| text.pos_to_line_col(pos));
         // 多光标：主选区以外、位于可见范围内的选区和光标（行，列）。光标可能有上万个，
@@ -204,7 +210,11 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             visible_selections(doc.extra_selections(), &shown_range).to_vec();
         let extra_carets: Vec<(usize, usize)> = extra
             .iter()
-            .map(|s| app.helix_caret(doc, *s).unwrap_or(s.head))
+            .map(|s| {
+                app.helix_caret(doc, *s)
+                    .or_else(|| doc.folded_selection_caret(*s))
+                    .unwrap_or(s.head)
+            })
             .filter(|pos| shown_range.contains(pos))
             .map(|pos| text.pos_to_line_col(pos))
             .collect();
