@@ -137,6 +137,32 @@ fn rejects_binary_and_marks_invalid_utf8_readonly() {
 }
 
 #[test]
+fn reloading_gbk_keeps_four_byte_characters_writable_unless_gbk_was_chosen() {
+    let dir = scratch("reload-gbk");
+    let path = dir.join("text.txt");
+    let gbk = Encoding::Legacy(encoding_rs::GBK);
+    let gb18030 = Encoding::Legacy(encoding_rs::GB18030);
+    fs::write(&path, gbk.encode("中文\r\n").unwrap()).unwrap();
+    let mut auto = Document::open(DocumentId(1), path.clone()).unwrap();
+    // 模拟上次回退到 GBK，不改动并行测试共用的回退列表。
+    auto.encoding = gbk;
+    let mut manual = Document::open(DocumentId(2), path.clone()).unwrap();
+    manual.reopen_with_encoding(gbk).unwrap();
+
+    fs::write(&path, gb18030.encode("中文𠀀\r\n").unwrap()).unwrap();
+    assert_eq!(manual.sync_with_disk().unwrap(), DiskChange::Reloaded);
+    assert_eq!(manual.encoding, gbk);
+    auto.sync_with_disk().unwrap();
+    auto.execute(Command::Insert("!".into()), 10, 4);
+    auto.save().unwrap();
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        gb18030.encode("!中文𠀀\r\n").unwrap()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn other_encodings_open_edit_and_save_back() {
     let dir = scratch("encodings");
 

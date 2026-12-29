@@ -290,10 +290,8 @@ fn copy_remote(
 /// 保存）等待变长。
 const IN_FLIGHT: usize = 4;
 
-/// 与 [`load`] 相同，但非 UTF-8 的文件优先按 `prefer`（用户通过「通过编码重新打开」选择的编码）
-/// 解码；已读的字节计入 `progress`。
-///
-/// 按文档当前的编码重新读取时传入它，避免自动猜测的编码一旦错误，每次重读都得到乱码。
+/// 与 [`load`] 相同，但非 UTF-8 文件重读时优先沿用上次识别出的编码 `prefer`。
+/// 已读的字节计入 `progress`。
 fn load_with(
     path: &Path,
     allow_binary: bool,
@@ -365,15 +363,8 @@ fn load_with(
                     Rope::from_str(&String::from_utf8_lossy(&bytes)),
                     Encoding::Binary,
                 )
-            } else if let Encoding::Legacy(_) = prefer {
-                // 用户指定了编码：按该编码解码，无法解码的字节替换为 U+FFFD（文档只读）。
-                let (text, damaged) = charset::decode_as(&bytes, prefer);
-                (
-                    Rope::from_str(&text),
-                    if damaged { Encoding::Lossy } else { prefer },
-                )
             } else {
-                let decoded = charset::decode(&bytes);
+                let decoded = charset::decode_preferred(&bytes, prefer);
                 (Rope::from_str(&decoded.text), decoded.encoding)
             }
         }
@@ -440,7 +431,7 @@ pub(super) fn read_large(
     let chosen = chosen.filter(|_| !detected || wide || !raw.is_utf8());
     match chosen {
         Some(Encoding::Binary) => Ok((raw, Encoding::Binary)),
-        Some(Encoding::Utf8) if raw.has_bom() => raw.decode_file(chosen, progress),
+        Some(Encoding::Utf8) if raw.has_bom() => raw.decode_file(chosen, detected, progress),
         Some(Encoding::Utf8 | Encoding::Utf8Bom) if !raw.is_utf8() => Ok((raw, Encoding::Lossy)),
         Some(e @ (Encoding::Utf8 | Encoding::Utf8Bom)) => Ok((raw, e)),
         None if !wide && raw.is_utf8() => {
@@ -452,6 +443,6 @@ pub(super) fn read_large(
             Ok((raw, e))
         }
         None if raw.has_bom() => Ok((raw, Encoding::Lossy)),
-        _ => raw.decode_file(chosen, progress),
+        _ => raw.decode_file(chosen, detected, progress),
     }
 }

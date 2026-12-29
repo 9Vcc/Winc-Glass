@@ -7,8 +7,8 @@ use std::path::Path;
 use winc_backend::fs::Handle;
 
 use super::{
-    DETECT_SAMPLE, Encoding, UTF8_BOM, Utf8Counts, codec_and_bom, guess_legacy, region,
-    unicode_encoding,
+    DETECT_SAMPLE, Encoding, FallbackEncoding, UTF8_BOM, Utf8Counts, codec_and_bom, guess_legacy,
+    region, unicode_encoding,
 };
 
 /// 识别出的大文件编码，以及读取时是否需要解码。
@@ -109,8 +109,8 @@ impl Decoding<'_> {
         self.damaged
     }
 
-    /// 读入并解码下一块。
-    fn fill(&mut self) -> io::Result<()> {
+    /// 读入并解码下一块，返回本次读入的原始字节数。
+    fn fill(&mut self) -> io::Result<usize> {
         let n = self.source.read(&mut self.input)?;
         self.done = self.source.at == self.source.size;
         let most = (self.decoder)
@@ -122,7 +122,7 @@ impl Decoding<'_> {
         self.output.truncate(written);
         self.pos = 0;
         self.damaged |= errors;
-        Ok(())
+        Ok(n)
     }
 }
 
@@ -151,7 +151,8 @@ pub struct DecodedFile {
 
 /// 识别或按所选编码解码文件，需要时在 `dir` 中写出 UTF-8 副本。
 ///
-/// 自动识别出的旧式编码遇到无法解码的字节时，与普通文件一样改按有损 UTF-8 读原文件。
+/// 首次自动识别出的旧式编码遇到无法解码的字节时，与普通文件一样改按有损 UTF-8 读原文件。
+/// `detected` 为真时，`chosen` 是重读时沿用的编码，允许根据新内容调整写回编码。
 ///
 /// # Errors
 ///
@@ -160,6 +161,7 @@ pub fn decode_file(
     file: &Handle,
     size: u64,
     chosen: Option<Encoding>,
+    detected: bool,
     dir: &Path,
     check: &dyn Fn() -> io::Result<()>,
 ) -> io::Result<DecodedFile> {
@@ -172,24 +174,27 @@ pub fn decode_file(
         return Ok(original(found.encoding));
     };
     let guessed = chosen.is_none() && matches!(found.encoding, Encoding::Legacy(_));
+    // 首次识别已在校验候选编码时检查过四字节序列。重读时直接检查解码器读入的块。
+    let reloading = detected && chosen.is_some();
+    let mut fallback = FallbackEncoding::new(found.encoding);
     let mut copy = winc_backend::local::scratch_file(dir)?;
     copy.write_all(&UTF8_BOM)?;
-    let mut block = vec![0; DETECT_SAMPLE];
-    loop {
-        let n = reader.read(&mut block)?;
+    while !reader.done {
+        let n = reader.fill()?;
         if guessed && reader.damaged() {
             return Ok(original(Encoding::Lossy));
         }
-        if n == 0 {
-            break;
+        if reloading {
+            fallback.feed(&reader.input[..n]);
         }
-        copy.write_all(&block[..n])?;
+        copy.write_all(&reader.output)?;
     }
     copy.rewind()?;
     Ok(DecodedFile {
-        encoding: match reader.damaged() {
-            true => Encoding::Lossy,
-            false => found.encoding,
+        encoding: if reader.damaged() {
+            Encoding::Lossy
+        } else {
+            fallback.encoding
         },
         copy: Some(copy),
     })
@@ -227,7 +232,7 @@ fn read_block(
     Ok(want)
 }
 
-// 与 decode_in 一样先校验整个文件的 UTF-8，再从首个非 ASCII 字节所在的行取样。
+// 与普通文件一样先判断 UTF-8，再从首个非 ASCII 字节所在的行取样。
 fn detect(
     size: u64,
     input: &mut [u8],
@@ -246,28 +251,31 @@ fn detect(
         }
         if utf8.is_none() && sample_start.is_none() {
             let block = &input[..used];
-            let first = block.iter().position(|b| !b.is_ascii());
-            if let Some(nl) = memchr::memrchr(b'\n', &block[..first.unwrap_or(used)]) {
+            let first = encoding_rs::Encoding::ascii_valid_up_to(block);
+            if let Some(nl) = memchr::memrchr(b'\n', &block[..first]) {
                 line_start = at + nl as u64 + 1;
             }
-            if let Some(first) = first {
+            if first < used {
                 sample_start = Some(super::sample_start(line_start, at + first as u64));
             }
         }
         at += used as u64;
+        if !counts.could_be_mostly_utf8(size - at) {
+            break;
+        }
     }
     if counts.bad == 0 {
         return Ok(utf8.unwrap_or(Encoding::Utf8));
     }
-    if counts.mostly() {
+    if counts.could_be_mostly_utf8(0) {
         return Ok(Encoding::Lossy);
     }
     for codec in super::fallback_encodings() {
         if codec == encoding_rs::UTF_8 {
             continue;
         }
-        if decodes_stream_losslessly(codec, size, input, &read)? {
-            return Ok(Encoding::Legacy(codec));
+        if let Some(encoding) = stream_fallback(codec, size, input, &read)? {
+            return Ok(encoding);
         }
     }
     let start = sample_start.unwrap_or(0);
@@ -281,15 +289,17 @@ fn detect(
     })
 }
 
-/// 流式校验整份文件能否用 `codec` 无损解码，遇到首个非法字节即提前终止。
-fn decodes_stream_losslessly(
+/// 流式校验整份文件能否用 `codec` 无损解码，成功时返回写回编码，遇到非法字节返回 `None`。
+pub(super) fn stream_fallback(
     codec: &'static encoding_rs::Encoding,
     size: u64,
     input: &mut [u8],
     read: &impl Fn(u64, &mut [u8]) -> io::Result<usize>,
-) -> io::Result<bool> {
+) -> io::Result<Option<Encoding>> {
     let mut decoder = codec.new_decoder_without_bom_handling();
-    let mut out = vec![0u8; DETECT_SAMPLE * 4];
+    let mut fallback = FallbackEncoding::new(Encoding::Legacy(codec));
+    // 只校验输入，不保留解码结果。直接解到 UTF-16，省去将汉字展开成 UTF-8 的开销。
+    let mut out = vec![0u16; DETECT_SAMPLE];
     let mut at = 0u64;
     while at < size {
         let n = read(at, input)?;
@@ -297,15 +307,16 @@ fn decodes_stream_losslessly(
         let mut slice = &input[..n];
         loop {
             let (result, consumed, _) =
-                decoder.decode_to_utf8_without_replacement(slice, &mut out, last);
+                decoder.decode_to_utf16_without_replacement(slice, &mut out, last);
             slice = &slice[consumed..];
             match result {
                 encoding_rs::DecoderResult::InputEmpty => break,
                 encoding_rs::DecoderResult::OutputFull => continue,
-                encoding_rs::DecoderResult::Malformed(_, _) => return Ok(false),
+                encoding_rs::DecoderResult::Malformed(_, _) => return Ok(None),
             }
         }
+        fallback.feed(&input[..n]);
         at += n as u64;
     }
-    Ok(true)
+    Ok(Some(fallback.encoding))
 }

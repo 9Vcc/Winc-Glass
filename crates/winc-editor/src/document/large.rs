@@ -210,10 +210,11 @@ impl LargeText {
         self.original.utf8
     }
 
-    /// 需要转码时在 UTF-8 副本上按需读取，自动识别与搜索共用同一规则。
+    /// 需要转码时在 UTF-8 副本上按需读取。`detected` 表示沿用上次自动识别的编码。
     pub(super) fn decode_file(
         self,
         chosen: Option<Encoding>,
+        detected: bool,
         progress: Option<&ReadProgress>,
     ) -> io::Result<(Self, Encoding)> {
         let source = &self.original;
@@ -224,7 +225,8 @@ impl LargeText {
         // 副本与原文件一样大小，放在缓存目录：系统的临时目录可能在内存中。
         let dir = winc_config::files::cache_dir()
             .map_or_else(std::env::temp_dir, |dir| dir.join("decoded"));
-        let decoded_file = encoding::decode_file(&source.file, source.size, chosen, &dir, &check)?;
+        let decoded_file =
+            encoding::decode_file(&source.file, source.size, chosen, detected, &dir, &check)?;
         let Some(copy) = decoded_file.copy else {
             return Ok((self, decoded_file.encoding));
         };
