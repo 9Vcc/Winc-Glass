@@ -278,6 +278,7 @@ menu-commit-undo = Undo Commit
 menu-commit-and-push = Commit and Push
 menu-commit-and-sync = Commit and Sync
 menu-commit-amend = Amend Last Commit
+menu-commit-other-staged = Include Staged Changes from Other Repositories
 menu-commit-sign-off = Sign Off (Signed-off-by)
 menu-commit-checks = Commit Checks
 menu-commit-reformat = Reformat Code

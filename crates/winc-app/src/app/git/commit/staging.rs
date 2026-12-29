@@ -115,9 +115,16 @@ impl App {
             AlertButton::new(t!("git-commit-stage-all-button")),
             AlertButton::cancel(t!("common-cancel")),
         ];
-        let message = t!("git-commit-stage-all-confirm");
+        let message = if self.commit_shows_others() {
+            t!(
+                "git-commit-stage-all-in",
+                name = self.git_current_repository_name()
+            )
+        } else {
+            t!("git-commit-stage-all-confirm").to_owned()
+        };
         let never = Some((t!("common-dont-ask"), false));
-        if self.show_alert(message, &detail, buttons, never, |choice, never| {
+        if self.show_alert(&message, &detail, buttons, never, |choice, never| {
             Some(UserEvent::GitCommitStageAll(choice == 0, never))
         }) {
             self.git.commit.stage_all = StageAll::Asking;
@@ -126,8 +133,11 @@ impl App {
 
     /// 暂存全部的确认框选了 `ok`（暂存并提交）或取消；`never` 为勾选了「不再询问」。
     pub(in crate::app) fn stage_all_confirmed(&mut self, ok: bool, never: bool) {
+        if self.git.commit.stage_all != StageAll::Asking {
+            return;
+        }
         if !ok {
-            self.git.commit.drop_push_intent();
+            self.git.commit.cancel_commit_attempt();
             return;
         }
         if never {
@@ -136,13 +146,6 @@ impl App {
         }
         self.git.commit.stage_all = StageAll::Agreed;
         self.git_commit_resumed();
-    }
-
-    /// 「提交并推送」「提交并同步」的确认框已经说明要暂存全部更改（`stated`）时，不再询问。
-    pub(in crate::app) fn agree_stage_all(&mut self, stated: bool) {
-        if stated {
-            self.git.commit.stage_all = StageAll::Agreed;
-        }
     }
 
     /// 暂存（`on` 为真）或取消暂存 `paths` 中的文件：勾选框立即变化，命令在后台执行。
@@ -345,7 +348,7 @@ impl App {
         });
     }
 
-    /// 打开或关闭暂存区视图：与设置中「Git」一页的「显示暂存区」是同一项（`git.stagingArea`）。
+    /// 打开或关闭暂存区视图：与设置中「Git」一页的「暂存区布局」是同一项（`git.stagingArea`）。
     pub(in crate::app) fn toggle_staging_area(&mut self) {
         self.settings_toggle(winc_layout::Setting::GitStagingArea);
     }
@@ -355,15 +358,13 @@ impl App {
     /// 两种方式的记录互不相通：切换后勾选回到默认，暂存区中已有的内容不变。
     pub(in crate::app) fn apply_staging_view(&mut self) {
         let on = self.config.git_staging_area == Some(true);
+        let shared = self.commit_shares_draft();
         self.git.commit.set_staging(on);
+        self.switch_commit_draft(shared);
         if !on && let Some(root) = self.git.root.clone() {
             self.git.commit.restore_picks_for(&root);
         }
         self.sync_index_texts();
-        // 没有选过「显示全部仓库」时它随样式开关：换到列出其他仓库的样式后读它们的状态。
-        if self.commit_shows_others() {
-            self.git_read_summaries();
-        }
         self.git.commit.scroll = self.git.commit.scroll.min(self.commit_max_scroll());
         self.request_redraw();
     }
@@ -519,7 +520,7 @@ impl App {
             // 界面已按成功的结果显示：放弃其余的操作，按仓库的实际状态重新显示。
             self.git.commit.staging_queue.clear();
             self.git.commit.commit_queued = false;
-            self.git.commit.drop_push_intent();
+            self.git.commit.cancel_commit_attempt();
             self.git.commit.index.clear();
             let message = t!("git-stage-failed", error = e);
             match self.git_trust_action(Some(root)) {

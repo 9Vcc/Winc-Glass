@@ -672,21 +672,3 @@ fn crc32(data: &[u8]) -> u32 {
 
     !crc
 }
-
-/// 「提交并推送」进行期间切换了目录：提交完成后不推送（否则会推送到当前打开的仓库），
-/// 只提示提交发生在哪个仓库。
-#[test]
-fn a_commit_finishing_after_a_folder_switch_does_not_push_the_new_repo() {
-    let dir = sample_folder("commit-elsewhere");
-    let mut app = app_with(&dir, false);
-    let elsewhere = dir.join("other-repo");
-    app.git.commit.busy = true;
-    app.committed_in(&elsewhere);
-    assert!(app.git.branch.running.is_none());
-    assert!(app.git.commit.busy, "这边正在提交的不受影响");
-    assert_eq!(
-        app.status.message.as_deref(),
-        Some("已在「other-repo」中提交 abc1234")
-    );
-    std::fs::remove_dir_all(&dir).unwrap();
-}

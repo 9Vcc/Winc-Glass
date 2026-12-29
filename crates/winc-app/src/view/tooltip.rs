@@ -390,21 +390,31 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
             LogPill::Path => &view.query.paths,
             _ => &[],
         };
-        let text = if (2..=5).contains(&values.len()) {
-            values
-                .iter()
-                .map(|s| pill.label(s))
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
-            view.repositories
-                .iter()
-                .map(|r| app.log_repository_name(r))
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            git::log::pill_value(app, view, pill)
-        };
+        let text =
+            if pill == LogPill::Branch && (1..=5).contains(&view.query.repository_branches.len()) {
+                view.query
+                    .repository_branches
+                    .iter()
+                    .map(|(root, reference)| {
+                        format!("{reference} · {}", app.log_repository_title(root))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else if (2..=5).contains(&values.len()) {
+                values
+                    .iter()
+                    .map(|s| pill.label(s))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
+                view.repositories
+                    .iter()
+                    .map(|r| app.log_repository_title(r))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                git::log::pill_value(app, view, pill)
+            };
         return Some((rect, text));
     }
     Some(match app.pointer.hover {
@@ -452,8 +462,8 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
         // 分支面板中分支行左侧的收藏星标按钮。
         Hover::Log(target @ crate::app::git::log::LogTarget::StarBranch(i)) => {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let branch = app.git.branches.get(app.log_branch_index(i)?)?;
-            let tip = if app.is_favorite_branch(branch) {
+            let rows = app.log_branch_rows();
+            let tip = if app.log_branch_starred(rows.get(i)?) {
                 t!("git-branch-unfavorite")
             } else {
                 t!("git-branch-favorite")
@@ -493,13 +503,17 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 .iter()
                 .find(|(_, t)| *t == LogTarget::BranchRow(i));
             let rows = app.log_branch_rows();
-            let name = match rows.get(i) {
-                Some(BranchRow::Branch { index, .. }) => {
-                    app.git.branches.get(*index).map(|b| b.name.clone())
+            let row = rows.get(i)?;
+            let name = match row {
+                crate::app::git::log::LogBranchRow::Repository { root, error, .. } => {
+                    Some(error.clone().unwrap_or_else(|| root.display().to_string()))
                 }
-                Some(BranchRow::Tag(index)) => app.git.tags.get(*index).cloned(),
-                Some(BranchRow::Folder { path, .. }) => Some(path.clone()),
-                _ => None,
+                crate::app::git::log::LogBranchRow::Item { row: item, .. } => match item {
+                    BranchRow::Branch { .. } => app.log_branch(row).map(|b| b.name.clone()),
+                    BranchRow::Tag(index) => app.log_refs(row.root()).1.get(*index).cloned(),
+                    BranchRow::Folder { path, .. } => Some(path.clone()),
+                    _ => None,
+                },
             };
             match (hit, name) {
                 (Some(&(rect, _)), Some(name)) => (rect, name),

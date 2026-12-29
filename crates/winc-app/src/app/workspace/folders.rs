@@ -137,7 +137,7 @@ impl App {
             }
         }
         // 其中的仓库不再属于这个窗口；正在看的是其中之一时换到剩下的第一个。
-        self.git.repositories.retain(|repo| !repo.starts_with(path));
+        self.retain_git_repositories(|repo| !repo.starts_with(path));
         if (self.git.root.as_deref()).is_some_and(|root| root.starts_with(path)) {
             let next = self.git.repositories.first().cloned();
             self.git_set_root(next);

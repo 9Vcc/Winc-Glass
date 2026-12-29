@@ -457,10 +457,8 @@ pub enum UserEvent {
     GitOutput,
     /// 正在进行的克隆报告了新的进度。
     GitProgress,
-    /// 提示框中确认提交已勾选的文件并推送；为 `true` 时提示框说明过要暂存全部更改。
-    GitCommitAndPush(bool),
-    /// 「提交并同步」的提示框确认了；参数同上。
-    GitCommitAndSync(bool),
+    /// 对已列出目标的「提交并推送」或「提交并同步」作出选择。
+    GitCommitPushConfirmed(bool),
     /// 提示框中确认撤销上一次提交。
     GitUndoCommit,
     /// 后台已取得某个文件在 `HEAD` 中的内容（行号栏改动标记的基准）。

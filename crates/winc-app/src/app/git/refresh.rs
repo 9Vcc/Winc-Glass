@@ -77,17 +77,20 @@ impl App {
                 next = Some(due);
             }
         }
-        if let Some((due, _)) = &self.git.summaries_due {
+        if let Some((due, ..)) = &self.git.summaries_due {
             if now < *due {
                 next = Some(next.map_or(*due, |n| n.min(*due)));
-            } else if let Some((_, changed)) = self.git.summaries_due.take() {
-                let others = self
+            } else if let Some((_, changed, refs)) = self.git.summaries_due.take() {
+                let others: Vec<_> = self
                     .git
                     .repositories
                     .iter()
                     .filter(|r| Some(*r) != self.git.root.as_ref() && changed.contains(*r))
                     .cloned()
                     .collect();
+                if refs {
+                    self.update_log_ref_trees(&others);
+                }
                 self.git_reread_summaries(others);
             }
         }
@@ -161,6 +164,7 @@ impl App {
                 unwatched.push(repo.clone());
             }
         }
+        self.update_log_ref_trees(&unwatched);
         self.git_reread_summaries(unwatched);
     }
 }

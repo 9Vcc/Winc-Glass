@@ -919,6 +919,22 @@ pub(in crate::view) fn over(bg: Color, fg: Color) -> Color {
     }
 }
 
+/// 同时列出多个仓库时写明实际的提交目标；只提交其他仓库时不列当前分支。
+fn commit_target(app: &App, status: &winc_editor::git::Status) -> String {
+    use winc_editor::git::Head;
+
+    let mut names = app.other_commit_names();
+    if names.is_empty() || app.git.commit.current_commit_count(status) > 0 {
+        let current = app.git_current_repository_name();
+        let target = match &status.head {
+            Some(Head::Branch(branch)) => format!("{current} ({branch})"),
+            _ => current,
+        };
+        names.insert(0, target);
+    }
+    names.join(t!("common-list-separator"))
+}
+
 /// 返回面板内按钮的悬停提示（按钮矩形和提示文本）；没有提示时返回 `None`。
 pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
     use crate::app::{CommitTarget, DiffTarget};
@@ -1029,6 +1045,14 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 (Some(Operation::Rebase), _) => t!("workspace-tip-continue-rebase").to_owned(),
                 (Some(op), _) => t!("workspace-tip-finish-operation", operation = op.label()),
                 (None, _) if app.git.commit.amend => t!("workspace-tip-amend").to_owned(),
+                (None, _) if app.commit_shows_others() => {
+                    let targets = commit_target(app, status);
+                    if app.commit_pushes() {
+                        t!("workspace-tip-commit-push-to", branch = targets)
+                    } else {
+                        t!("workspace-tip-commit-to", branch = targets)
+                    }
+                }
                 (None, Some(Head::Branch(b))) if app.commit_pushes() => {
                     t!("workspace-tip-commit-push-to", branch = b.as_str())
                 }

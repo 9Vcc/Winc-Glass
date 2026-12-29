@@ -856,7 +856,7 @@ impl App {
             // 分支和标签单击筛选，分支双击签出。分组和目录每次按下都要切换折叠。
             Target::Log(target @ crate::app::git::log::LogTarget::BranchRow(i))
                 if matches!(
-                    self.log_branch_rows().get(i),
+                    self.log_branch_rows().get(i).and_then(|row| row.item()),
                     Some(BranchRow::Branch { .. } | BranchRow::Tag(_))
                 ) =>
             {

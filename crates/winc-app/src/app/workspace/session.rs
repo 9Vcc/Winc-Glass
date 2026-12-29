@@ -994,7 +994,9 @@ impl App {
         let plugins_changed = self.plugins_wanted() && self.state.plugin_approvals_changed(&state);
         let changelists_changed = self.state.changelists != state.changelists;
         let history_changed = self.state.search_history != state.search_history;
+        let shared_draft = self.commit_shares_draft();
         self.adopt_state(state);
+        self.switch_commit_draft(shared_draft);
         if history_changed {
             if self.state.search_history.is_empty() {
                 self.clear_search_history_fields();

@@ -268,6 +268,7 @@ menu-commit-undo = 撤销提交
 menu-commit-and-push = 提交并推送
 menu-commit-and-sync = 提交并同步
 menu-commit-amend = 修改上次提交
+menu-commit-other-staged = 一并提交其他仓库已暂存的更改
 menu-commit-sign-off = 签署（Signed-off-by）
 menu-commit-checks = 提交检查
 menu-commit-reformat = 格式化代码

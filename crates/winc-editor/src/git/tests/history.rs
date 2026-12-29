@@ -268,6 +268,13 @@ fn merged_logs_keep_repository_identity_and_each_repository_topology() {
         set_identity(root, "t", "t@t");
         write_commit(root, 1100000000, "shared");
     }
+    assert!(
+        fixture_command(&roots[1])
+            .args(["update-ref", "refs/remotes/origin/main", "HEAD"])
+            .status()
+            .unwrap()
+            .success()
+    );
     write_commit(&roots[0], 1300000000, "a newer");
     write_commit(&roots[1], 1200000000, "b newer");
     let query = LogQuery::default();
@@ -289,6 +296,30 @@ fn merged_logs_keep_repository_identity_and_each_repository_topology() {
     assert_eq!(view.graph[0].line, view.graph[2].line);
     assert_eq!(view.graph[1].line, view.graph[3].line);
     assert!(stream.next(8).unwrap().is_empty());
+
+    // 两个仓库都有 main，乙仓库只选远程的旧提交。未选中分支的仓库即使不存在也不应读取。
+    let query = LogQuery {
+        repository_branches: vec![
+            (roots[0].clone(), "refs/heads/main".into()),
+            (roots[1].clone(), "refs/remotes/origin/main".into()),
+        ],
+        ..LogQuery::default()
+    };
+    assert!(query.filtered());
+    view.repositories.push(base.join("unselected"));
+    let mut stream = super::log::RepositoryLog::open(
+        &git,
+        &roots[0],
+        &view.repositories,
+        &query,
+        &Cancel::default(),
+    )
+    .unwrap();
+    let filtered = stream.next(8).unwrap();
+    assert_eq!(
+        filtered.iter().map(Commit::key).collect::<Vec<_>>(),
+        [0, 2, 3].map(|i| view.commits[i].key())
+    );
     remove_repo(&base).unwrap();
 }
 

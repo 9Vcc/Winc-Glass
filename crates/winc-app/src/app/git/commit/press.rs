@@ -79,10 +79,9 @@ impl App {
                     });
                 self.set_commit_checked(&paths, !all);
             }
-            CommitTarget::OtherStage(..) | CommitTarget::OtherGroupStage(..) => {
-                self.press_other_stage(target);
-            }
-            CommitTarget::OtherOpen(..)
+            CommitTarget::OtherStage(..)
+            | CommitTarget::OtherGroupStage(..)
+            | CommitTarget::OtherOpen(..)
             | CommitTarget::OtherRevert(..)
             | CommitTarget::OtherGroupRevert(..)
             | CommitTarget::OtherDirRevert(_)

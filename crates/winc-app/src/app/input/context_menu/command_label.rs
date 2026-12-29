@@ -296,6 +296,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CommitPush => t!("menu-commit-and-push"),
         MenuCommand::CommitSync => t!("menu-commit-and-sync"),
         MenuCommand::CommitAmend => t!("menu-commit-amend"),
+        MenuCommand::CommitOtherStaged => t!("menu-commit-other-staged"),
         MenuCommand::CommitSignOff => t!("menu-commit-sign-off"),
         MenuCommand::CommitCheckTodo => t!("menu-commit-check-todo"),
         MenuCommand::CommitReformat => t!("menu-commit-reformat"),

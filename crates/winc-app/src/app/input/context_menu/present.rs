@@ -17,8 +17,10 @@ impl App {
         self.dismiss_tooltip();
         let above = self.overlays.menu_above.take();
         // 提交菜单里的操作都在日志所在的仓库里做：先换到这个仓库，菜单按它的分支列出。
-        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_)) {
-            self.follow_log_root();
+        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_))
+            && !self.follow_log_root()
+        {
+            return;
         }
         if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id, _) = &target
             && self.activate_terminal_menu_target(*id).is_none()

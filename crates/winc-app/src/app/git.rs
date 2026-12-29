@@ -397,8 +397,8 @@ pub(crate) struct GitState {
     summaries_running: Option<Cancel>,
     /// 正在运行的读取尚未读到的仓库，读取结束后为 `None`。
     summaries_queue: Arc<Mutex<Option<VecDeque<PathBuf>>>>,
-    /// 监视通知要求重读其他仓库的时刻和仓库集合。
-    summaries_due: Option<(Instant, HashSet<PathBuf>)>,
+    /// 合并后的其他仓库刷新请求：到期时刻、受影响的仓库、是否包括引用变化。
+    summaries_due: Option<(Instant, HashSet<PathBuf>, bool)>,
     /// 上次读取全部仓库之后，仓库列表不变时各仓库的状态是否仍可能已变化。
     summaries_stale: bool,
     /// 当前仓库的状态刷新后是否重读其他仓库：变化可能不只发生在当前仓库时为 `true`。
@@ -859,14 +859,19 @@ impl App {
             self.schedule_git_refresh();
         }
         // 其他仓库里的文件变了：重新读取这些仓库的状态，文件树里的标记随之更新。
+        let refs = rescan || (git && !git_index_only);
         if self.window.handle.is_none() {
+            if refs {
+                self.update_log_ref_trees(&others);
+            }
             self.git_reread_summaries(others);
         } else if !others.is_empty() {
-            self.git
+            let (_, changed, refresh_refs) = self
+                .git
                 .summaries_due
-                .get_or_insert_with(|| (Instant::now() + WATCH_COALESCE, HashSet::new()))
-                .1
-                .extend(others);
+                .get_or_insert_with(|| (Instant::now() + WATCH_COALESCE, HashSet::new(), false));
+            changed.extend(others);
+            *refresh_refs |= refs;
         }
     }
 
