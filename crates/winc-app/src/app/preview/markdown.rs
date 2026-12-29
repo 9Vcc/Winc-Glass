@@ -975,7 +975,7 @@ impl App {
 
     /// 在编辑器中打开预览里链接指向的本地文件。
     ///
-    /// 目标同为 Markdown 时沿用当前的显示方式（分栏或只看预览）；`其他.md#标题` 在排版完成后
+    /// 未指定默认视图时，Markdown 链接可沿用当前的显示方式。`其他.md#标题` 在排版完成后
     /// 滚动到该标题。
     fn open_markdown_file(&mut self, path: &Path, url: &str, lsp_source: Option<LspSource>) {
         let source = self.editor.active().map(|d| (d.id, d.preview_mode()));
@@ -992,6 +992,7 @@ impl App {
             let id = doc.id;
             if let Some((_, mode)) = source
                 && doc.can_preview()
+                && !app.has_fixed_markdown_view(doc)
                 && doc.preview_mode() == PreviewMode::Source
             {
                 app.set_preview_mode(mode);

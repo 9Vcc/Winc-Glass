@@ -589,6 +589,11 @@ impl App {
         self.config.terminal_enabled.unwrap_or(false)
     }
 
+    /// 新终端的回滚缓冲行数。已创建的终端保留启动时的容量。
+    pub(in crate::app) fn terminal_scrollback(&self) -> u32 {
+        self.config.terminal_scrollback.unwrap_or(SCROLLBACK)
+    }
+
     /// 对比度保护的最低对比度（`terminal.minimumContrast`，0 表示关）。
     pub(crate) fn terminal_contrast(&self) -> f32 {
         self.config

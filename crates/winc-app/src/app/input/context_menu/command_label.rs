@@ -161,6 +161,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ProxyMode(ProxyMode::System) => t!("settings-proxy-system"),
         MenuCommand::ProxyMode(ProxyMode::Environment) => t!("settings-proxy-environment"),
         MenuCommand::ProxyMode(ProxyMode::Custom) => t!("settings-proxy-custom"),
+        MenuCommand::MarkdownDefaultView(view) => winc_layout::markdown_view_label(view),
         MenuCommand::SplitPreviewPosition(position) => {
             winc_layout::split_preview_position_label(position)
         }
@@ -364,6 +365,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LogSince(_) | MenuCommand::FormRemote(_) => "",
         MenuCommand::GitAbort => t!("git-operation-abort"),
         MenuCommand::GitBranch(op, _) => op.label(),
+        MenuCommand::Debugger(None) => t!("settings-debug-default"),
+        MenuCommand::Debugger(Some(name)) => name,
+        MenuCommand::AddDebugAdapter => t!("settings-debug-add-adapter"),
         MenuCommand::Language(i) | MenuCommand::SkipOnSave(i) => {
             winc_syntax::languages().get(i).map_or("", |l| l.name)
         }
@@ -383,6 +387,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::StartupView(i) => winc_config::StartupView::ALL
             .get(i)
             .map_or("", |&choice| winc_layout::startup_view_label(choice)),
+        MenuCommand::ToolMode(mode) => winc_layout::tool_mode_label(mode),
         MenuCommand::PullMode(i) => winc_config::PullMode::ALL
             .get(i)
             .map_or("", |&choice| winc_layout::pull_mode_label(choice)),

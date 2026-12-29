@@ -500,6 +500,7 @@ impl App {
             bar.settle();
         }
         settle(&mut self.settings.switch_slide, |s| s.1);
+        settle(&mut self.settings.fold, |s| s.clock);
         settle(&mut self.settings.key_slide, |s| s.1);
         settle(&mut self.motion.setup_intro, |c| *c);
         settle(&mut self.motion.setup_outro, |c| *c);
@@ -662,6 +663,7 @@ impl App {
             || self.motion.plugin_card.motion.is_some()
             || self.settings.mode_slide.is_some()
             || self.settings.switch_slide.is_some()
+            || self.settings.fold.is_some()
             || self.settings.key_slide.is_some()
             || self.motion.setup_intro.is_some()
             || self.motion.setup_outro.is_some()
@@ -712,6 +714,8 @@ pub use presence::*;
 pub(crate) enum TipPlace {
     /// 按钮下方居中（下方放不下时在上方）。
     Below,
+    /// 对准名称区域末尾的图标，向上弹出，顶部空间不足时翻到下方。
+    AboveEnd,
     /// 按钮左侧、与按钮同高：概览标尺紧靠窗口右边缘。
     Beside,
     /// 列表的一行：文字从鼠标的横坐标开始，放在这一行下方（放不下时在上方）。

@@ -9,6 +9,9 @@ use winc_core::{Change, Lines, Selection};
 
 use crate::command::Focusing;
 
+/// 映射等待后续按键的默认时间（毫秒），与 Vim 的 `timeoutlen` 默认值一致。
+pub const DEFAULT_MAPPING_TIMEOUT: u32 = 1000;
+
 /// 插入模式中的一次输入，由宿主执行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
@@ -540,6 +543,11 @@ pub trait Host {
     /// 返回光标与窗口上下边缘之间保留的行数。
     fn scroll_margin(&self) -> usize {
         0
+    }
+
+    /// 宿主配置的映射等待时间（毫秒）。`:set timeoutlen` 的临时设置优先。
+    fn mapping_timeout(&self) -> u32 {
+        DEFAULT_MAPPING_TIMEOUT
     }
 
     /// 对第 `line` 行所在的折叠执行 `fold`；返回是否有变化。

@@ -4,6 +4,7 @@ use super::*;
 use crate::app::diff::SelectUnit;
 use crate::app::editor::definition::PlacesKind;
 use winc_layout::PanelButton;
+use winit::keyboard::ModifiersState;
 
 impl App {
     /// 返回侧栏顶部切换按钮、搜索面板、大纲（含编辑区右侧的大纲）、调试面板和问题面板中的
@@ -121,7 +122,7 @@ impl App {
             )
         } else {
             let (area, max) = self.settings_scroll_area();
-            (Scrollbar::Settings, area, self.settings.scroll, max)
+            (Scrollbar::Settings, area, layout.scroll, max)
         };
         let thumb = settings_thumb(area, scroll, max)?;
         if !area.contains(x, y) || x < area.right() - SCROLLBAR_HIT {
@@ -137,6 +138,9 @@ impl App {
 
     /// 拖动设置页滚动条的滑块到纵坐标 `y`；`grab` 为按下点相对滑块上沿的距离。
     pub(super) fn drag_settings_scrollbar(&mut self, bar: Scrollbar, y: f32, grab: f32) {
+        if bar == Scrollbar::Settings {
+            self.settings.fold = None;
+        }
         let (area, max) = if bar == Scrollbar::SettingsNav {
             let layout = self.settings_layout();
             (layout.nav_body, layout.nav_max_scroll)
@@ -161,8 +165,7 @@ impl App {
         let editing = self.settings.editing.as_ref().map(|(s, _)| *s);
         let icon = match part {
             Some(SettingsPart::Field(s))
-                if s.control() == SettingControl::Font
-                    || s.is_font_weight()
+                if matches!(s.control(), SettingControl::Font | SettingControl::Stepper)
                     || editing == Some(s) =>
             {
                 CursorIcon::Text
@@ -171,8 +174,14 @@ impl App {
                 SettingsPart::KeySearch | SettingsPart::PluginSearch | SettingsPart::SearchField,
             ) => CursorIcon::Text,
             Some(SettingsPart::Slider(_)) => CursorIcon::EwResize,
+            Some(SettingsPart::Issue(_)) => CursorIcon::Help,
             Some(
                 SettingsPart::Link(_)
+                | SettingsPart::Reset(_)
+                | SettingsPart::Install(_)
+                | SettingsPart::KeyEdit(_)
+                | SettingsPart::KeyReset(_)
+                | SettingsPart::KeyVim(..)
                 | SettingsPart::RequiredInstall(_)
                 | SettingsPart::Switch(_)
                 | SettingsPart::Action(_)
@@ -224,8 +233,17 @@ impl App {
             self.cancel_key_edit();
         }
         let editing = self.settings.editing.as_ref().map(|(s, _)| *s);
-        if editing.is_some() && part != editing.map(SettingsPart::Field) {
-            self.settings_leave_field();
+        if let Some(edited) = editing
+            && part != Some(SettingsPart::Field(edited))
+            && part != Some(SettingsPart::Reset(edited))
+            && !matches!(part, Some(SettingsPart::Issue(_)))
+        {
+            // 无效草稿回退时，不将这次点击再作用于恢复后的数值。
+            if !self.settings_leave_field()
+                && matches!(part, Some(SettingsPart::Decrease(s) | SettingsPart::Increase(s)) if s == edited)
+            {
+                return;
+            }
         }
 
         // 鼠标点击之后不再显示键盘选中的底色。
@@ -244,6 +262,8 @@ impl App {
 
         match part {
             Some(SettingsPart::Close) => self.close_settings(),
+            // 点击感叹号只查看原因，不提交或丢弃正在修改的内容。
+            Some(SettingsPart::Issue(_)) => self.settings.hover = part,
             Some(SettingsPart::Page(page)) => self.settings_show_page(page),
             Some(SettingsPart::Reset(setting)) => self.settings_reset(setting),
             Some(SettingsPart::Field(setting)) => {
@@ -395,7 +415,11 @@ impl App {
             }
             None => {
                 // 点在卡片内的空白处：落在某一行上时选中该行，焦点回到浮层。
-                if let Some(row) = layout.rows.iter().find(|r| r.row.contains(x, y)) {
+                if let Some(row) = layout
+                    .rows
+                    .iter()
+                    .find(|r| r.row.contains(x, y) && !layout.revealing(r.row.y))
+                {
                     self.settings.selected = row.setting;
                 }
                 if self.focus == Focus::Setting {
@@ -806,7 +830,7 @@ impl App {
     /// 处理对编辑区窗口坐标 (`x`, `y`)（逻辑像素）处的点击：放置光标，双击选词，三击或点击行号栏
     /// 选中整行。
     ///
-    /// `⌘` 单击转到定义，其他平台上为 `Ctrl` 单击。
+    /// `⌘` 单击转到定义，其他平台上为 `Ctrl` 单击。macOS 的 IDEA 方案中 `⌘⌥` 单击转到实现。
     pub(super) fn click_editor(&mut self, x: f32, y: f32) {
         let l = self.layout;
 
@@ -866,15 +890,21 @@ impl App {
             return;
         }
         if jump && !l.gutter.contains(x, y) {
-            let beside = self.pointer.modifiers.alt_key();
             self.select(pos, pos);
-            // 链接先于名字：不在链接上时转到定义；按住 Alt/Option 时在旁边窗格打开定义。
-            if !self.open_link_at_caret() {
-                if beside {
-                    self.go_to_definition_beside();
-                } else {
-                    self.go_to_definition();
-                }
+            // 链接先于符号导航。仅在 macOS 的 IDEA 方案中将 ⌘⌥ 单击映射到与 ⌘⌥B 相同的请求。
+            if self.open_link_at_caret() {
+                return;
+            }
+            let modifiers = self.pointer.modifiers;
+            if cfg!(target_os = "macos")
+                && modifiers == (ModifiersState::SUPER | ModifiersState::ALT)
+                && winc_keymap::current_preset() == winc_keymap::Preset::Idea
+            {
+                self.go_to_lsp_symbol(winc_lsp::NavigationKind::Implementation);
+            } else if modifiers.alt_key() {
+                self.go_to_definition_beside();
+            } else {
+                self.go_to_definition();
             }
             return;
         }

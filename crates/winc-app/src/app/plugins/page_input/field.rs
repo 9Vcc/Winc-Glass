@@ -378,11 +378,10 @@ impl App {
     }
 
     /// 代码框在替换选区之前核对整次输入，避免写入不完整的源代码。
-    pub(in crate::app) fn insert_field_text(&mut self, text: &str) {
-        if self.focus == Focus::PageField
-            && let Some(input) = self
-                .focused_page_field()
-                .filter(|input| input.language.is_some())
+    pub(in crate::app) fn insert_page_field_text(&mut self, text: &str) {
+        if let Some(input) = self
+            .focused_page_field()
+            .filter(|input| input.language.is_some())
         {
             let field = &input.field;
             let (from, to) = field.selection();

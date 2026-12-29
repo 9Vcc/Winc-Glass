@@ -27,9 +27,6 @@ const MAX_PATHS: usize = 200;
 /// 列表中一行预览文字的长度上限（字符）。
 const PREVIEW_CHARS: usize = 120;
 
-/// 映射等待后续按键的默认时间（毫秒）。
-const TIMEOUT_LEN: u32 = 1000;
-
 /// 复制之后高亮的默认时间（毫秒）。
 const YANK_HIGHLIGHT: u32 = 150;
 
@@ -886,14 +883,13 @@ impl App {
     /// 设置页改动了 `setting`：该项不再保留 `:set` 之前的值。
     pub(in crate::app) fn vim_forget_option(&mut self, setting: winc_layout::Setting) {
         use winc_layout::Setting;
-        let Some(kept) = self.vim.as_mut().map(|state| &mut state.kept) else {
-            return;
-        };
-        match setting {
-            Setting::LineNumbers => kept.line_numbers = None,
-            Setting::WordWrap => kept.word_wrap = None,
-            Setting::RenderWhitespace => kept.whitespace = None,
-            Setting::VimRelativeNumber => kept.relative = None,
+        match (setting, self.vim.as_mut().map(|state| &mut state.kept)) {
+            (Setting::LineNumbers, Some(kept)) => kept.line_numbers = None,
+            (Setting::WordWrap, Some(kept)) => kept.word_wrap = None,
+            (Setting::RenderWhitespace, Some(kept)) => kept.whitespace = None,
+            (Setting::VimRelativeNumber, Some(kept)) => kept.relative = None,
+            (Setting::VimScrollOff, _) => shared().options.scrolloff = None,
+            (Setting::VimTimeoutLen, _) => shared().options.timeoutlen = None,
             _ => {}
         }
     }
@@ -907,9 +903,14 @@ impl App {
         state.kept.relative.unwrap_or(configured)
     }
 
+    /// Vim 复制后高亮的时长（毫秒），0 表示关闭。
+    pub(in crate::app) fn vim_yank_highlight(&self) -> u32 {
+        self.config.vim_yank_highlight.unwrap_or(YANK_HIGHLIGHT)
+    }
+
     /// 记下刚被复制的范围，高亮配置的时长；时长为 0 时不高亮。
     pub(super) fn vim_flash_yank(&mut self, from: usize, to: usize) {
-        let wait = self.config.vim_yank_highlight.unwrap_or(YANK_HIGHLIGHT);
+        let wait = self.vim_yank_highlight();
         let doc = self.editor.active().map(|doc| doc.id);
         if let (Some(state), Some(doc), true) = (&mut self.vim, doc, wait > 0) {
             let until = Instant::now() + Duration::from_millis(u64::from(wait));
@@ -920,7 +921,7 @@ impl App {
     /// 返回文档 `doc` 中仍在高亮的刚被复制的范围。
     pub(crate) fn vim_yanked(&self, doc: DocumentId) -> Option<Selection> {
         let (owner, range, _) = self.vim.as_ref()?.yanked?;
-        (owner == doc).then_some(range)
+        (owner == doc && self.vim_yank_highlight() > 0).then_some(range)
     }
 
     /// 用列表浮层显示寄存器、标记或已打开的文档。
@@ -1098,11 +1099,19 @@ impl App {
         }
     }
 
+    /// 配置中的映射等待时间（毫秒），不含 `:set timeoutlen` 的临时改动。
+    pub(in crate::app) fn vim_mapping_timeout(&self) -> u32 {
+        self.config
+            .vim_timeout_len
+            .unwrap_or(winc_vim::host::DEFAULT_MAPPING_TIMEOUT)
+    }
+
     /// 按键处理之后调用：状态机在等待映射的后续按键时记下超时的时刻。
     pub(super) fn vim_await_mapping(&mut self) {
-        let wait = (shared().options.timeoutlen)
-            .or(self.config.vim_timeout_len)
-            .unwrap_or(TIMEOUT_LEN);
+        let wait = shared()
+            .options
+            .timeoutlen
+            .unwrap_or_else(|| self.vim_mapping_timeout());
         if let Some(state) = &mut self.vim {
             let waiting = state.vim.awaits_mapping();
             state.map_deadline =

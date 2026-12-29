@@ -287,9 +287,12 @@ impl App {
     pub(in crate::app) fn set_background_image(&mut self, path: Option<PathBuf>) {
         self.config.ui_background_image = path.map(|p| p.to_string_lossy().into_owned());
         self.appearance.wallpaper.failed = None;
-        self.save_config();
-        // 有背景图片时窗口不透明；设置或取消图片后重新计算配色与透明状态。
-        self.refresh_window_palette();
+        self.with_settings_fold(winc_layout::Setting::BackgroundImage, |app| {
+            app.save_config();
+            // 有背景图片时窗口不透明；设置或取消图片后重新计算配色与透明状态。
+            app.refresh_window_palette();
+        });
+        self.request_redraw();
     }
 
     /// 设置背景图片的显示方式，并写回配置。

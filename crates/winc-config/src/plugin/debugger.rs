@@ -20,7 +20,7 @@ use super::{
 const MAX_PATHS: usize = 32;
 
 /// 调试适配器条目中命令以外的声明。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Debugger {
     /// 调试配置中 `type` 的值。
     pub name: String,
@@ -51,6 +51,15 @@ pub struct Debugger {
 }
 
 impl Debugger {
+    /// 由用户命令启动的标准输入输出适配器，不附加插件的默认参数、环境变量或安装提示。
+    pub fn stdio(name: &str, command: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            commands: vec![command.to_owned()].into(),
+            ..Self::default()
+        }
+    }
+
     /// 返回在系统 `platform` 上使程序读写终端的启动参数：该系统自己的，没有时为 `default` 的。
     pub fn terminal_on(&self, platform: Option<Platform>) -> Option<&BTreeMap<String, Json>> {
         let own = platform.and_then(|platform| self.terminal.get(platform.key()));

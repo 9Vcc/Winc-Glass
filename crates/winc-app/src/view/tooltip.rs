@@ -662,6 +662,18 @@ pub(super) fn draw_instant_tip(app: &App, frame: &mut Frame<'_>, anchor: Rect, l
     );
 }
 
+/// 设置项的提示在图标上方居中，左缘不超出设置分组。
+pub(super) fn draw_field_tip(app: &App, frame: &mut Frame<'_>, anchor: Rect, label: &str) {
+    draw_tip_card(
+        app,
+        frame,
+        anchor,
+        label,
+        crate::app::animation::TipPlace::AboveEnd,
+        (None, None),
+    );
+}
+
 /// 绘制一张常规悬停提示，给出 `icon` 时画在第一行文字之前。
 fn draw_tip_card(
     app: &App,
@@ -691,7 +703,11 @@ fn draw_tip_card(
     let key_w = key.map_or(0.0, |k| 16.0 + frame.measure(Font::ui(size), k));
     // 提示宽度不超过 `TOOLTIP_MAX_WIDTH`，也不超出窗口（左右各留 4 逻辑像素边距）；
     // 文字区再减去左右各 10 逻辑像素的内边距。
-    let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
+    let mut max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
+    let above = place == crate::app::animation::TipPlace::AboveEnd;
+    if above {
+        max_width = max_width.min(360.0);
+    }
     let icon_w = if icon.is_some() { TIP_ICON } else { 0.0 };
     let room = max_width - 20.0 - icon_w;
     let lines = tip_lines(name, room, key_w, |piece| {
@@ -711,7 +727,7 @@ fn draw_tip_card(
         app,
         button,
         place,
-        (false, app.layout.window),
+        (above, app.layout.window),
         width,
         height,
     );
@@ -799,6 +815,7 @@ fn tip_rect(
         // 对着一行时文字从鼠标处开始，对着按钮时居中。
         let x = match place {
             TipPlace::Pointer => button.x - 10.0,
+            TipPlace::AboveEnd => (button.right() - width / 2.0).max(button.x),
             _ => button.x + (button.w - width) / 2.0,
         };
         let right = (app.layout.window.right() - width - 4.0).max(4.0);

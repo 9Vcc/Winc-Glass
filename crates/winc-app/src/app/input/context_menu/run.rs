@@ -383,6 +383,24 @@ impl App {
                 MenuCommand::CloseFolder | MenuCommand::CloseProject => self.close_folder(),
                 _ => {}
             },
+            MenuTarget::AddDebugLanguage => {
+                if let MenuCommand::Language(i) = command
+                    && let Some(&language) = self.editor.languages().get(i)
+                {
+                    self.settings_add_debug_language(language.id);
+                }
+            }
+            MenuTarget::DebugLanguage(id) => match command {
+                MenuCommand::Debugger(choice) => self.settings_set_debugger(id, choice),
+                MenuCommand::ToolDisable => {
+                    self.settings_set_debugger(id, Some(winc_config::NO_TOOL))
+                }
+                MenuCommand::ToolRemove => self.settings_set_debugger(id, None),
+                MenuCommand::AddDebugAdapter => {
+                    self.settings_start_editing(Setting::DebugLanguage(id))
+                }
+                _ => {}
+            },
             MenuTarget::AddLanguage(task) => {
                 if let MenuCommand::Language(i) = command
                     && let Some(&language) = self.editor.languages().get(i)
@@ -528,6 +546,11 @@ impl App {
                     self.set_startup_view(choice);
                 }
             }
+            MenuTarget::ToolMode(setting) => {
+                if let MenuCommand::ToolMode(mode) = command {
+                    self.set_tool_mode(setting, mode);
+                }
+            }
             MenuTarget::PullMode => {
                 if let MenuCommand::PullMode(i) = command
                     && let Some(&choice) = winc_config::PullMode::ALL.get(i)
@@ -595,6 +618,16 @@ impl App {
                 self.config.default_language = language.map(|language| language.id.to_owned());
                 self.save_config();
                 self.request_redraw();
+            }
+            MenuTarget::MarkdownDefaultView => {
+                if let MenuCommand::MarkdownDefaultView(view) = command
+                    && self.config.markdown_default_view != view
+                {
+                    let mut config = self.config.clone();
+                    config.markdown_default_view = view;
+                    self.adopt_config(config);
+                    self.save_config();
+                }
             }
             MenuTarget::SplitPreviewPosition => {
                 if let MenuCommand::SplitPreviewPosition(position) = command {
@@ -698,7 +731,7 @@ impl App {
                 }
             }
             MenuTarget::Font(setting) => match command {
-                MenuCommand::FontDefault => self.settings_choose_font(setting, None),
+                MenuCommand::FontDefault => self.settings_commit_font(setting, None),
                 MenuCommand::Font(i) => {
                     if let Some(family) = cpui_render::installed_fonts().get(i) {
                         self.settings_choose_primary_font(setting, &family.name);

@@ -32,7 +32,11 @@ impl App {
             || self.state.section_heights != state.section_heights
             || self.state.plugin_panel_width != state.plugin_panel_width
             || self.state.markdown_toc_width != state.markdown_toc_width;
+        let preview_changed = self.state.preview_modes != state.preview_modes;
         self.state = state;
+        if preview_changed {
+            self.apply_preview_state();
+        }
         self.panels.sizes_due |= resized;
         if matches!(self.pointer.drag, Drag::None) {
             self.apply_due_panel_sizes();

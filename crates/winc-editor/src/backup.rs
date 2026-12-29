@@ -507,43 +507,42 @@ impl Editor {
                 doc.restore_draft(&text, backup.selection, backup.conflict)
             };
             if let Some(conflict) = restored {
-                restore_format(doc, backup, self.file_associations.as_deref());
+                self.restore_format(index, backup);
                 return (index, conflict);
             }
         }
 
         let index = self.new_untitled();
-        let doc = &mut self.documents[index];
-        doc.restore_draft(&text, backup.selection, false);
-        restore_format(doc, backup, self.file_associations.as_deref());
+        self.documents[index].restore_draft(&text, backup.selection, false);
+        self.restore_format(index, backup);
         (index, false)
     }
-}
 
-/// 把备份记下的编码、行尾和语言设回 `doc`。
-///
-/// 文档不能按记下的编码保存时保留文档自己的编码。
-fn restore_format(
-    doc: &mut Document,
-    backup: &Backup,
-    associations: Option<&winc_syntax::FileAssociations>,
-) {
-    if let Some(encoding) = backup.encoding {
-        // 只看预览期间文档暂时只读，设置编码时临时解除。
-        let editable = doc.text_editable();
-        let readonly = std::mem::replace(&mut doc.readonly, !editable);
-        doc.set_save_encoding(encoding);
-        doc.readonly = readonly;
-    }
-    if let Some(line_ending) = backup.line_ending {
-        doc.line_ending = line_ending;
-    }
-    if let Some(id) = backup.language.as_deref() {
-        let language = associations.map_or_else(|| winc_syntax::by_id(id), |types| types.by_id(id));
-        if let Some(language) = language {
-            doc.choose_window_language(language, associations);
-        } else {
-            doc.restored_language = backup.language.clone();
+    /// 恢复编码和行尾，再以备份中选定的语言确定 Markdown 草稿的初始视图。
+    fn restore_format(&mut self, index: usize, backup: &Backup) {
+        let doc = &mut self.documents[index];
+        let associations = self.file_associations.as_deref();
+        if let Some(encoding) = backup.encoding {
+            // 只看预览期间文档暂时只读，设置编码时临时解除。
+            let editable = doc.text_editable();
+            let readonly = std::mem::replace(&mut doc.readonly, !editable);
+            doc.set_save_encoding(encoding);
+            doc.readonly = readonly;
+        }
+        if let Some(line_ending) = backup.line_ending {
+            doc.line_ending = line_ending;
+        }
+        if let Some(id) = backup.language.as_deref() {
+            let language =
+                associations.map_or_else(|| winc_syntax::by_id(id), |types| types.by_id(id));
+            if let Some(language) = language {
+                doc.choose_window_language(language, associations);
+            } else {
+                doc.restored_language = backup.language.clone();
+            }
+        }
+        if doc.preview_kind() == Some(crate::PreviewKind::Markdown) {
+            self.apply_default_preview(index);
         }
     }
 }

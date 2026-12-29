@@ -461,6 +461,10 @@ pub enum MenuCommand {
     CompareWithTab(DocumentId),
     /// 设置中「添加语言…」菜单的一项，参数为语言在 `winc_syntax::languages()` 中的序号（从 0 起）。
     Language(usize),
+    /// 按语言选择调试器，未指定时跟随插件。
+    Debugger(Option<&'static str>),
+    /// 为当前语言添加自定义适配器。
+    AddDebugAdapter,
     /// 设置中「排除的语言」菜单的一项：切换某种语言保存时是否跳过格式化和修复，
     /// 参数为语言序号（从 0 起）。
     SkipOnSave(usize),
@@ -489,6 +493,8 @@ pub enum MenuCommand {
     /// 设置中「拉取方式」菜单的一项，参数为 [`PullMode::ALL`](winc_config::PullMode::ALL) 中的
     /// 序号（从 0 起）。
     PullMode(usize),
+    /// 语言服务器或调试是否启用，`None` 由已有插件与配置决定。
+    ToolMode(Option<bool>),
     /// 设置中「接口协议」菜单的一项，参数为 [`AiProtocol::ALL`](winc_config::AiProtocol::ALL)
     /// 中的序号（从 0 起）。
     AiProtocol(usize),
@@ -541,6 +547,8 @@ pub enum MenuCommand {
     /// 设置中「背景显示方式」菜单的一项，参数为
     /// [`BackgroundFit::ALL`](winc_config::BackgroundFit::ALL) 中的序号（从 0 起）。
     BackgroundFit(usize),
+    /// Markdown 默认视图，`None` 表示记住上次选择。
+    MarkdownDefaultView(Option<winc_config::MarkdownView>),
     /// [`TextWidth::ALL`](winc_config::TextWidth::ALL) 中的序号（从 0 起）。
     TextWidth(usize),
     /// 分栏时预览所在的位置。

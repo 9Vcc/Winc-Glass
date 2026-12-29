@@ -84,6 +84,10 @@ pub enum MenuTarget {
     Recent(PathBuf, bool),
     /// 设置的格式化页中格式化工具（修复工具）一组下面的「添加语言…」。
     AddLanguage(Task),
+    /// 调试页的「添加语言…」。
+    AddDebugLanguage,
+    /// 为指定语言选择调试器。
+    DebugLanguage(&'static str),
     /// 设置的格式化页中的「排除的语言」。
     SkipOnSave,
     /// 设置的外观页中的「语言」。
@@ -104,6 +108,8 @@ pub enum MenuTarget {
     StartupView,
     /// 设置的 Git 页中的「拉取方式」。
     PullMode,
+    /// 高级设置中语言服务器或调试功能的启用方式。
+    ToolMode(Setting),
     /// 设置的 Git 页中的「接口协议」。
     AiProtocol,
     /// 设置页的「日志位置」。
@@ -134,6 +140,8 @@ pub enum MenuTarget {
     CommitPrompt,
     /// 设置的外观页中的「背景显示方式」。
     BackgroundFit,
+    /// 设置中「Markdown 默认视图」的选项菜单。
+    MarkdownDefaultView,
     /// 设置中「Markdown 预览正文宽度」的选项菜单。
     TextWidth,
     /// 选择分栏时预览所在的一侧。

@@ -570,6 +570,9 @@ impl App {
             self.reload_state();
             self.refresh_plugin_secrets();
         } else {
+            if self.editing_stepper() {
+                self.settings_leave_field();
+            }
             self.cancel_chord();
             self.dismiss_command_popup();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。

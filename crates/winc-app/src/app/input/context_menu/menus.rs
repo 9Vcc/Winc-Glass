@@ -772,6 +772,56 @@ pub fn project_menu(
     menu
 }
 
+impl App {
+    pub(super) fn tool_language_menu(&self, task: Task) -> Vec<MenuEntry> {
+        let listed = match task {
+            Task::Format => &self.settings.listed.format,
+            Task::Fix => &self.settings.listed.fix,
+        };
+        language_menu(self.editor.languages(), task, listed)
+    }
+
+    pub(super) fn debug_language_menu(&self) -> Vec<MenuEntry> {
+        add_language_menu(
+            self.editor.languages(),
+            &self.settings.listed.debug_languages,
+            |id| crate::app::plugins::official_debugger(id).is_some(),
+        )
+    }
+
+    /// 已安装的插件和本机命令都可手动指定。没有插件默认值时，移除后不再列出该语言。
+    pub(super) fn debugger_menu(&self, id: &str) -> Vec<MenuEntry> {
+        use MenuEntry::{Item, Separator};
+
+        let mut entries = Vec::new();
+        let folder = self.plugin_folder().unwrap_or(Path::new(""));
+        let follows = self.default_debugger_name(folder, id).is_some();
+        if follows {
+            entries.push(Item(MenuCommand::Debugger(None), true));
+            entries.push(Separator);
+        }
+        let mut names = self.settings.listed.debug_adapters.clone();
+        if let Some(tool) = crate::app::plugins::official_debugger(id)
+            && !names.contains(&tool.name)
+        {
+            names.push(tool.name);
+        }
+        entries.extend(
+            names
+                .into_iter()
+                .filter(|name| winc_config::Config::valid_debug_adapter(name))
+                .map(|name| Item(MenuCommand::Debugger(Some(name)), true)),
+        );
+        entries.push(Item(MenuCommand::AddDebugAdapter, true));
+        entries.push(Separator);
+        entries.push(Item(MenuCommand::ToolDisable, true));
+        if !follows {
+            entries.push(Item(MenuCommand::ToolRemove, true));
+        }
+        entries
+    }
+}
+
 /// 返回 `task`（格式化或修复）那一组「添加语言…」菜单的菜单项：这一组尚未列出的语言，有这类
 /// 预设工具的排在前面，与其余语言之间用分隔线隔开。
 ///
@@ -903,6 +953,14 @@ pub fn update_source_menu() -> Vec<MenuEntry> {
     (0..winc_config::UpdateSource::ALL.len())
         .map(|i| MenuEntry::Item(MenuCommand::UpdateSource(i), true))
         .collect()
+}
+
+/// 「记住上次选择」与三个固定视图分开列出。
+pub fn markdown_default_view_menu() -> Vec<MenuEntry> {
+    let item = |view| MenuEntry::Item(MenuCommand::MarkdownDefaultView(view), true);
+    let mut entries = vec![item(None), MenuEntry::Separator];
+    entries.extend(winc_config::MarkdownView::ALL.map(|view| item(Some(view))));
+    entries
 }
 
 /// 返回「正文宽度」菜单的菜单项，当前的选择打勾。

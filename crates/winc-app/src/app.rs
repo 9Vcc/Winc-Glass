@@ -183,8 +183,6 @@ pub enum UserEvent {
     BrowserOpened(std::io::Result<()>, bool),
     /// 后台检查远端终端链接是否为目录的结果。
     TerminalLinkResolved(PathBuf, bool),
-    /// 后台准备远端项目配置文件（`.winc/config.json`）的结果：成功时指示是否为新建，失败时为原因。
-    ProjectConfigReady(PathBuf, Result<bool, String>),
     /// 全局搜索产生了新结果，或已搜索完成。
     Searched,
     /// 要复制或在编辑器中打开的搜索结果已读完原文。

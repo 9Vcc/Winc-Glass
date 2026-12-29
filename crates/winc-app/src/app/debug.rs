@@ -2,13 +2,14 @@
 //! 辅助栏的面板中列出调用栈、变量和输出。模块默认关闭，关闭时不启动进程，也不显示断点。
 //!
 //! 适配器和被调试的程序都运行在项目所在的主机上（本机或 SSH 主机），见 `launch.rs`。
-//! 适配器都由插件提供，官方插件在第一次使用时安装，读完插件之前开始的调试等到读完后继续。
+//! 适配器由插件或用户设置提供，官方插件在第一次使用时安装，读完插件之前开始的调试等到读完后继续。
 //! 会话中适配器的事件由 `session.rs` 处理，面板的标签和输入由 `panel.rs` 处理。配置来自项目，
 //! 第一次使用和内容改变后都要用户确认。
 
 mod draft;
 mod launch;
 mod panel;
+mod selection;
 mod session;
 
 use std::collections::{HashSet, VecDeque};
@@ -22,12 +23,12 @@ use winc_pty::width::cells;
 
 use super::*;
 use crate::app::lifecycle::alert::AlertButton;
-use crate::app::plugins::{official_debugger, official_debuggers};
 
 pub(crate) use draft::{Added, Draft, Drafted};
 pub(crate) use launch::Adapter;
 use launch::{host_platform, host_text, launch_arguments, project_root, uses};
 pub(crate) use panel::{CONSOLE_PAD, DebugHit, DebugPanel, PANE_PAD, PANE_TITLE};
+use selection::FileDebugger;
 pub(crate) use session::{Node, Row, State};
 use session::{Session, debuggee_tab};
 
@@ -96,8 +97,8 @@ struct PendingLaunch {
 pub(crate) struct Debugger {
     /// 各目录配置文件中的调试配置，与运行配置一起读取。
     pub entries: Vec<DebugEntry>,
-    /// 选中的配置所属的目录和名字，`None` 或已不存在时使用第一个，选中当前文件时名字为空。
-    selected: Option<(PathBuf, String)>,
+    /// 选中的配置所属的目录和名字。未选择时使用第一项，选中当前文件时名字为空。
+    pub(super) selected: Option<(PathBuf, String)>,
     /// 主会话在前，其后是它的子会话，没有在调试时为空。
     sessions: Vec<Session>,
     /// 正在显示的会话的下标。
@@ -215,6 +216,11 @@ impl App {
             && self.config.debug_enabled.unwrap_or_else(|| {
                 active.is_some_and(|active| active.has_debuggers())
                     || !self.config.debug_adapters.is_empty()
+                    || self
+                        .config
+                        .debug_languages
+                        .values()
+                        .any(|name| !name.is_empty())
             })
     }
 
@@ -292,10 +298,14 @@ impl App {
             return false;
         };
         let language = doc.highlighter.language().id;
-        let folder = doc.path.as_deref().and_then(Path::parent);
-        official_debugger(language).is_some()
-            || (self.installed_adapters(folder.unwrap_or(Path::new(""))))
-                .any(|adapter| adapter.debugs(language) && (adapter.official || folder.is_some()))
+        let Some(folder) = doc.path.as_deref().and_then(Path::parent) else {
+            return false;
+        };
+        match self.file_debugger(folder, language) {
+            FileDebugger::Disabled | FileDebugger::None => false,
+            FileDebugger::Missing(name) => self.debugger_plugin(name, Some(language)).is_some(),
+            _ => true,
+        }
     }
 
     /// 能否开始或继续调试：程序运行途中或正在执行调试前构建时不能。
@@ -315,17 +325,15 @@ impl App {
         let workspace = self.editor.workspace.as_ref();
         let folder = (workspace.and_then(|workspace| workspace.folder_of(path)))
             .or_else(|| path.parent())?;
-        let (name, program) = (self.installed_adapters(folder))
-            .filter(|adapter| adapter.debugs(language))
-            .find_map(|adapter| {
-                Some((&adapter.declared.name, adapter.declared.program.clone()?))
-            })?;
-        let program = winc_config::Json::String(program);
+        let FileDebugger::File(name, program) = self.file_debugger(folder, language) else {
+            return None;
+        };
+        let program = winc_config::Json::String(program.to_owned());
         Some(DebugEntry {
             folder: folder.to_path_buf(),
             config: DebugConfig {
                 name: winc_editor::display_name(path).into_owned(),
-                adapter: name.clone(),
+                adapter: name.to_owned(),
                 attach: false,
                 build: None,
                 command: None,
@@ -370,13 +378,17 @@ impl App {
 
     /// 返回选中的配置在 [`App::debug_choices`] 中的下标，没有可用的配置时返回 `None`。
     pub(crate) fn debug_choice(&self, choices: &[DebugEntry]) -> Option<usize> {
-        let chosen = self.debug.selected.as_ref().and_then(|(folder, name)| {
-            choices.iter().position(|entry| match name.as_str() {
-                "" => entry.file,
-                name => !entry.file && entry.folder == *folder && entry.config.name == name,
-            })
-        });
-        chosen.or_else(|| (!choices.is_empty()).then_some(0))
+        let Some((folder, name)) = &self.debug.selected else {
+            return (!choices.is_empty()).then_some(0);
+        };
+        // 停用当前文件的调试器或删除项目配置后，不能回退到其他调试目标。
+        choices.iter().position(|entry| {
+            if name.is_empty() {
+                entry.file
+            } else {
+                !entry.file && entry.folder == *folder && entry.config.name == *name
+            }
+        })
     }
 
     /// 选中第 `index` 个调试配置。
@@ -458,36 +470,35 @@ impl App {
         if self.debugging() || self.debug_building() || !self.debug_enabled() {
             return;
         }
-        let found = (self.editor.documents.iter())
-            .position(|doc| target.is_some() && doc.path == target && doc.title.is_none());
+        let doc = target.as_ref().and_then(|file| {
+            self.editor
+                .documents
+                .iter()
+                .find(|doc| doc.path.as_ref() == Some(file) && doc.title.is_none())
+        });
         // 等待插件安装期间用户关闭了请求调试的目标文件，不再误启动其他配置或生成配置。
-        if waited && target.is_some() && found.is_none() {
+        if waited && target.is_some() && doc.is_none() {
             return;
         }
-        let language = found.map(|i| self.editor.documents[i].highlighter.language().id);
-        let folder = target.as_deref().and_then(Path::parent);
-        // 选用配置文件中的配置时，由打开会话的一步安装它的适配器。
-        let chosen = self.debug.selected.as_ref();
-        if let Some(language) = language
-            && (self.debug.entries.is_empty() || chosen.is_some_and(|(_, name)| name.is_empty()))
-            && !(self.installed_adapters(folder.unwrap_or(Path::new(""))))
-                .any(|adapter| adapter.debugs(language))
-            && let Some(debugger) = official_debugger(language)
-            && !(self.installed_adapters(folder.unwrap_or(Path::new(""))))
-                .any(|adapter| adapter.declared.name == debugger.name)
-        {
-            if self.await_official_debugger(|one| one.languages.contains(&language), waited) {
-                self.wait_for_adapters(|app| app.start_loaded_debug(target, true));
-            } else {
-                self.offer_debugger_plugin(debugger.name, Some(language));
-            }
-            return;
-        }
-        let doc = found.map(|i| &self.editor.documents[i]);
+        // 已选中的项目配置有自己的类型，与当前文件的语言设置无关。
         let choices = self.debug_choices_for(doc);
         let Some(mut entry) = (self.debug_choice(&choices)).map(|index| choices[index].clone())
         else {
-            if !self.draft_debug_config(doc.and_then(|d| d.path.clone())) {
+            if self
+                .debug
+                .selected
+                .as_ref()
+                .is_some_and(|(_, name)| !name.is_empty())
+            {
+                // 有其他候选时必须显式重选，连按启动也不能运行第一项。列表为空时
+                // 没有可选项，允许下次从当前文件重新生成配置。
+                if choices.is_empty() {
+                    self.debug.selected = None;
+                }
+                self.notify(NoticeKind::Warning, t!("debug-selection-missing"));
+            } else if let (Some(doc), Some(file)) = (doc, target) {
+                self.prepare_debug_file(file, doc.highlighter.language(), waited);
+            } else {
                 self.notify_nothing_to_debug();
             }
             return;
@@ -659,9 +670,7 @@ impl App {
             return;
         }
         let name = entry.config.adapter.clone();
-        let found = (self.installed_adapters(&entry.folder))
-            .find(|adapter| adapter.declared.name == name)
-            .cloned();
+        let found = self.resolve_debug_adapter(&entry.folder, &name);
         let Some(mut adapter) = found else {
             if !self.adapters_settled() {
                 self.wait_for_adapters(move |app| app.open_debug_session(entry, waited, None));
@@ -725,8 +734,7 @@ impl App {
 
     /// 返回文件 `file` 所属的项目目录，由配置 `entry` 的适配器声明的标记确定。
     fn debug_file_root(&self, entry: &DebugEntry, file: &Path) -> Option<PathBuf> {
-        let adapter = (self.installed_adapters(&entry.folder))
-            .find(|adapter| adapter.declared.name == entry.config.adapter)?;
+        let adapter = self.installed_debug_adapter(&entry.folder, &entry.config.adapter)?;
         project_root(&adapter.declared.root_markers, file, None)
     }
 
@@ -741,61 +749,6 @@ impl App {
             t!("debug-no-adapter", name = name, plugin = plugin),
             NoticeAction::InstallLanguagePlugin(plugin),
         );
-    }
-
-    /// 说明没有可以调试的内容，列出可以直接调试文件的语言和可以生成配置的语言。
-    pub(super) fn notify_nothing_to_debug(&mut self) {
-        let folder = self.editor.root().unwrap_or(Path::new(""));
-        let (mut files, mut native): (Vec<&'static str>, Vec<&'static str>) = Default::default();
-        for official in official_debuggers() {
-            for &id in official.languages {
-                let list = if official.native {
-                    &mut native
-                } else {
-                    &mut files
-                };
-                list.push(id);
-            }
-        }
-        for adapter in self.installed_adapters(folder) {
-            let list = match (&adapter.declared.program, adapter.declared.native) {
-                (Some(_), _) => &mut files,
-                (None, true) => &mut native,
-                (None, false) => continue,
-            };
-            for &id in &adapter.languages {
-                if !list.contains(&id) {
-                    list.push(id);
-                }
-            }
-        }
-        let joined = |ids: &[&'static str], last: fn(&str, &str) -> String| {
-            let names: Vec<_> = ids.iter().map(|id| self.debug_language_name(id)).collect();
-            match names.as_slice() {
-                [] => String::new(),
-                [name] => (*name).to_owned(),
-                [head @ .., name] => last(&head.join(t!("common-list-separator")), name),
-            }
-        };
-        let files = joined(&files, |head, last| {
-            t!("debug-list-or", head = head, last = last)
-        });
-        let native = joined(&native, |head, last| {
-            t!("debug-list-and", head = head, last = last)
-        });
-        let message = match (files.is_empty(), native.is_empty()) {
-            (false, false) => t!("debug-no-configuration", files = files, native = native),
-            (false, true) => t!("debug-no-configuration-files", files = files),
-            (true, _) => t!("debug-no-configuration-plain").to_owned(),
-        };
-        self.notify(NoticeKind::Info, message);
-    }
-
-    /// 返回标识为 `id` 的语言显示的名字。
-    fn debug_language_name(&self, id: &'static str) -> &'static str {
-        let language = winc_syntax::by_id(id);
-        let language = language.or_else(|| self.contributions()?.files.by_id(id));
-        language.map_or(id, |language| language.name)
     }
 
     /// 结束调试或之前的构建：先请适配器结束程序，再次执行时不再等待。
@@ -840,3 +793,6 @@ impl App {
         self.request_redraw();
     }
 }
+
+#[cfg(test)]
+mod tests;

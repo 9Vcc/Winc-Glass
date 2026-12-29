@@ -627,7 +627,7 @@ impl App {
                 python,
             )
         });
-        let scrollback = self.config.terminal_scrollback.unwrap_or(SCROLLBACK);
+        let scrollback = self.terminal_scrollback();
         let prompt = self.config.terminal_prompt != Some(false);
         let git_editor = self.config.terminal_git_editor == Some(true);
         let outputs_dir = self.terminal_outputs_dir();

@@ -121,7 +121,7 @@ pub struct Editor {
     pub bookmarks: BookmarkMap,
     /// 未打开文件中折叠的块，键为文件的规范路径；打开文件时移入文档，关闭标签时取回。
     pub folds: FoldMap,
-    /// 各类可预览的文件读取完成时采用的显示方式（[`Editor::finish_load`]），按
+    /// 各类文档打开或新建时采用的显示方式（[`Editor::apply_default_preview`]），按
     /// [`PreviewKind::ALL`] 的顺序；默认为源代码。
     pub preview_defaults: [PreviewMode; PreviewKind::ALL.len()],
     plugin_events: Option<Box<plugin_events::Events>>,
@@ -149,7 +149,7 @@ impl Default for Editor {
             align_columns: true,
             render_controls: true,
             advance: winc_core::text::Advance::GRID,
-            tab_width: 4,
+            tab_width: Self::DEFAULT_TAB_WIDTH,
             diff_unified: false,
             diff_aligned: false,
             diff_collapse: true,
@@ -170,6 +170,9 @@ impl Default for Editor {
 }
 
 impl Editor {
+    /// 未指定缩进宽度时，一个 Tab 字符占用的列数。
+    pub const DEFAULT_TAB_WIDTH: usize = 4;
+
     /// 当前标签对应的文档；没有打开任何标签时返回 `None`。
     pub fn active(&self) -> Option<&Document> {
         self.active.and_then(|i| self.documents.get(i))
@@ -385,16 +388,24 @@ impl Editor {
         if let Some(types) = &self.file_associations {
             fresh.update_language(Some(types));
         }
-        // 可预览的文件按该类文件最近一次选择的方式显示。
-        let kind = fresh.preview_kind();
-        let mode = kind.map_or(PreviewMode::Source, |k| self.preview_defaults[k as usize]);
-        if mode != PreviewMode::Source {
-            fresh.set_preview_mode(mode);
-        }
         adopt_bookmarks(&mut self.bookmarks, &mut fresh);
         adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
         replace_document(doc, fresh, self.file_associations.as_deref());
+        // 先还原文件的语言，再按最终识别的文档类型选取视图。
+        self.apply_default_preview(index);
         Some(index)
+    }
+
+    /// 文档初次打开或新建并确定语言后设置视图。切回已有标签时保留该标签自己的选择。
+    pub fn apply_default_preview(&mut self, index: usize) {
+        if let Some(doc) = self.documents.get_mut(index)
+            && let Some(kind) = doc.preview_kind()
+        {
+            let mode = self.preview_defaults[kind as usize];
+            if doc.preview_mode() != mode {
+                doc.set_preview_mode(mode);
+            }
+        }
     }
 
     /// 当前标签尚未读取时读入文件，返回是否已读取；见 [`Editor::load`]。

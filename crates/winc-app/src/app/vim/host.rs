@@ -30,6 +30,8 @@ pub(super) struct View {
     pub(super) cell: f32,
     /// 光标与窗口上下边缘之间保留的行数。
     pub(super) scroll_off: usize,
+    /// 宿主配置的映射等待时间（毫秒）。
+    pub(super) mapping_timeout: u32,
     /// 是否显示行号。
     pub(super) numbers: bool,
     /// 是否显示全部的空白字符。
@@ -427,6 +429,10 @@ impl Host for DocHost<'_> {
 
     fn scroll_margin(&self) -> usize {
         self.view.scroll_off
+    }
+
+    fn mapping_timeout(&self) -> u32 {
+        self.view.mapping_timeout
     }
 
     fn fold_at(&mut self, line: usize, fold: Fold) -> bool {

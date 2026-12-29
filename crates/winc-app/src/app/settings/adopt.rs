@@ -11,6 +11,9 @@ impl App {
         let (lsp, debug) = (self.lsp_enabled(), self.debug_enabled());
         let watch = self.workspace_watch_enabled();
         let old = std::mem::replace(&mut self.config, config);
+        if old.markdown_default_view != self.config.markdown_default_view {
+            self.apply_preview_state();
+        }
         let lsp_module = self.lsp_enabled() != lsp;
         let debug_module = self.debug_enabled() != debug;
         let new = &self.config;
@@ -36,9 +39,6 @@ impl App {
         let window_palette = (old.ui_window_opacity != new.ui_window_opacity
             || old.ui_window_blur != new.ui_window_blur)
             || old.ui_background_image != new.ui_background_image;
-        let tab_width = (old.tab_width != new.tab_width)
-            .then_some(new.tab_width)
-            .flatten();
         let terminal = old.terminal_minimum_contrast != new.terminal_minimum_contrast
             || old.terminal_bold_is_bright != new.terminal_bold_is_bright;
         let (wrap, sticky) = (
@@ -134,8 +134,8 @@ impl App {
         if terminal_theme {
             self.terminal_theme_changed();
         }
-        if let Some(width) = tab_width {
-            self.editor.tab_width = width;
+        if old.tab_width != self.config.tab_width {
+            self.editor.tab_width = self.config.tab_width.unwrap_or(Editor::DEFAULT_TAB_WIDTH);
             self.ensure_caret_visible();
         }
         if old.tab_width != self.config.tab_width || old.insert_spaces != self.config.insert_spaces
@@ -227,6 +227,13 @@ impl App {
         }
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
+        }
+        if self.settings.open
+            && (old.debug_languages != self.config.debug_languages
+                || old.debug_adapters != self.config.debug_adapters)
+        {
+            self.refresh_debug_rows();
+            self.settle_settings_selection();
         }
         if old.ai_headers != self.config.ai_headers {
             self.refresh_ai_header_rows();
