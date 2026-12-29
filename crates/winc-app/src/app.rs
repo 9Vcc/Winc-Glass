@@ -613,12 +613,9 @@ enum Drag {
     },
     /// 拖动设置页中的滑块（窗口不透明度）。
     Slider(Setting),
-    /// 拖动在文件中查找的对话框的标题行；`grab` 是按下处相对对话框左上角的位置。
-    SearchDialog {
-        grab: (f32, f32),
-    },
-    /// 拖动在文件中查找的对话框的边缘：拖动的边、按下的位置和按下时对话框的位置。
-    SearchDialogEdge {
+    /// 拖动浮窗。(0, 0) 移动标题栏，其他值指定边或角。位置和尺寸均以按下时为准。
+    Floating {
+        panel: workspace::floating::Panel,
         edge: (i8, i8),
         from: (f32, f32),
         rect: Rect,
@@ -807,6 +804,10 @@ enum Drag {
     DiffSplit {
         start_x: f32,
         start_left: f32,
+    },
+    /// 拖动调用树与预览之间的分隔线，保留按下点相对分隔线的横向偏移。
+    CallDivider {
+        grab: f32,
     },
     /// 拖动日志列表里作者一列的左边缘：按下时的横坐标、作者一列当时的宽度。
     LogColumn {

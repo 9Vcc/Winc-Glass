@@ -31,11 +31,7 @@ pub(super) fn draw_editor_scrollbar(app: &mut App, frame: &mut Frame<'_>, index:
     let doc = &app.editor.documents[index];
     let owner = doc.id.0;
     let total = doc.row_count();
-    let content = scroll_content_height(
-        app.text_max_scroll(total, layout.editor.h),
-        layout.editor.h,
-        app.fonts.line_height,
-    );
+    let content = app.content_height();
     let track = layout.editor;
     let ruler = Ruler::new(track, total, layout.scrollbar_extra);
 
@@ -118,7 +114,7 @@ pub(in crate::view) fn draw_ruler_thumb(
     caret: Option<usize>,
 ) {
     let doc = &app.editor.documents[index];
-    let scroll = (doc.scroll_line * f64::from(app.fonts.line_height)) as f32;
+    let scroll = app.editor_scroll_pixels(doc.scroll_line);
     let look = draw_scrollbar(
         app,
         frame,

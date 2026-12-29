@@ -19,6 +19,7 @@ pub(super) mod exclude;
 pub(super) mod file_drop;
 pub(super) mod file_work;
 pub(super) mod files;
+pub(super) mod floating;
 pub(super) mod folders;
 pub(super) mod global;
 pub(super) mod loading;

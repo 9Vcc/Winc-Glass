@@ -1,6 +1,39 @@
 //! 辅助栏的搜索结果标签、固定的书签和位置列表，以及结果的复制与导出。
 
 use super::*;
+use crate::app::workspace::panes::{GRIP, PANE_MIN};
+
+/// 调用树的默认宽度为面板的四成。面板移到侧边后仍要给两栏留出可读的宽度。
+fn call_width(width: f32, desired: f32) -> f32 {
+    let min = PANE_MIN.min(width / 2.0);
+    desired.clamp(min, width - min)
+}
+
+impl SearchDialog {
+    /// 取当前或暂时换下的结果标签中的选中行。
+    pub(in crate::app) fn result_index(&self, kind: PlacesKind) -> usize {
+        if self.pinned == Some(kind) {
+            return self.selected;
+        }
+        self.pins
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map_or(0, |(_, list)| list.selected)
+    }
+}
+
+impl DockParts {
+    /// 调用方向切换与查找范围使用同样的分段控件。
+    pub(crate) fn call_directions(&self) -> (Rect, [Rect; 2]) {
+        let x = self.summary.x + 12.0;
+        let w = (self.copy_all.x - x - 10.0).clamp(0.0, 160.0);
+        let track = Rect::new(x, self.copy_all.y, w, self.copy_all.h);
+        let inner = track.inset(2.0, 2.0);
+        let slots = [0.0, 0.5]
+            .map(|offset| Rect::new(inner.x + offset * inner.w, inner.y, inner.w / 2.0, inner.h));
+        (track, slots)
+    }
+}
 
 impl App {
     /// 返回正在显示的结果列表的区域、滚动量和全部行的高度，供滚动条使用；对话框和辅助栏的
@@ -60,7 +93,22 @@ impl App {
             digest: Some(self.bookmarks_digest()),
         });
         self.close_picker();
-        let list = Listed {
+        self.show_place_list(places, bookmarks, None);
+    }
+
+    /// 展开节点的结果可以在用户已切到其他标签后返回，更新列表但不抢焦点。
+    pub(in crate::app) fn list_calls(&mut self, places: Places, selected: Option<usize>) {
+        self.show_place_list(places, None, selected);
+    }
+
+    fn show_place_list(
+        &mut self,
+        places: Places,
+        bookmarks: Option<PinnedBookmarks>,
+        update: Option<usize>,
+    ) {
+        let kind = places.kind;
+        let mut list = Listed {
             // 用法和定义标出名字；书签没有标记，预览中只铺选中行的底色。
             lens: (places.items.iter())
                 .map(|place| place.marks.first().map_or(0, |mark| mark.len()))
@@ -70,14 +118,36 @@ impl App {
             bookmarks,
             ..Listed::default()
         };
+        if let Some(selected) = update {
+            let d = &mut self.search_dialog;
+            // 选中的节点没变，只是前面增减了行。保留预览、滚动位置和用户选择状态。
+            let shifted = |scroll: f32, old: usize| {
+                (scroll + (selected as f32 - old as f32) * PICKER_ROW).max(0.0)
+            };
+            if d.pinned == Some(kind) {
+                d.scroll = shifted(d.scroll, d.selected);
+                d.selected = selected;
+                d.places = list.places;
+                d.hits = list.hits;
+                d.lens = list.lens;
+                if self.docked_search_shown() {
+                    return self.scroll_search_dialog(0.0);
+                }
+            } else if let Some((_, previous)) = d.pins.iter_mut().find(|(k, _)| *k == kind) {
+                list.selected = selected;
+                list.picked = previous.picked;
+                list.scroll = shifted(previous.scroll, previous.selected);
+                *previous = list;
+            }
+            return self.request_redraw();
+        }
         self.list_results();
         let pins = &mut self.search_dialog.pins;
         match pins.iter_mut().find(|(k, _)| *k == kind) {
             Some(pin) => pin.1 = list,
             None => pins.push((kind, list)),
         }
-        self.list_pinned(kind);
-        self.reveal_result_tab();
+        self.show_result_tab(Some(kind));
     }
 
     /// 辅助栏列出的是书签时，工作区中的书签增删、有书签的文档修改，或文件打开、关闭之后重新
@@ -170,6 +240,9 @@ impl App {
     /// 关闭结果标签 `tab`。关闭的是正在显示的标签时改为显示余下的最后一个辅助标签；没有了时
     /// 显示终端，面板里也没有终端时一起收起（见 [`App::after_aux_tab_closed`]）。
     pub(in crate::app) fn close_result_tab(&mut self, tab: ResultTab) {
+        if tab == Some(PlacesKind::Calls) {
+            self.close_calls();
+        }
         let shown = self.docked_search_shown() && self.search_dialog.pinned == tab;
         match tab {
             None => self.search_dialog.docked = false,
@@ -247,7 +320,12 @@ impl App {
             Rect::new(case.x, summary.y, 0.0, 0.0)
         };
         let query = Rect::new(x, summary.y, (stop.x - 12.0 - x).max(0.0), summary.h);
-        let split = (body.x + body.w * 0.55).round();
+        let width = if d.pinned == Some(PlacesKind::Calls) {
+            call_width(body.w, body.w * d.call_share.unwrap_or(0.4))
+        } else {
+            body.w * 0.55
+        };
+        let split = (body.x + width).round();
         // 列表放整数行，第一行与预览的第一行齐平。
         let top = summary.bottom();
         let room = (body.bottom() - top - 2.0 * PICKER_PAD).max(0.0);
@@ -297,6 +375,16 @@ impl App {
         if dock.stop.contains(x, y) {
             return Some(DialogPart::Stop);
         }
+        if self.search_dialog.pinned == Some(PlacesKind::Calls)
+            && self.calls_current()
+            && let Some(slot) = dock
+                .call_directions()
+                .1
+                .iter()
+                .position(|r| r.contains(x, y))
+        {
+            return Some(DialogPart::CallDirection(slot == 0));
+        }
         let searching = self.search_dialog.pinned.is_none();
         if let Some(i) = (dock.options.iter().position(|r| r.contains(x, y))).filter(|_| searching)
         {
@@ -309,11 +397,31 @@ impl App {
                 DialogPart::Body
             });
         }
+        if self.search_dialog.pinned == Some(PlacesKind::Calls)
+            && card.w > 2.0 * PANE_MIN
+            && (x - dock.preview.x).abs() <= GRIP
+        {
+            return Some(DialogPart::CallDivider);
+        }
         let row = (dock.list.list.contains(x, y))
             .then(|| dock.list.row_at(y, self.search_dialog.scroll))
             .flatten()
             .filter(|&i| i < self.search_dialog.hits.len());
         Some(row.map_or(DialogPart::Body, DialogPart::Row))
+    }
+
+    /// 拖动时保存比例，避免窗口宽度改变后挤掉预览。
+    pub(in crate::app) fn drag_call_divider(&mut self, x: f32) {
+        let Some(dock) = self.docked_parts() else {
+            return;
+        };
+        let area = dock.summary;
+        let width = call_width(area.w, x - area.x);
+        if area.w > 2.0 * PANE_MIN && (area.x + width).round() != dock.preview.x {
+            self.search_dialog.call_share = Some(width / area.w);
+            self.pointer.last_click = None;
+            self.request_redraw();
+        }
     }
 
     /// 处理在辅助栏的「搜索」标签中部位 `part` 上按下鼠标左键：查询框放进焦点，开关切换，单击
@@ -328,6 +436,20 @@ impl App {
                 self.set_focus(Focus::SearchDialog);
                 self.click_field(x, y);
                 return self.request_redraw();
+            }
+            DialogPart::CallDirection(incoming) => {
+                self.set_focus(Focus::SearchDock);
+                self.change_calls_direction(incoming);
+                return;
+            }
+            DialogPart::CallDivider => {
+                if self.click_count(x, y) == 2 {
+                    self.search_dialog.call_share = None;
+                } else if let Some(dock) = self.docked_parts() {
+                    self.pointer.drag = Drag::CallDivider {
+                        grab: x - dock.preview.x,
+                    };
+                }
             }
             DialogPart::Option(i) => {
                 let buttons = [PanelButton::Case, PanelButton::Word, PanelButton::Regex];
@@ -351,7 +473,18 @@ impl App {
                 let double = self.click_count(x, y) == 2;
                 self.search_dialog.picked = true;
                 self.search_dialog_select(i);
-                if double {
+                if self.search_dialog.pinned == Some(PlacesKind::Calls)
+                    && let Some(row) = self.call_row(i)
+                    && (double || row.expanded.is_some())
+                    && let Some(parts) = self.docked_parts()
+                    && row
+                        .arrow(parts.list.row(i, self.search_dialog.scroll))
+                        .contains(x, y)
+                {
+                    if !double {
+                        self.toggle_call(None);
+                    }
+                } else if double {
                     self.search_dialog_accept();
                 }
             }

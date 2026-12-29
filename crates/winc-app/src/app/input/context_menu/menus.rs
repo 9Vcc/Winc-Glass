@@ -597,6 +597,22 @@ pub fn hex_menu(selected: bool) -> Vec<MenuEntry> {
     ]
 }
 
+impl App {
+    /// 只显示当前文档的语言服务器可执行的跳转操作。
+    pub(super) fn editor_navigation(&self, active: bool) -> impl Iterator<Item = MenuCommand> {
+        [
+            NavigationKind::Implementation,
+            NavigationKind::Supertypes,
+            NavigationKind::Declaration,
+            NavigationKind::TypeDefinition,
+        ]
+        .into_iter()
+        .filter(move |&kind| active && self.lsp_navigation_available(kind))
+        .map(MenuCommand::LspNavigate)
+        .chain((active && self.call_hierarchy_available()).then_some(MenuCommand::CallHierarchy))
+    }
+}
+
 /// 返回编辑区菜单的菜单项：转到定义与引用、书签、格式化与修复、「比较」子菜单、剪切复制粘贴。
 ///
 /// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴；`saved` 为假时不能与
@@ -609,7 +625,7 @@ pub fn editor_menu(
     markdown: bool,
     saved: bool,
     in_repo: bool,
-    navigation: impl Iterator<Item = NavigationKind>,
+    navigation: impl Iterator<Item = MenuCommand>,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -621,7 +637,7 @@ pub fn editor_menu(
     let mut menu = Vec::with_capacity(capacity);
     menu.push(Item(GoToDefinition, true));
     menu.push(Item(GoToDefinitionBeside, true));
-    menu.extend(navigation.map(|kind| Item(LspNavigate(kind), true)));
+    menu.extend(navigation.map(|command| Item(command, true)));
     menu.push(Item(FindReferences, true));
     if selected {
         menu.push(Item(FindInFiles, true));

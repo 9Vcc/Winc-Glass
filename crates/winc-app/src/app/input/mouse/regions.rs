@@ -450,6 +450,24 @@ impl App {
         true
     }
 
+    /// 位置浮窗的标题行可拖动，书签的筛选输入框和标题栏按钮仍可点击。
+    pub(super) fn places_drag_at(&self, x: f32, y: f32) -> Option<(i8, i8)> {
+        let picker = &self.overlays.picker;
+        let places = picker.places().filter(|_| picker.open)?;
+        if let Some(edge) = self.places_edge(x, y) {
+            return Some(edge);
+        }
+        let bar = crate::app::workspace::picker::picker_parts(self, self.layout.picker).bar;
+        (bar.contains(x, y)
+            && !(places.kind == PlacesKind::Bookmarks && picker.input.view.area.contains(x, y))
+            && !self
+                .hits
+                .picker_parts
+                .iter()
+                .any(|(rect, _)| rect.contains(x, y)))
+        .then_some((0, 0))
+    }
+
     /// 是否已处理对快速打开面板的点击。
     ///
     /// 点在面板内交给面板处理；点在面板外则关闭面板，不会同时点到下方的内容。
@@ -459,10 +477,28 @@ impl App {
             return false;
         }
 
-        let rect = self.layout.picker;
-
-        if !rect.contains(x, y) {
+        if !self.over_picker(x, y) {
             self.close_picker();
+            return true;
+        }
+        self.set_focus(Focus::Picker);
+        let rect = self.layout.picker;
+        if let Some(edge) = self.places_drag_at(x, y) {
+            // 与终端列表一致，双击边缘恢复自动布局。
+            if edge != (0, 0) && self.click_count(x, y) == 2 {
+                self.overlays.picker.places_frame = None;
+                self.update_state(|state| state.panel_sizes.places = (0.0, 0.0));
+                self.relayout();
+                self.picker_reveal();
+                self.request_redraw();
+                return true;
+            }
+            self.pointer.drag = Drag::Floating {
+                panel: crate::app::workspace::floating::Panel::Places,
+                edge,
+                from: (x, y),
+                rect,
+            };
             return true;
         }
 
@@ -472,7 +508,6 @@ impl App {
             .iter()
             .find(|(r, _)| r.contains(x, y))
         {
-            self.set_focus(Focus::Picker);
             self.press_picker_part(part);
             return true;
         }
@@ -480,18 +515,9 @@ impl App {
         let parts = crate::app::workspace::picker::picker_parts(self, rect);
 
         if parts.bar.contains(x, y) {
-            self.set_focus(Focus::Picker);
-            // 位置浮窗中只有书签列表提供可点击的筛选框。
-            let picker = &self.overlays.picker;
-            if picker.places().is_none_or(|p| {
-                p.kind == PlacesKind::Bookmarks && picker.input.view.area.contains(x, y)
-            }) {
-                self.click_field(x, y);
-            }
+            self.click_field(x, y);
             return true;
         }
-
-        self.set_focus(Focus::Picker);
 
         if let Some(index) = parts.row_at(y, self.overlays.picker.scroll)
             && index < self.overlays.picker.hits.len()

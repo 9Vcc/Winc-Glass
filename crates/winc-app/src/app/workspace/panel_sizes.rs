@@ -1,4 +1,4 @@
-//! 侧栏、大纲、收缩栏、终端面板和插件面板的大小：拖动后记进状态文件，所有窗口和目录共用。
+//! 面板和位置浮窗的大小：拖动后记进状态文件，所有窗口和目录共用。
 
 use winc_config::State;
 
@@ -83,6 +83,18 @@ impl App {
                 self.update_state(move |state| state.panel_sizes.terminal_height = height);
             }
             Drag::TerminalListEdge { .. } => self.remember_terminal_list_width(),
+            Drag::Floating {
+                panel: super::floating::Panel::Places,
+                edge,
+                rect,
+                ..
+            } if edge != (0, 0) => {
+                let frame = self.layout.picker;
+                let size = (frame.w, frame.h);
+                if size != (rect.w, rect.h) {
+                    self.update_state(move |state| state.panel_sizes.places = size);
+                }
+            }
             _ => {}
         }
     }

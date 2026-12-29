@@ -431,6 +431,8 @@ pub enum MenuCommand {
     /// 打开光标处的链接。
     OpenLink,
     FindReferences,
+    /// 查看光标处符号的调用者及被调用者。
+    CallHierarchy,
     /// 有选区时在文件中查找选中的文字。
     FindInFiles,
     /// 在当前行添加书签。

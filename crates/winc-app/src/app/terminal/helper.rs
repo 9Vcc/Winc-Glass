@@ -364,10 +364,7 @@ impl App {
             return;
         };
         if let Some(config) = tab.run.clone() {
-            // 代码插件打开的程序由插件重新打开，标签留着供插件读取输出。
-            if !config.code {
-                self.start_run(config);
-            }
+            self.rerun_config(config);
             return;
         }
         let (cwd, name, old, shell) =

@@ -412,12 +412,12 @@ impl App {
     }
 
     /// 返回编辑区内容的总高度（逻辑像素），供滚动条使用：可滚动的距离加一屏高度。
-    pub(in crate::app) fn content_height(&self) -> f32 {
+    pub(crate) fn content_height(&self) -> f32 {
         scroll_content_height(
             self.max_scroll_line(),
             self.scroll_track().h,
             self.fonts.line_height,
-        )
+        ) + self.find_scroll_room()
     }
 
     /// 返回编辑区竖直滚动条的轨道，供绘制和点击共用。

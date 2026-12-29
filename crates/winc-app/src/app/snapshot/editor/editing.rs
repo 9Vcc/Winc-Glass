@@ -243,6 +243,30 @@ fn other_encodings_can_be_reopened_and_saved_from_the_status_bar() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 屏外的词只用于预填，第一次替换先定位。滚出查找条的留白后，点选仍命中正确的字符。
+#[test]
+fn find_does_not_replace_offscreen_or_shift_text_hits() {
+    let mut app = blank_app(false);
+    app.new_file();
+    app.run(Command::Insert("alpha\nbeta\n".repeat(100)));
+    app.select(0, 0);
+    app.set_active_scroll(30.0);
+    app.open_search(true);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.scroll_line, 30.0);
+    let (id, revision) = (doc.id, doc.revision);
+    app.bars.search.replacement = "gamma".into();
+    app.replace_current();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.revision, revision);
+    assert_eq!(doc.selection, Selection::new(0, 5));
+
+    app.scroll_editor_by_pixels(id, 0.0, 500.0);
+    let x = app.layout.text.x + app.text_pad();
+    let y = app.layout.search.bottom() + 1.5 * app.fonts.line_height;
+    assert_eq!(app.pos_at(x, y), Some(6));
+}
+
 /// 查找无结果时收起查找条选中的匹配，保留用户在正文中重新选中的同一段文字。
 #[test]
 fn failed_find_clears_only_the_find_bars_selection() {

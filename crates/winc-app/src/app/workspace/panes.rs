@@ -606,7 +606,7 @@ impl App {
             || self.popup().is_some()
             || self.overlays.has_dialog()
             || self.settings.open
-            || (self.overlays.picker.open && self.layout.picker.contains(x, y))
+            || self.over_picker(x, y)
             || (self.overlays.color_picker.as_ref()).is_some_and(|picker| {
                 let window = self.layout.window;
                 picker.parts(window.w, window.h).panel.contains(x, y)

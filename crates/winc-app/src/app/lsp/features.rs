@@ -88,6 +88,8 @@ pub(in crate::app) enum LspTaskStep {
 /// 收到应答后要执行的操作。
 #[derive(Clone)]
 pub(super) enum Feature {
+    /// 一次调用层级展开，切换方向或重新查询后丢弃旧树的结果。
+    Calls { tree: Rc<()>, node: usize },
     /// 语言服务器格式化或全文修复任务，携带 `FormatState` 分配的唯一序号。
     FormatTask {
         /// 任务在 `FormatState` 中的唯一标识。
@@ -180,6 +182,7 @@ impl Feature {
             Self::FormatTask { .. }
             | Self::ResolveCompletion(_)
             | Self::PullDiagnostics
+            | Self::Calls { .. }
             | Self::Plugin { .. } => {
                 return None;
             }
@@ -371,10 +374,13 @@ impl Pending {
         }
     }
 
-    /// 连接断开后，合并组和格式化任务需收尾，引用查询还可改问其他服务器。
+    /// 连接断开后，合并组、格式化任务和调用层级需收尾，引用查询还可改问其他服务器。
     pub(super) fn needs_disconnect(&self) -> bool {
         self.group.is_some()
-            || matches!(self.feature, Feature::FormatTask { .. })
+            || matches!(
+                self.feature,
+                Feature::FormatTask { .. } | Feature::Calls { .. }
+            )
             || self.reference_origin().is_some()
     }
 
@@ -911,6 +917,10 @@ impl App {
             result,
         } = part;
         let feature = match pending.feature {
+            Feature::Calls { tree, node } => {
+                self.calls_answered(&tree, node, wake, result);
+                return;
+            }
             Feature::ResolveInlay(spot) => {
                 if let Ok(Response::Interactive(InteractiveResponse::ResolvedInlay(hint))) = result
                 {
@@ -1062,6 +1072,7 @@ impl App {
         }
         match pending.feature {
             Feature::Navigate { .. }
+            | Feature::Calls { .. }
             | Feature::SemanticFull
             | Feature::SemanticRange(_)
             | Feature::Symbols
@@ -1158,6 +1169,7 @@ impl App {
                 | Response::References(places)
                 | Response::Interactive(InteractiveResponse::Locations(places)),
             ) => places.is_empty(),
+            Ok(Response::Interactive(InteractiveResponse::Calls(items))) => items.is_empty(),
             Ok(Response::Interactive(InteractiveResponse::TypeHierarchyItems(items))) => {
                 items.is_empty()
             }

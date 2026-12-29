@@ -838,6 +838,8 @@ impl App {
     fn on_key_search_dock(&mut self, key: &Key) {
         match key {
             Key::Named(NamedKey::Escape) => self.set_focus(Focus::Editor),
+            Key::Named(NamedKey::ArrowLeft) => self.toggle_call(Some(false)),
+            Key::Named(NamedKey::ArrowRight) => self.toggle_call(Some(true)),
             key => self.search_list_key(key),
         }
     }

@@ -4,6 +4,7 @@
 
 pub(in crate::app) mod actions;
 mod association;
+mod calls;
 pub(crate) mod card;
 pub(crate) mod catalog;
 mod commands;
@@ -318,6 +319,8 @@ pub(crate) struct Manager {
     references: navigation::ReferenceProgress,
     /// 正在后台读取预览行的定义或引用列表。
     previews: Option<navigation::PlacePreviews>,
+    /// 辅助栏中当前的调用层级。
+    calls: Option<calls::Tree>,
     /// 问题面板。
     pub(in crate::app) panel: problems::ProblemsPanel,
     /// 按插件清单检查的文档。

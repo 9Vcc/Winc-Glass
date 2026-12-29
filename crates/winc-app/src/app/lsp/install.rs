@@ -279,13 +279,8 @@ impl App {
             return;
         };
         self.start_run(RunEntry {
-            folder: install.dir,
-            config,
-            detected: false,
-            plugin: None,
-            debug: false,
-            code: false,
             install: Some(install.recipe.server),
+            ..RunEntry::new(install.dir, config)
         });
     }
 

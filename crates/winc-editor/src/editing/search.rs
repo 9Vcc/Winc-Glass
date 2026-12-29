@@ -854,9 +854,23 @@ impl Search {
             return None;
         };
 
+        Some(self.select_index(index))
+    }
+
+    /// 打开查找时只认已有的精确匹配，不绕回、不触发大文件匹配窗口的重载。
+    pub fn select_cached_match(&mut self, range: (usize, usize)) -> bool {
+        let Ok(index) = self.matches.binary_search(&range) else {
+            self.current = None;
+            return false;
+        };
+        self.select_index(index);
+        true
+    }
+
+    fn select_index(&mut self, index: usize) -> (usize, usize) {
         self.current = Some(self.base + index);
         self.current_range = self.matches[index];
-        Some(self.current_range)
+        self.current_range
     }
 
     /// 返回 `ranges`（按位置排序、互不重叠）中仍是匹配的位置及各自的替换文字，正则模式下已

@@ -37,15 +37,6 @@ pub(in crate::app::terminal) struct EnvWait {
     extra: Vec<(String, String)>,
 }
 
-/// 设置环境变量 `key`，替换已有的同名变量。Windows 上变量名不区分大小写。
-fn set_env(env: &mut Env, key: Vec<u8>, value: Vec<u8>) {
-    env.retain(|(old, _)| match cfg!(windows) {
-        true => !old.eq_ignore_ascii_case(&key),
-        false => *old != key,
-    });
-    env.push((key, value));
-}
-
 /// Windows 的程序 `name` 是否为带目录的相对路径。
 #[cfg(windows)]
 fn relative_program(name: &str) -> bool {
@@ -93,8 +84,7 @@ impl App {
             args: words.collect(),
             cwd: None,
             env: spec.env.clone(),
-            depends_on: Vec::new(),
-            depends_order: Default::default(),
+            ..RunConfig::default()
         };
         let launch = Launch {
             program: Some(config.command.clone().into_bytes()),
@@ -113,13 +103,8 @@ impl App {
         let instance = self.terminal.reserve_instance();
         let label = config.name.clone();
         let entry = RunEntry {
-            folder: spec.cwd,
-            config,
-            detected: false,
-            install: None,
-            plugin: None,
-            debug: false,
             code: true,
+            ..RunEntry::new(spec.cwd, config)
         };
         let start = RunStart {
             entry,
@@ -214,10 +199,15 @@ impl App {
             false,
         );
         for (key, value) in shell.vars_now().iter().flat_map(|vars| vars.iter()) {
-            set_env(&mut env, os_bytes(key), os_bytes(value));
+            set_env(&mut env, os_bytes(key), os_bytes(value), cfg!(windows));
         }
         for (key, value) in extra {
-            set_env(&mut env, key.into_bytes(), value.into_bytes());
+            set_env(
+                &mut env,
+                key.into_bytes(),
+                value.into_bytes(),
+                cfg!(windows),
+            );
         }
         env
     }

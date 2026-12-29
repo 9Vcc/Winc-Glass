@@ -270,12 +270,12 @@ impl Layout {
     /// 按当前窗格的编辑区和该文档的查找、替换行高放置查找条，右侧让出宽 `bar` 的滚动条。
     pub fn search_rect(editor: Rect, search_rows: (f32, f32), bar: f32) -> Rect {
         if search_rows.0 > 0.0 {
-            let w = SEARCH_WIDTH.min(editor.w - 48.0).max(0.0);
+            let w = SEARCH_WIDTH.min(editor.w - bar - 16.0).max(0.0);
             Rect::new(
                 editor.right() - bar - 8.0 - w,
                 editor.y + 8.0,
                 w,
-                search_rows.0 + search_rows.1,
+                search_rows.0 + search_rows.1 + SearchParts::toolbar_height(w),
             )
         } else {
             Rect::default()

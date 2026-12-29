@@ -137,7 +137,7 @@ impl App {
                 ScrollTarget::Dialog
             };
         }
-        let on_picker = self.overlays.picker.open && l.picker.contains(x, y);
+        let on_picker = self.over_picker(x, y);
         let on_search = self.search_dialog_part_at(x, y).is_some();
         let x = if self.in_merge_pane(x, y) {
             l.text.x

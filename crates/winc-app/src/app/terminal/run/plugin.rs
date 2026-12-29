@@ -330,13 +330,8 @@ impl App {
             .transpose()
             .map_err(|message| Halt::Failed(message.to_owned()))?;
         let entry = RunEntry {
-            folder,
-            config,
-            detected: false,
-            install: None,
             plugin: Some(Box::new(command.clone())),
-            debug: false,
-            code: false,
+            ..RunEntry::new(folder, config)
         };
         Ok((entry, background))
     }

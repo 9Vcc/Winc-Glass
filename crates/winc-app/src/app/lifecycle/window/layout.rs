@@ -181,6 +181,7 @@ impl App {
         self.place_preview_page();
         self.place_merge_panes();
         self.place_minimap();
+        self.place_find_gap(self.bars.find.top_gap);
     }
 
     /// 当前标签是终端或日志时，在标签栏右端留出「移至面板」按钮；终端自己的标签栏不绘制。
@@ -493,6 +494,8 @@ fn place_split_columns(l: &mut Layout, preview_left: bool, first: f32) {
         if l.search.h > 0.0 {
             // 编辑区右边缘不变，横向空间不足时收窄查找条。
             let search_width = l.search.w.min(width - l.scrollbar_hit() - 16.0);
+            l.search.h += winc_layout::SearchParts::toolbar_height(search_width)
+                - winc_layout::SearchParts::toolbar_height(l.search.w);
             l.search.x += l.search.w - search_width;
             l.search.w = search_width;
         }

@@ -22,13 +22,18 @@ pub const PICKER_ICON_X: f32 = 14.0;
 /// 输入框中输入的文字与结果行的名字在竖直方向上对齐。
 pub const PICKER_TEXT_X: f32 = 40.0;
 
-/// 结果列表最多同时显示的行数（行）；结果更多时滚动。
+/// 默认布局下结果列表最多同时显示的行数（行）；结果更多时滚动。
 pub const PICKER_MAX_ROWS: usize = 10;
 /// 位置浮窗的宽度（逻辑像素）：放得下文件名、行号和一行代码；窄窗口下随编辑区收窄。
 const PLACES_WIDTH: f32 = 720.0;
+/// 手动缩放时为标题、三条结果和路径底栏留出空间。
+pub(super) const PLACES_MIN_SIZE: (f32, f32) = (
+    360.0,
+    BAR_HEIGHT + 2.0 * PICKER_PAD + 3.0 * PICKER_ROW + PLACES_FOOTER,
+);
 /// 位置浮窗与名字所在行之间的间距（逻辑像素）。
 const PLACES_GAP: f32 = 4.0;
-/// 位置浮窗的代码预览最多、最少显示的行数（行），放不下最少的行数时不显示预览。
+/// 位置浮窗默认预览行数和最少行数；放不下最少的行数时不显示预览。
 const PREVIEW_LINES: (usize, usize) = (9, 3);
 /// 位置浮窗放不下全部条目和预览时，列表先保留的行数（行）。
 const PLACES_KEPT_ROWS: usize = 4;
@@ -266,6 +271,16 @@ impl App {
         self.hits.picker_parts.clear();
         self.overlays.picker.fold = None;
         self.overlays.picker.places_in = None;
+        self.overlays.picker.places_frame = None;
+        if matches!(
+            self.pointer.drag,
+            Drag::Floating {
+                panel: super::floating::Panel::Places,
+                ..
+            }
+        ) {
+            self.pointer.drag = Drag::None;
+        }
         if let PickerMode::Places(places) = std::mem::take(&mut self.overlays.picker.mode)
             && let Some(clock) = self.clock(POPUP_OUT)
         {
@@ -357,7 +372,7 @@ impl App {
     /// 左边缘比名字所在的列靠左 12 逻辑像素，使文件图标落在名字下方附近；下方放不下全部行、
     /// 上方空间更多时放在上方。列表下面是选中处的代码预览，空间不足时先减少预览的行数。
     ///
-    /// 左右不超出编辑区，名字不在屏幕上时贴着编辑区顶部居中。
+    /// 默认不超出编辑区，名字不在屏幕上时贴着编辑区顶部居中。手动调整过的浮窗只受窗口边界限制。
     pub(in crate::app) fn place_places(&mut self) {
         self.overlays.picker.places_bottom = None;
         self.overlays.picker.preview.1 = 0.0;
@@ -367,15 +382,18 @@ impl App {
             .places()
             .filter(|_| self.overlays.picker.open)
         else {
+            self.overlays.picker.places_frame = None;
             return;
         };
         let editor = self.layout.editor;
-        let w = PLACES_WIDTH.min(editor.w - 24.0).max(0.0);
+        let (width, height) = self.state.panel_sizes.places;
+        let saved = (width > 0.0 && height > 0.0).then_some((width, height));
+        let w = saved.map_or_else(|| PLACES_WIDTH.min(editor.w - 24.0).max(0.0), |s| s.0);
         let hits = self.overlays.picker.hits.len();
         let footer = if hits == 0 { 0.0 } else { PLACES_FOOTER };
         let chrome = BAR_HEIGHT + 2.0 * PICKER_PAD + footer;
         let fit = |space: f32| ((space - chrome) / PICKER_ROW).floor().max(0.0) as usize;
-        let wanted = hits.clamp(1, PICKER_MAX_ROWS);
+        let default_rows = hits.clamp(1, PICKER_MAX_ROWS);
         let line_h = self.fonts.line_height;
         let (most, least) = PREVIEW_LINES;
         let preview_h = |lines: usize| lines as f32 * line_h + 2.0 * PREVIEW_PAD;
@@ -390,8 +408,34 @@ impl App {
             ));
         let below = editor.bottom() - 8.0 - (top + line_h + PLACES_GAP);
         let above = top - PLACES_GAP - (editor.y + 8.0);
-        let up = fit(below - full) < wanted && above > below;
-        let space = if up { above } else { below };
+        let right = editor.right() - self.layout.scrollbar_hit() - 8.0;
+        let x = (x - 12.0).min(right - w).max(editor.x + 8.0).round();
+        let auto_height = chrome + default_rows as f32 * PICKER_ROW + full;
+        let up = below < saved.map_or(auto_height, |s| s.1) && above > below;
+        let y = if up {
+            top - PLACES_GAP
+        } else {
+            top + line_h + PLACES_GAP
+        };
+        // 记住的尺寸只在打开时用于定位。之后即使筛选到零条，也不改变用户摆好的位置和大小。
+        let frame = self
+            .overlays
+            .picker
+            .places_frame
+            .or_else(|| saved.map(|(w, h)| Rect::new(x, if up { y - h } else { y }, w, h)));
+        self.overlays.picker.places_frame = frame;
+        // 无匹配时移动或缩放过的浮窗可能只有一行提示高。恢复结果时不能让底栏挤掉列表。
+        let min_height = if hits == 0 { 0.0 } else { PLACES_MIN_SIZE.1 };
+        let frame =
+            frame.map(|r| super::floating::clamp_frame(r, self.places_bounds(), (0.0, min_height)));
+        let space = frame.map_or(if up { above } else { below }, |r| r.h);
+        // 放大后，额外的高度按一条结果、一行代码分配；结果不足时全部留给预览。
+        let extra = if frame.is_some() {
+            ((space - auto_height) / (PICKER_ROW + line_h)).max(0.0) as usize
+        } else {
+            0
+        };
+        let wanted = hits.clamp(1, PICKER_MAX_ROWS + extra);
         let kept = wanted.min(PLACES_KEPT_ROWS) as f32 * PICKER_ROW;
         let lines = ((space - chrome - kept - 2.0 * PREVIEW_PAD) / line_h).max(0.0) as usize;
         let preview = if hits > 0 && lines >= least {
@@ -400,17 +444,26 @@ impl App {
             0.0
         };
         let rows = wanted.min(fit(space - preview)).max(1);
-        let h = chrome + rows as f32 * PICKER_ROW + preview;
-        let right = editor.right() - self.layout.scrollbar_hit() - 8.0;
-        let x = (x - 12.0).min(right - w).max(editor.x + 8.0).round();
-        let y = if up {
-            self.overlays.picker.places_bottom = Some(top - PLACES_GAP);
-            top - PLACES_GAP - h
+        let list_h = rows as f32 * PICKER_ROW;
+        if let Some(frame) = frame {
+            self.layout.picker = frame;
+            let picker = &mut self.overlays.picker;
+            picker.places_bottom = up.then_some(frame.bottom());
+            if preview > 0.0 {
+                picker.preview.1 = (frame.h - chrome - list_h).max(0.0);
+            }
+            // 滚动范围按刚排好的高度计算，放大后列表末尾不留空行。
+            picker.height = None;
+            self.set_pane_scroll(
+                crate::app::scroll::ScrollTarget::Picker,
+                self.overlays.picker.scroll,
+            );
         } else {
-            top + line_h + PLACES_GAP
-        };
-        self.layout.picker = Rect::new(x, y.round(), w, h);
-        self.overlays.picker.preview.1 = preview;
+            let h = chrome + list_h + preview;
+            self.overlays.picker.places_bottom = up.then_some(y);
+            self.layout.picker = Rect::new(x, if up { y - h } else { y.round() }, w, h);
+            self.overlays.picker.preview.1 = preview;
+        }
     }
 
     /// 加载位置浮窗中选中处的预览，没有预览区时不加载。
@@ -424,7 +477,7 @@ impl App {
             return;
         };
         let (at, first) = ((place.path.clone(), place.line), picker.doc);
-        let count = ((height - 2.0 * PREVIEW_PAD) / self.fonts.line_height).round() as usize;
+        let count = ((height - 2.0 * PREVIEW_PAD) / self.fonts.line_height).ceil() as usize;
         let mut preview = std::mem::take(&mut self.overlays.picker.preview.0);
         self.load_preview(&mut preview, at, first, count);
         self.overlays.picker.preview.0 = preview;
@@ -1016,10 +1069,16 @@ pub(crate) fn picker_span(app: &App) -> f32 {
 /// 位置浮窗没有匹配项时只留一行提示。有匹配项时即使放不下预览，也要保留路径底栏。
 pub(crate) fn places_parts(card: Rect, hits: &[usize], preview: f32) -> PickerParts {
     if hits.is_empty() {
-        PickerParts::new(card)
-    } else {
-        PickerParts::places(card, preview)
+        return PickerParts::new(card);
     }
+    let mut parts = PickerParts::places(card, preview);
+    // 没有预览吸收零头时，仍按整行计算滚动范围，保证拖到底能完整显示最后一条。
+    if preview == 0.0 && parts.list.h >= PICKER_ROW {
+        let extra = parts.list.h % PICKER_ROW;
+        parts.list.y += (extra / 2.0).round();
+        parts.list.h -= extra;
+    }
+    parts
 }
 
 /// 返回卡片 `card` 的各部件。
@@ -1295,6 +1354,8 @@ pub struct Picker {
     ///
     /// 高度变化时底边保持不动、顶边移动；浮窗位于下方或未打开时为 `None`。
     pub(in crate::app) places_bottom: Option<f32>,
+    /// 本次打开期间固定的位置和大小。未拖动、没有记住的尺寸时随结果自动布局。
+    pub(in crate::app) places_frame: Option<Rect>,
     /// 位置浮窗中尚未累计满一行的滚轮滚动量（逻辑像素）；浮窗按整行滚动。
     pub(in crate::app) places_wheel: f32,
     /// 位置浮窗出现的动画（滑出并淡入）；动画结束后为 `None`。
@@ -1334,6 +1395,7 @@ impl Default for Picker {
             fold: None,
             card: Default::default(),
             places_bottom: None,
+            places_frame: None,
             places_wheel: 0.0,
             places_in: None,
             places_out: None,

@@ -64,6 +64,8 @@ pub(super) enum Goal {
     Symbol(NavigationKind),
     /// 直接查找引用，或在定义处查询其他用法。
     References,
+    /// 准备光标处的调用层级。
+    Calls,
 }
 
 /// 显示引用查询进度前的等待时间，避免快速返回的查询在状态栏闪现。
@@ -191,6 +193,17 @@ impl App {
         self.lsp_any(|caps| kind.supported(caps))
     }
 
+    /// 查看光标处方法的调用链。
+    pub(in crate::app) fn show_call_hierarchy(&mut self) {
+        if !self.lsp_request_places(Goal::Calls) {
+            self.hint_at_name(t!("editor-call-failed"));
+        }
+    }
+
+    pub(in crate::app) fn call_hierarchy_available(&self) -> bool {
+        self.lsp_any(|caps| caps.interactive.call_hierarchy)
+    }
+
     /// 向服务器查询光标处符号的位置，返回是否已发出请求。
     fn lsp_request_places(&mut self, goal: Goal) -> bool {
         use features::Feature;
@@ -204,8 +217,8 @@ impl App {
         let name = span.and_then(|(start, end)| doc.text_range(start, end));
         let name = match (goal, name) {
             (_, Some(name)) => name,
-            // 类型层次结构允许光标停在声明空白或符号上，由服务器在 `prepareTypeHierarchy` 中解析类型名。
-            (Goal::Symbol(NavigationKind::Supertypes), None) => String::new(),
+            // 查询层级时允许光标停在声明空白或符号上，由服务器解析名称。
+            (Goal::Symbol(NavigationKind::Supertypes) | Goal::Calls, None) => String::new(),
             (_, None) => return false,
         };
         let Some(origin) = self.navigation_here() else {
@@ -227,6 +240,11 @@ impl App {
                 }),
                 Goal::Definition | Goal::DefinitionBeside if caps.definition => {
                     Some(winc_lsp::Request::Definition(position))
+                }
+                Goal::Calls if caps.interactive.call_hierarchy => {
+                    Some(winc_lsp::Request::Interactive(
+                        winc_lsp::InteractiveRequest::PrepareCallHierarchy(position),
+                    ))
                 }
                 Goal::Symbol(NavigationKind::Supertypes) if caps.interactive.type_hierarchy => {
                     Some(winc_lsp::Request::Interactive(
@@ -256,6 +274,9 @@ impl App {
     ) {
         use winc_lsp::{InteractiveRequest, InteractiveResponse, Request, Response};
 
+        if goal == Goal::Calls {
+            return self.start_calls(wake, encoding, result);
+        }
         let mut locations = match result {
             Err(error) if goal == Goal::References => {
                 return self.hint_at_name(match error {
@@ -374,6 +395,7 @@ impl App {
             Goal::Symbol(NavigationKind::Declaration) => PlacesKind::Declarations,
             Goal::Symbol(NavigationKind::TypeDefinition) => PlacesKind::TypeDefinitions,
             Goal::References => PlacesKind::Usages,
+            Goal::Calls => unreachable!(),
         };
         if items.iter().all(|place| place.col.is_some()) {
             return self.list_lsp_places(kind, name, items, beside);

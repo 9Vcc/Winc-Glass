@@ -123,6 +123,13 @@ terminal-run-confirm-detected = Winc generated this command from the project’s
 terminal-run-confirm-command = Command: { $command }
 terminal-run-confirm-cwd = Working directory: { $cwd }
 terminal-run-confirm-env = Environment variable: { $variable }
+terminal-run-confirm-env-file = Environment file: { $path }
+terminal-run-env-file-remote = This remote connection cannot securely pass variables from “{ $path }”
+terminal-run-env-file-outside = The environment file “{ $path }” must be inside the project folder
+terminal-run-env-file-read = Cannot read environment file “{ $path }”: { $error }
+terminal-run-env-file-encoding = Save the environment file “{ $path }” as UTF-8
+terminal-run-env-file-invalid = Invalid line { $line } in “{ $path }”. Use KEY=VALUE
+terminal-run-config-gone = Run configuration “{ $name }” was not found
 terminal-run-confirm-action = Run
 terminal-python-confirm = Load this project’s Python environment in terminals?
 terminal-python-confirm-detail = The environment is at { $path }. Once loaded, its programs run ahead of system commands with the same name. Load it only if you trust this project.

@@ -447,6 +447,8 @@ impl App {
         settle(&mut self.git.commit.card.motion, |m| m.1);
         settle(&mut self.git.commit.undo.motion, |m| m.1);
         settle(&mut self.panels.global.field_motion, |m| m.2);
+        let find = &mut self.bars.find;
+        find.replace_fx.track(find.replace_open, None);
         settle(&mut self.panels.global.motion, |m| m.clock);
         settle(&mut self.motion.fold_motion, |m| m.clock);
         if let Some(motion) = &mut self.motion.caret_motion {
@@ -630,6 +632,7 @@ impl App {
             || self.panels.global.motion.is_some()
             || self.drag_autoscrolling()
             || self.panels.global.rows_moving()
+            || self.bars.find.replace_fx.moving()
             || self.motion.fold_motion.is_some()
             || self.motion.diff_fold.is_some()
             || self.git.combined.as_ref().is_some_and(|t| t.folding())

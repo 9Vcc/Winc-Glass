@@ -984,7 +984,7 @@ pub const TAB_INSET: f32 = (TOP_BAR - TAB_HEIGHT) / 2.0;
 pub const TAB_WIDTH_MAX: f32 = 180.0;
 /// 标签的最小宽度：文件名很短时也不窄于该宽度，留出足够的点击范围。
 pub const TAB_WIDTH_MIN: f32 = 80.0;
-/// 查找条、跳转条（单行）的高度。
+/// 跳转条和快速打开面板输入行的高度。
 pub const BAR_HEIGHT: f32 = 36.0;
 
 // 按钮尺寸：只有 `BUTTON`、`BUTTON_SMALL` 和 `TOGGLE_W`（宽度）三种，圆角均为 `RADIUS_ROW`。

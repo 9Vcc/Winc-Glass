@@ -760,6 +760,7 @@ pub(super) fn initialize(
         r#""diagnostic":{"dynamicRegistration":false,"relatedDocumentSupport":false},"#,
         r#""definition":{"linkSupport":true},"implementation":{"linkSupport":true},"#,
         r#""declaration":{"linkSupport":true},"typeDefinition":{"linkSupport":true},"typeHierarchy":{"dynamicRegistration":false},"#,
+        r#""callHierarchy":{"dynamicRegistration":false},"#,
         r#""documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"#,
         r#""foldingRange":{"lineFoldingOnly":true},"#,
         r#""rename":{"prepareSupport":true},"documentHighlight":{},"selectionRange":{},"linkedEditingRange":{},"#,

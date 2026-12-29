@@ -121,7 +121,54 @@ impl App {
     pub(in crate::app) fn set_active_scroll(&mut self, row: f64) {
         if let Some(doc) = self.editor.active_mut() {
             set_scroll_line(doc, row);
+            if row > 0.0 && self.bars.find.top_gap > 0.0 {
+                self.place_find_gap(0.0);
+            }
         }
+    }
+
+    /// 查找条从编辑区顶部实际遮住的高度。只为正文留出滚动余量，至少留一行可见。
+    pub(in crate::app) fn find_scroll_room(&self) -> f32 {
+        let l = &self.layout;
+        if l.search.h <= 0.0 || !self.find_in_text() || self.merge_panes_placed() {
+            return 0.0;
+        }
+        (l.search.bottom() - l.editor.y).clamp(0.0, (l.editor.h - self.fonts.line_height).max(0.0))
+    }
+
+    /// 只移动正文和行号的共同起点，查找条、缩略图和滚动条仍以完整编辑区为准。
+    pub(in crate::app) fn place_find_gap(&mut self, pixels: f32) {
+        if pixels <= 0.0 && self.bars.find.top_gap == 0.0 {
+            return;
+        }
+        let room = self.find_scroll_room();
+        let gap = if self.editor.active().is_some_and(|d| d.scroll_line > 0.0) {
+            0.0
+        } else {
+            pixels.clamp(0.0, room)
+        };
+        self.bars.find.top_gap = gap;
+        if room > 0.0 {
+            let l = &mut self.layout;
+            for area in [&mut l.text, &mut l.gutter] {
+                area.y = l.editor.y + gap;
+                area.h = l.editor.h - gap;
+            }
+        }
+    }
+
+    /// 行号为负的部分只在查找条打开时可用，文档自身始终从第零行起滚动。
+    pub(in crate::app) fn scroll_editor_to_row(&mut self, row: f64) {
+        self.set_active_scroll(row.max(0.0));
+        if row <= 0.0 {
+            self.place_find_gap((-row * f64::from(self.fonts.line_height)) as f32);
+        }
+    }
+
+    /// 滚动条的零点位于查找条留白的最上端。
+    pub(crate) fn editor_scroll_pixels(&self, line: f64) -> f32 {
+        (line * f64::from(self.fonts.line_height)) as f32 + self.find_scroll_room()
+            - self.bars.find.top_gap
     }
 
     /// 按滚轮或触控板的增量 `dx`、`dy`（逻辑像素，向右、向下滚动为负）滚动文档 `id`；`id` 不是
@@ -141,7 +188,7 @@ impl App {
         let Some(doc) = self.editor.active_mut().filter(|d| d.id == id) else {
             return;
         };
-        set_scroll_line(doc, doc.scroll_line - f64::from(dy / lh));
+        let row = doc.scroll_line - f64::from(dy + self.bars.find.top_gap) / f64::from(lh);
         if merge_side.is_none() {
             // 展开的超长行可达数千万像素宽，`f32` 在该处的间隔大于一次滚动的距离：没有体现在滚动
             // 位置上的部分留到下一次，不丢弃。
@@ -150,6 +197,9 @@ impl App {
             self.scroll.wheel.carry_x = x - f64::from(doc.scroll_x);
         }
         let wanted = doc.scroll_x;
+        if dy != 0.0 {
+            self.scroll_editor_to_row(row);
+        }
 
         self.clamp_scroll();
         // 到达两端后不再累计。
@@ -355,6 +405,11 @@ impl App {
             let spare = visible - top - (last - first + 1) as f64;
             let target = first as f64 - top - spare.max(0.0) * 0.5;
             self.set_active_scroll(target.clamp(0.0, self.max_scroll_line()));
+            // 文件开头无法继续上滚时，只补足仍被查找条挡住的部分。
+            if (first as f64) < covered {
+                let missing = (covered - first as f64) * f64::from(self.fonts.line_height);
+                self.place_find_gap(self.bars.find.top_gap + missing as f32);
+            }
         }
         self.clamp_scroll_x();
     }
@@ -366,22 +421,24 @@ impl App {
             return 0.0;
         }
         let text = self.layout.text;
-        let rows = ((bar.bottom() - text.y) / self.fonts.line_height).ceil() as usize;
+        let height = (bar.bottom() - text.y) / self.fonts.line_height;
+        let rows = height.ceil() as usize;
         let axis = self.metrics.text_x(text.x + self.text_pad() - doc.scroll_x);
         let tab_width = self.editor.active_tab_width();
         for row in first..(last + 1).min(first + rows) {
+            let overlap = f64::from(height) - (row - first) as f64;
             let (line, part) = doc.line_and_part(row);
             let col = if row == last {
                 doc.text().pos_to_line_col(end).1
             } else if part + 1 < doc.rows_of(line) {
                 // 匹配延伸到下一折行，当前段一直到达右边缘。
-                return rows as f64;
+                return overlap;
             } else {
                 doc.text().line_len(line)
             };
             let right = doc.x_in_row_units(line, col.min(doc.line_limit(line)), tab_width);
             if axis.x(right) > bar.x {
-                return rows as f64;
+                return overlap;
             }
         }
         0.0
@@ -463,8 +520,8 @@ impl App {
     /// 把当前文档的纵向滚动位置限制在有效范围内。
     fn clamp_scroll_y(&mut self) {
         let max_scroll = self.scroll_limit();
-        if let Some(doc) = self.editor.active_mut() {
-            set_scroll_line(doc, doc.scroll_line.clamp(0.0, max_scroll));
+        if let Some(doc) = self.editor.active() {
+            self.set_active_scroll(doc.scroll_line.clamp(0.0, max_scroll));
         }
     }
 

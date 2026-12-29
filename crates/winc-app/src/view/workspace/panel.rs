@@ -7,6 +7,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::{Focus, OutlineTarget, PickerPart, ResultRow, SearchHistorySource, SyncState};
+use crate::view::find_bar::{draw_expand_button, draw_history_button, draw_replace_button};
 use winc_layout::{
     PANEL_CHEVRON, PANEL_LEFT, PANEL_TEXT, PanelButton, PanelParts, PanelTool, RowAction,
     SearchButton, SidebarView, row_actions,
@@ -159,7 +160,6 @@ pub(super) fn draw_panel(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {
     // 绘制时继续使用折好的行。
     let wraps = {
         let parts = app.panel_parts();
-        let width = parts.query_text_area().w;
         let (query_focused, replace_focused) = (
             app.focus == Focus::GlobalQuery,
             app.focus == Focus::GlobalReplace,
@@ -167,8 +167,20 @@ pub(super) fn draw_panel(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {
         let mut query = std::mem::take(&mut app.panels.global.query);
         let mut replace = std::mem::take(&mut app.panels.global.replace);
         let wraps = (
-            wrap_ui_area(app, frame, width, &mut query, query_focused),
-            wrap_ui_area(app, frame, width, &mut replace, replace_focused),
+            wrap_ui_area(
+                app,
+                frame,
+                parts.query_text_area().w,
+                &mut query,
+                query_focused,
+            ),
+            wrap_ui_area(
+                app,
+                frame,
+                parts.replace_text_area().w,
+                &mut replace,
+                replace_focused,
+            ),
         );
         app.panels.global.query = query;
         app.panels.global.replace = replace;
@@ -258,27 +270,16 @@ fn draw_panel_inputs(
     let focused = app.focus == Focus::GlobalQuery;
     draw_field_box(app, frame, parts.query, focused, error);
 
-    // 输入框左端是展开替换的箭头。
-    draw_button(
+    draw_expand_button(
         frame,
         p,
         parts.expand,
         panel,
+        g.replace_share(),
+        true,
         hovered(PanelButton::Expand),
-        false,
     );
-    // 箭头按替换行展开的比例从朝右旋转到朝下。
-    let turned = g.replace_share() * FRAC_PI_2;
-    icons::chevron_turned(
-        frame,
-        center(parts.expand),
-        6.5,
-        turned,
-        p.text_muted,
-        panel,
-    );
-
-    crate::view::find_bar::draw_history_button(
+    draw_history_button(
         app,
         frame,
         parts.history,
@@ -342,10 +343,7 @@ fn draw_panel_inputs(
             frame.with_opacity(g.replace_share(), |frame| {
                 let focused = app.focus == Focus::GlobalReplace;
                 draw_field_box(app, frame, parts.replace, focused, false);
-                let area = lines(
-                    PanelParts::text_area(parts.replace, parts.replace_all.x),
-                    replace_h,
-                );
+                let area = lines(parts.replace_text_area(), replace_h);
                 let c = frame.within(parts.replace, |frame| {
                     draw_ui_area(
                         app,
@@ -358,21 +356,15 @@ fn draw_panel_inputs(
                     )
                 });
 
-                // 全部替换：图标按钮，与上一行的正则开关在水平方向上对齐；没有结果时置灰。
-                let button = parts.replace_all;
-                let enabled = g.engine.total() > 0;
-
-                draw_button(
+                draw_replace_button(
                     frame,
                     p,
-                    button,
+                    parts.replace_all,
                     panel,
-                    enabled && hovered(PanelButton::ReplaceAll),
-                    false,
+                    SearchButton::ReplaceAll,
+                    g.engine.total() > 0,
+                    hovered(PanelButton::ReplaceAll),
                 );
-
-                let color = if enabled { p.text_muted } else { p.text_dim };
-                icons::replace_all(frame, center(button), color, panel);
                 c
             })
         });

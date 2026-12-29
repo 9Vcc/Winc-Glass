@@ -150,7 +150,10 @@ impl App {
         }
         let was_scrollbar = matches!(self.pointer.drag, Drag::Scrollbar { .. });
         let was_slider = matches!(self.pointer.drag, Drag::Slider(_));
-        let was_diff_split = matches!(self.pointer.drag, Drag::DiffSplit { .. });
+        let was_split = matches!(
+            self.pointer.drag,
+            Drag::DiffSplit { .. } | Drag::CallDivider { .. }
+        );
         let was_divider = matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -199,14 +202,11 @@ impl App {
             self.save_config();
         }
         // 拖动分隔条期间不重新断行（`sync_wrap`）；松开后重绘，重绘前的布局按最终宽度断行。
-        if was_divider {
+        // 松开分栏后也要重绘，去掉拖动时的强调色竖线。
+        if was_divider || was_split {
             self.request_redraw();
         }
-        // 松开连接带后重绘，去掉拖动时的强调色竖线。
-        if was_diff_split {
-            self.request_redraw();
-        }
-        if was_scrollbar || was_slider || was_tab || was_block || was_diff_split {
+        if was_scrollbar || was_slider || was_tab || was_block || was_split {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
@@ -222,7 +222,7 @@ impl App {
             || self.popup().is_some()
             || self.overlays.form_dialog.is_some()
             || self.settings.open
-            || (self.overlays.picker.open && self.layout.picker.contains(x, y))
+            || self.over_picker(x, y)
     }
 
     /// 处理窗口的滚轮事件：按住主修饰键时调整字号（见 [`Self::wheel_zoom`]），否则滚动。

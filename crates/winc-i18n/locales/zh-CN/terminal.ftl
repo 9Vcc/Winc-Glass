@@ -107,6 +107,13 @@ terminal-run-confirm-detected = 此命令由 Winc 根据项目文件生成，将
 terminal-run-confirm-command = 命令：{ $command }
 terminal-run-confirm-cwd = 工作目录：{ $cwd }
 terminal-run-confirm-env = 环境变量：{ $variable }
+terminal-run-confirm-env-file = 环境文件：{ $path }
+terminal-run-env-file-remote = 当前远程连接无法安全传递环境文件「{ $path }」中的变量
+terminal-run-env-file-outside = 环境文件「{ $path }」必须在项目目录内
+terminal-run-env-file-read = 无法读取环境文件「{ $path }」：{ $error }
+terminal-run-env-file-encoding = 请将环境文件「{ $path }」保存为 UTF-8
+terminal-run-env-file-invalid = 环境文件「{ $path }」第 { $line } 行格式有误，请使用 KEY=VALUE
+terminal-run-config-gone = 找不到运行配置「{ $name }」
 terminal-run-confirm-action = 运行
 terminal-python-confirm = 要为终端加载此项目的 Python 环境吗？
 terminal-python-confirm-detail = 环境位于 { $path }。加载后，其中的程序会先于系统中的同名命令运行。请仅在信任此项目时加载。
