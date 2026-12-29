@@ -651,7 +651,7 @@ pub(in crate::view) fn draw_code_from(
         };
         let slot = x_of(at + width) - x_of(at);
         let at = (x_of(at), baseline);
-        let font = (token_font(kind, size, italic_comments), cell, slot);
+        let font = (token_font(p, kind, size, italic_comments), cell, slot);
         joined = col + draw_grid_char(frame, font, at, (&chars, col), color, area);
     }
 }

@@ -20,6 +20,7 @@ config-custom-theme-built-in-id = The file name is the ID of a built-in theme; i
 config-custom-theme-root-not-object = The top level of the theme file should be an object; ignored
 config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
 config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
+config-custom-theme-invalid-style = { $name } should be italic, bold, bold italic, or plain; ignored
 
 ## 运行配置（.winc/run.json）。
 

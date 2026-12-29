@@ -34,6 +34,7 @@ mod dialog;
 mod diff;
 mod drag;
 mod editor;
+pub(crate) use editor::glyphs::resolved_token_style;
 mod fields;
 mod find_bar;
 mod git;
