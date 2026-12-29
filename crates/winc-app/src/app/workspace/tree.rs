@@ -171,7 +171,7 @@ impl App {
         let Some(session) = self.current_session() else {
             return;
         };
-        let sections = session.sections.clone();
+        let (sections, panel) = (session.sections.clone(), session.panel.clone());
         let (hidden, outline_open) = (session.sidebar_hidden, session.outline_open);
         if hidden {
             self.panels.sidebar.visible = false;
@@ -179,6 +179,7 @@ impl App {
         }
         self.panels.outline.restore(outline_open);
         self.panels.sections.restore(&sections);
+        self.restore_panel_session(panel);
     }
 
     /// 焦点是否在侧栏里（文件树、搜索面板、提交视图或插件的侧栏页面）。

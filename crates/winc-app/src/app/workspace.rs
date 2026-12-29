@@ -155,6 +155,8 @@ pub(crate) struct Panels {
     pub open_editors: open_editors::OpenEditorsState,
     /// 大纲下面的插件收缩栏。
     pub(crate) sections: crate::app::plugins::section_pages::Sections,
+    /// 目录现场中记录的插件面板页面，提供它的插件可用时展开。显示过面板页面后为 `None`。
+    pub(crate) saved_panel: Option<winc_config::SessionSection>,
     /// 状态文件中的大小已经改变，等拖动结束后采用。
     pub(in crate::app) sizes_due: bool,
 }

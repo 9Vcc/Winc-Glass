@@ -181,6 +181,7 @@ impl App {
                 outline: OutlineState::default(),
                 open_editors: Default::default(),
                 sections: Default::default(),
+                saved_panel: None,
                 sizes_due: false,
             },
             scroll: crate::app::scroll::ScrollState {

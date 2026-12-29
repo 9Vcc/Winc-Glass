@@ -361,6 +361,8 @@ pub struct Session {
     pub outline_open: bool,
     /// 文件树下方展开着的插件收缩栏。
     pub sections: Vec<SessionSection>,
+    /// 插件面板中展开着的页面，`None` 表示面板收起。
+    pub panel: Option<SessionSection>,
     /// 左侧文件树上方的「已打开的编辑器」面板是否显示；默认关闭。
     pub open_editors: bool,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。

@@ -8,7 +8,7 @@ use super::chosen::{chosen_json, read_chosen};
 use super::file_pages::{page_tabs_json, read_page_tabs};
 use super::places::read_views;
 use super::repositories::read_repositories;
-use super::sections::{read_sections, sections_json};
+use super::sections::{SessionSection, read_sections, sections_json};
 use super::terminal::read_terminal_groups;
 use super::{
     Json, SearchSession, Session, Tab, TerminalSession, panes_json, read_panes, repositories_json,
@@ -152,6 +152,9 @@ pub(super) fn session_json(session: &Session) -> Json {
     }
     if !session.sections.is_empty() {
         items.push(("sections", sections_json(&session.sections)));
+    }
+    if let Some(panel) = &session.panel {
+        items.push(("pluginPanel", Json::object(panel.fields())));
     }
     if session.open_editors {
         items.push(("openEditors", Json::Bool(true)));
@@ -413,6 +416,7 @@ pub(super) fn read_session(
         sidebar_hidden: (s.get("sidebarHidden").and_then(Json::as_bool)).unwrap_or(standalone),
         outline_open: (s.get("outlineOpen").and_then(Json::as_bool)).unwrap_or(false),
         sections: read_sections(s.get("sections")),
+        panel: s.get("pluginPanel").and_then(SessionSection::read),
         open_editors: (s.get("openEditors").and_then(Json::as_bool)).unwrap_or(false),
         window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
         panes: s.get("panes").and_then(read_panes),
