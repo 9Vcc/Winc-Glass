@@ -936,13 +936,23 @@ impl Screen<'_> {
     fn draw_selections(&self, frame: &mut Frame<'_>) {
         let row_y = |line: usize| self.row_y(line);
         let line_y = |line: usize| self.line_y(line);
+        let palette = &self.app.palette;
+        let normal = SelectionStyle::Fill(if self.app.editor_focused() {
+            palette.selection
+        } else {
+            palette.selection_inactive
+        });
+        // Vim 普通模式只把光标移到匹配起点，侧栏高亮仍用完整的匹配范围。
+        let (selection, style) = match self.app.result_match() {
+            Some(hit) => (hit, SelectionStyle::Fill(palette.search_current)),
+            None => (self.selection, normal),
+        };
         // 当前查找匹配已经用独立的高亮底色和描边标出；主选区恰好等于该匹配时不重复画选区，
         // 避免蓝色选区底色与暖色高亮叠加发脏，以及选区上下边缘从圆角高亮后方露出。
         let primary = (!self.show_matches
             || !self.extra.is_empty()
-            || self.app.bars.search.current_match()
-                != Some((self.selection.from(), self.selection.to())))
-        .then_some(&self.selection);
+            || self.app.bars.search.current_match() != Some((selection.from(), selection.to())))
+        .then_some(selection);
         // 按住修饰键时鼠标下的链接：下划线。
         let link = (self.app.pointer.link.as_ref())
             .filter(|link| {
@@ -952,11 +962,11 @@ impl Screen<'_> {
             .map(|link| {
                 (
                     Selection::new(link.from, link.to),
-                    Some(self.app.palette.text),
+                    SelectionStyle::Underline(palette.text),
                 )
             });
         let mut held = None;
-        let mut draw = |marked: (Selection, Option<Color>), held: &mut Option<WrappedLine>| {
+        let mut draw = |marked: (Selection, SelectionStyle), held: &mut Option<WrappedLine>| {
             if marked.0.is_empty() {
                 return;
             }
@@ -968,8 +978,8 @@ impl Screen<'_> {
                 draw_selection(app, frame, marked, segments, columns, origin_x, &row_y);
             }
         };
-        if let Some(&selection) = primary {
-            draw((selection, None), &mut held);
+        if let Some(selection) = primary {
+            draw((selection, style), &mut held);
         }
         let mut rest = self.extra;
         while let Some(first) = rest.first() {
@@ -985,10 +995,10 @@ impl Screen<'_> {
                 run = &run[..run.partition_point(|s| s.from() < shown.end)];
             }
             for &selection in run {
-                draw((selection, None), &mut held);
+                draw((selection, normal), &mut held);
             }
         }
-        for marked in (self.yanked.map(|s| (s, None)).into_iter()).chain(link) {
+        for marked in (self.yanked.map(|s| (s, normal)).into_iter()).chain(link) {
             draw(marked, &mut held);
         }
     }

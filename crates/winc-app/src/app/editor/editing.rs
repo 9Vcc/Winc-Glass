@@ -241,6 +241,7 @@ impl App {
         );
         let active = self.editor.active().map(|d| d.id);
         let mut changed = false;
+        let mut reveal = None;
         let mut redraw = false;
         let mut next_jobs = Vec::new();
         for (id, result) in results {
@@ -250,6 +251,17 @@ impl App {
             let place = TopRow::of(doc);
             match doc.finish_wrap(result) {
                 winc_editor::FinishWrap::Live => {
+                    // 断行前只排了视口附近的文字，屏外匹配的显示行可能已改变。
+                    if let Some((hit, scroll)) =
+                        self.caches.wrap_match.take_if(|(hit, _)| hit.doc == id)
+                        && Some(id) == active
+                        && hit.current(doc)
+                        && doc.scroll_line == scroll
+                        && (hit.source == find::MatchSource::Find
+                            || self.panels.global.revealed_match() == Some(&hit))
+                    {
+                        reveal = Some(hit.range);
+                    }
                     place.restore(doc, true);
                     changed |= Some(id) == active;
                     redraw = true;
@@ -271,6 +283,9 @@ impl App {
             self.caches.sticky_cache.clear();
             self.motion.fold_motion = None;
             self.clamp_scroll();
+            if let Some(range) = reveal {
+                self.scroll_to_match(range);
+            }
         }
         if redraw {
             self.request_redraw();
@@ -1023,24 +1038,18 @@ impl App {
 
     /// 把当前文档的选区设为从 `from` 到 `to`（字符偏移），并滚动到光标。
     pub(in crate::app) fn select(&mut self, from: usize, to: usize) {
-        if let Some(doc) = self.editor.active_mut() {
-            doc.selection = Selection::new(from, to);
-            doc.goal_cell = None;
-        }
-
+        self.place_selection(Selection::new(from, to));
         self.ensure_caret_visible();
-        self.reset_blink();
-        self.request_redraw();
     }
 
-    /// 选中跳转到的目标 `from..to`（搜索结果的匹配、定义处的名字）。
-    ///
-    /// Vim 模式中（插入模式除外）只把光标放在起点：选区会使 Vim 层进入可视模式，跳转之后应当
-    /// 停在原来的模式，与 Vim 中跳到匹配处相同。
-    pub(in crate::app) fn select_target(&mut self, from: usize, to: usize) {
-        let to = if self.vim_outside_insert() { from } else { to };
-        self.select(from, to);
-        self.reveal_in_preview(from);
+    /// 更新选区和光标。查找跳转按整段匹配定位，其他操作按光标定位。
+    pub(super) fn place_selection(&mut self, selection: Selection) {
+        if let Some(doc) = self.editor.active_mut() {
+            doc.selection = selection;
+            doc.goal_cell = None;
+        }
+        self.reset_blink();
+        self.request_redraw();
     }
 }
 

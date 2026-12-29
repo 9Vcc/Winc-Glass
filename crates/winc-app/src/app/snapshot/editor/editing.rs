@@ -243,6 +243,35 @@ fn other_encodings_can_be_reopened_and_saved_from_the_status_bar() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 查找无结果时收起查找条选中的匹配，保留用户在正文中重新选中的同一段文字。
+#[test]
+fn failed_find_clears_only_the_find_bars_selection() {
+    let mut app = blank_app(false);
+    app.new_file();
+    app.run(Command::Insert(" a a".into()));
+    app.select(0, 0);
+    app.open_find(false, false);
+    app.edit_field(|field| field.insert("a"));
+    app.edit_field(|field| field.insert("x"));
+    assert_eq!(app.editor.active().unwrap().selection, Selection::point(1));
+
+    // 查找条仍开着，在正文中查找下一处，再用方向键收起并重新选中它。
+    app.open_search(false);
+    app.set_focus(Focus::Editor);
+    app.find_again(false);
+    app.run(Command::MoveLeft {
+        word: false,
+        extend: false,
+    });
+    app.run(Command::MoveRight {
+        word: false,
+        extend: true,
+    });
+    app.open_search(false);
+    app.edit_field(|field| field.insert("missing"));
+    assert_eq!(app.editor.active().unwrap().selection, Selection::new(3, 4));
+}
+
 #[test]
 fn zero_width_find_advances_after_replace_and_selects_carets() {
     let dir = sample_folder("zero-width-find");

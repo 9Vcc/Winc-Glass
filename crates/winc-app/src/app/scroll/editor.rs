@@ -307,13 +307,13 @@ impl App {
     /// 直接滚动到指定位置，未指定时显示选区的光标端。返回目标所在的显示行。
     pub(in crate::app) fn reveal_position(&mut self, position: Option<usize>) -> Option<f64> {
         let doc = self.editor.active_mut()?;
-        let caret = position.unwrap_or(doc.selection.head);
-        if position.is_none() {
-            doc.reveal(doc.selection.anchor);
+        let range = position.map_or(doc.selection, Selection::point);
+        if !range.is_empty() {
+            doc.reveal(range.anchor);
         }
-        doc.reveal(caret);
-        let (line, col) = doc.text().pos_to_line_col(caret);
-        let row = doc.row_at(caret) as f64;
+        doc.reveal(range.head);
+        let line = doc.text().line_of(range.head);
+        let row = doc.row_at(range.head) as f64;
         let mut scroll = doc.scroll_line;
         let visible = self.visible_lines();
         let centered = self.markdown_typewriter() && self.scroll.keyed;
@@ -323,15 +323,6 @@ impl App {
             1.0
         };
         let visible = visible as f64;
-        let width = self.layout.text.w;
-        let pad = self.text_pad();
-        let cell = self.metrics.cell;
-        let tab_width = self.editor.active_tab_width();
-        let max_scroll = self.max_scroll_line();
-        let bar = self.layout.scrollbar_hit();
-
-        let doc = self.editor.active_mut()?;
-
         if centered {
             scroll = (row + 0.5 - visible / 2.0).max(0.0);
         } else if visible < 3.0 {
@@ -341,47 +332,105 @@ impl App {
         } else if row > scroll + visible - 2.0 {
             scroll = (row - visible + 2.0).max(0.0);
         }
-        set_scroll_line(doc, scroll.clamp(0.0, max_scroll.max(row)));
+        self.set_active_scroll(scroll.clamp(0.0, self.max_scroll_line().max(row)));
+        self.scroll_selection_x(range);
+        self.clamp_scroll_x();
+        Some(row)
+    }
 
+    /// 按匹配首尾的显示行居中。能放下时完整显示，过高时优先露出开头。
+    pub(in crate::app) fn scroll_to_match(&mut self, range: Selection) {
+        self.scroll_selection_x(range);
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let first = doc.row_at(range.from());
+        let last = doc.row_at(range.to());
+        let line = doc.text().line_of(range.from());
+        let visible = self.visible_lines() as f64;
+        let scroll = doc.scroll_line;
+        let covered = self.match_overlap(doc, range.to(), first, last);
+        let top = covered.max(self.sticky_depth(line) as f64);
+        if (first as f64) < scroll + top.max(1.0) || last as f64 > scroll + visible - 2.0 {
+            let spare = visible - top - (last - first + 1) as f64;
+            let target = first as f64 - top - spare.max(0.0) * 0.5;
+            self.set_active_scroll(target.clamp(0.0, self.max_scroll_line()));
+        }
+        self.clamp_scroll_x();
+    }
+
+    /// 返回查找条遮挡的高度（显示行）。跨行匹配的末段可能很短，检查查找条下方的每一段。
+    fn match_overlap(&self, doc: &Document, end: usize, first: usize, last: usize) -> f64 {
+        let bar = self.layout.search;
+        if bar.h <= 0.0 {
+            return 0.0;
+        }
+        let text = self.layout.text;
+        let rows = ((bar.bottom() - text.y) / self.fonts.line_height).ceil() as usize;
+        let axis = self.metrics.text_x(text.x + self.text_pad() - doc.scroll_x);
+        let tab_width = self.editor.active_tab_width();
+        for row in first..(last + 1).min(first + rows) {
+            let (line, part) = doc.line_and_part(row);
+            let col = if row == last {
+                doc.text().pos_to_line_col(end).1
+            } else if part + 1 < doc.rows_of(line) {
+                // 匹配延伸到下一折行，当前段一直到达右边缘。
+                return rows as f64;
+            } else {
+                doc.text().line_len(line)
+            };
+            let right = doc.x_in_row_units(line, col.min(doc.line_limit(line)), tab_width);
+            if axis.x(right) > bar.x {
+                return rows as f64;
+            }
+        }
+        0.0
+    }
+
+    /// 横向显示选区。调用方确定纵向位置后，再按最终视口中的行宽限制滚动量。
+    fn scroll_selection_x(&mut self, range: Selection) {
+        let width = self.layout.text.w;
+        let pad = self.text_pad();
+        let cell = self.metrics.cell;
+        let tab_width = self.editor.active_tab_width();
+        let bar = self.layout.scrollbar_hit();
+        let Some(doc) = self.editor.active_mut() else {
+            return;
+        };
         if doc.is_wrapping() {
             doc.scroll_x = 0.0;
-            return Some(row);
+            return;
         }
+        // Vim 普通模式的光标停在匹配起点，整段放不下时优先露出这一端。
+        let (head, anchor) = if range.anchor == doc.selection.head {
+            (range.anchor, range.head)
+        } else {
+            (range.head, range.anchor)
+        };
+        let (line, col) = doc.text().pos_to_line_col(head);
         // 按列对齐的 CSV 先计算并记录当前版本的列信息，之后的换算和绘制都使用该结果。
         doc.columns(tab_width);
-        // 不换行时每行只显示前 `MAX_LINE_CHARS` 个字符；光标超出时滚动到显示部分的末尾，
-        // 避免文本区滚动到没有内容的位置。
-        let col = col.min(doc.line_limit(line));
-        let caret_x = self
-            .metrics
-            .text_x(0.0)
-            .x(doc.col_to_x(line, col, tab_width));
+        // 截断行只滚动到显示部分的末尾，避免视口移到空白处。
+        let limit = doc.line_limit(line);
+        let axis = self.metrics.text_x(0.0);
+        let x = |col: usize| axis.x(doc.col_to_x(line, col.min(limit), tab_width));
+        let caret_x = x(col);
         let room = (width - pad - bar).max(0.0);
         let margin = (cell * 4.0).min(room / 2.0);
         let right = room - margin;
 
-        // 单行非空选区放得进视口时，同时保证起止两端可见，避免跳转匹配时左侧开头被裁切。
-        let span = if position.is_none() && doc.selection.anchor != doc.selection.head {
-            let (anchor_line, anchor_col) = doc.text().pos_to_line_col(doc.selection.anchor);
+        // 单行选区能放进视口时，两端都要可见。
+        let (mut need_left, mut need_right) = (caret_x, caret_x);
+        if !range.is_empty() {
+            let (anchor_line, col) = doc.text().pos_to_line_col(anchor);
             if anchor_line == line {
-                let anchor_col = anchor_col.min(doc.line_limit(line));
-                let anchor_x = self
-                    .metrics
-                    .text_x(0.0)
-                    .x(doc.col_to_x(line, anchor_col, tab_width));
-                let (left_x, right_x) = if anchor_x <= caret_x {
-                    (anchor_x, caret_x)
-                } else {
-                    (caret_x, anchor_x)
-                };
-                (right_x - left_x <= right - margin).then_some((left_x, right_x))
-            } else {
-                None
+                let anchor_x = x(col);
+                if (anchor_x - caret_x).abs() <= right - margin {
+                    need_left = anchor_x.min(caret_x);
+                    need_right = anchor_x.max(caret_x);
+                }
             }
-        } else {
-            None
-        };
-        let (need_left, need_right) = span.unwrap_or((caret_x, caret_x));
+        }
 
         if need_left < doc.scroll_x + margin {
             doc.scroll_x = (need_left - margin).max(0.0);
@@ -396,8 +445,6 @@ impl App {
             // 起止两端放不进剩下的宽度时，以左端为准。
             doc.scroll_x = (need_right - right).min(need_left - margin).max(0.0);
         }
-        self.clamp_scroll_x();
-        Some(row)
     }
 
     /// 把当前文档的纵向和横向滚动位置限制在有效范围内；纵向上限见 [`Self::scroll_limit`]。
