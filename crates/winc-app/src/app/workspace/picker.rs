@@ -196,7 +196,8 @@ impl App {
     /// 选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板仍然
     /// 列出最近打开的文件。
     fn picker_seed(&self) -> Option<String> {
-        if self.focus != Focus::Editor {
+        // Helix 键位的移动命令也产生选区，这样的选区不作为查询。
+        if self.focus != Focus::Editor || self.vim_helix_commands() {
             return None;
         }
         // Markdown 预览只取选区，没有选区时 `search_seed` 返回 `None`。

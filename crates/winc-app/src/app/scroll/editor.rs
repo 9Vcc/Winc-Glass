@@ -254,7 +254,7 @@ impl App {
     pub(in crate::app) fn ensure_caret_visible(&mut self) {
         let before = self.editor.active().map(|d| d.scroll_line);
         let typewriter = self.markdown_typewriter() && self.scroll.keyed;
-        self.reveal_position(self.vim_linewise_caret());
+        self.reveal_position(self.vim_scroll_caret());
         if let Some(before) = before {
             let min = if typewriter {
                 TYPEWRITER_MIN
@@ -268,7 +268,7 @@ impl App {
     /// 把光标所在行滚到编辑区的中间，光标位置不变；光标在折叠的块内时先展开。
     pub(in crate::app) fn recenter_caret(&mut self) {
         let before = self.editor.active().map(|doc| doc.scroll_line);
-        let Some(row) = self.reveal_position(self.vim_linewise_caret()) else {
+        let Some(row) = self.reveal_position(self.vim_scroll_caret()) else {
             return;
         };
         let visible = self.visible_lines() as f64;

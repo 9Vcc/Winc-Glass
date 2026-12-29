@@ -471,6 +471,7 @@ const UPDATE: &[Field] = &[
 /// `vim` 一节。
 const VIM: &[Field] = &[
     bool_field!("enabled", vim_enabled),
+    bool_field!("helix", vim_helix),
     Field {
         key: "clipboard",
         hint: Hint::String,

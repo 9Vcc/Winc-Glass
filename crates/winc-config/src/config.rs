@@ -376,6 +376,8 @@ pub struct Config {
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。
     pub vim_enabled: Option<bool>,
+    /// Vim 模式是否改用 Helix 键位（先选择、后操作），默认为否。
+    pub vim_helix: Option<bool>,
     /// Vim 模式下无名寄存器与系统剪贴板的同步方式；未设置时只有 `"+`、`"*` 使用系统剪贴板。
     pub vim_clipboard: Option<VimClipboard>,
     /// Vim 模式下 `/`、`?` 是否使用查找条，默认为否（使用 Vim 的查找输入条）。

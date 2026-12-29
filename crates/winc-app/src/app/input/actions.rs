@@ -417,7 +417,7 @@ impl App {
             }
             DuplicateLineOrSelection => editing(self, Command::Duplicate),
             JoinLines => editing(self, Command::JoinLines),
-            ExpandSelection => editing(self, Command::ExpandSelection),
+            ExpandSelection => self.expand_selection(),
             ShrinkSelection => editing(self, Command::ShrinkSelection),
             SelectLine => editing(self, Command::SelectLine),
             AddCursorAbove => self.add_cursor_vertically(false),

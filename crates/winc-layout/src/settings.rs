@@ -120,6 +120,8 @@ pub enum Setting {
     SmoothCaret,
     /// Vim 模式。
     VimMode,
+    /// Vim 模式改用 Helix 键位。
+    VimHelix,
     /// Vim 模式下无名寄存器与系统剪贴板的同步方式。
     VimClipboard,
     /// Vim 模式下 `/`、`?` 使用查找条。

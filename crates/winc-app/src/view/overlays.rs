@@ -73,9 +73,9 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("git-changelist-rename-hint").to_owned(),
             ),
             // Vim 模式的命令行与查找画在状态栏所在的一行，不经此处。
-            crate::app::PromptKind::VimSearch { .. } | crate::app::PromptKind::VimCommand => {
-                ("", "", String::new())
-            }
+            crate::app::PromptKind::VimSearch { .. }
+            | crate::app::PromptKind::VimCommand
+            | crate::app::PromptKind::VimFilter(_) => ("", "", String::new()),
         };
         // 右侧的说明最多占一半宽度，保证输入框留有空间。
         let (size, max) = (app.fonts.ui_small, bar.w / 2.0);
