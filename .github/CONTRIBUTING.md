@@ -90,6 +90,16 @@ include the results in the pull request.
 - Write comments in a formal, neutral style, wrapped at 100 columns. Describe what the code does and
   why, not how it changed over time.
 
+## AI Assistance
+
+AI-assisted contributions are welcome. We do not discourage using AI tools, as long as you review,
+understand, test, and take full responsibility for every change you submit.
+
+- Do not add AI models, assistants, or bots as Git commit co-authors (for example, `Co-Authored-By:`
+  trailers pointing to AI tools or models).
+- If you used AI assistance, you must fill in the **AI Model** and **AI Harness** fields in the pull
+  request template.
+
 ## Commit Messages
 
 Write every commit subject, and every pull request title, in the form `type: subject`:
@@ -101,6 +111,7 @@ Write every commit subject, and every pull request title, in the form `type: sub
   digits, spaces, and ASCII punctuation such as `,` `.` `;` `(` `)` `"`. Non-ASCII characters,
   such as CJK text, full-width punctuation, or emoji, are rejected.
 - The body, if any, is free-form. Explain why the change is needed, and wrap it at 72 columns.
+- Do not include AI `Co-Authored-By:` trailers in commit messages.
 
 Examples:
 

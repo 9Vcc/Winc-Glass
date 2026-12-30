@@ -28,6 +28,14 @@
 
 <!-- For visible changes, add before and after screenshots. Delete this section otherwise. -->
 
+## AI assistance
+
+<!-- If AI assistance was used, you must provide the information below. Do not list AI tools as
+     commit co-authors (`Co-Authored-By`). Delete this section otherwise. -->
+
+- AI Model:
+- AI Harness:
+
 ## Checklist
 
 - [ ] The change is focused and does not include unrelated refactoring or formatting.
