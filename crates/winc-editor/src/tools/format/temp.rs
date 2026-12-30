@@ -10,11 +10,11 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::{Plan, command::Hint};
+use super::{FormatError, MAX_OUTPUT, Plan, command::Hint, temp_file_failed};
 
 /// 已创建的临时文件，丢弃时删除；运行成功、失败、超时和取消都不留下文件。
 pub(super) struct TempFile {
@@ -40,6 +40,9 @@ impl TempFile {
         }
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
+        // 副本包含尚未保存的内容。共享目录里也不能让其他用户在写入期间读到它。
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
         loop {
             let name = format!(
                 ".winc-format-{}-{}{extension}",
@@ -47,7 +50,7 @@ impl TempFile {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             );
             let path = dir.join(name);
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            match options.open(&path) {
                 Ok(mut created) => {
                     let temp = TempFile { path };
                     write(&mut created)?;
@@ -64,9 +67,32 @@ impl TempFile {
         &self.path
     }
 
-    /// 读出工具改写后的内容。
-    pub fn read(&self) -> io::Result<Vec<u8>> {
-        fs::read(&self.path)
+    /// 普通文档的文件输出和标准输出共用上限。大文档另走流式读取。
+    pub fn read(&self, tool: &str) -> Result<Vec<u8>, FormatError> {
+        self.read_limited(MAX_OUTPUT).map_err(|e| {
+            if e.kind() == io::ErrorKind::FileTooLarge {
+                super::output_too_large(tool, MAX_OUTPUT as u64)
+            } else {
+                temp_file_failed(&e)
+            }
+        })
+    }
+
+    fn read_limited(&self, limit: usize) -> io::Result<Vec<u8>> {
+        let mut file = self.open()?;
+        let len = file.metadata()?.len();
+        if len > limit as u64 {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        // 查询长度后文件仍可能增长，读满时再探测一个字节，不能把前缀当成结果。
+        let mut bytes = Vec::with_capacity(len as usize);
+        Read::by_ref(&mut file)
+            .take(limit as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() == limit && file.read(&mut [0])? != 0 {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(bytes)
     }
 
     /// 打开临时文件以流式读取。
@@ -79,4 +105,22 @@ impl Drop for TempFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
     }
+}
+
+#[test]
+fn a_file_result_at_the_limit_is_complete_or_rejected() {
+    let dir = crate::test_util::scratch("format-output-limit");
+    let plan = Plan::new(
+        winc_syntax::find("python").unwrap(),
+        &dir.join("a.py"),
+        Some(&dir),
+        Some("./fmt"),
+    )
+    .unwrap();
+    let file = TempFile::create(&plan, "a\nb\n").unwrap();
+    assert_eq!(file.read_limited(4).unwrap(), b"a\nb\n");
+    assert_eq!(
+        file.read_limited(3).unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
 }

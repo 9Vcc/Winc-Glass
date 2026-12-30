@@ -1021,14 +1021,19 @@ impl App {
                 }
                 None => {
                     let tab_width = self.editor.tab_width;
-                    if let Some(doc) = self.editor.document_mut(id)
+                    let applied = if let Some(doc) = self.editor.document_mut(id)
                         && doc.revision == revision
+                        && doc.can_format_large()
+                        && !doc.in_provisional()
                     {
                         doc.line_ending = line_ending;
                         if let Some(to_tabs) = use_indent {
                             doc.use_indent(to_tabs, tab_width);
                         }
-                    }
+                        true
+                    } else {
+                        false
+                    };
                     self.relayout();
                     self.request_redraw();
                     if transform {
@@ -1037,7 +1042,7 @@ impl App {
                         }
                         return;
                     }
-                    (true, 0, t!("format-json-builtin").to_owned())
+                    (applied, 0, t!("format-json-builtin").to_owned())
                 }
             },
             _ => return,

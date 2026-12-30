@@ -231,6 +231,8 @@ pub enum MenuCommand {
     GroupFolder(usize, usize),
     /// 用系统为该类文件设置的默认应用打开；目录在系统文件管理器中打开。
     OpenWithDefaultApp,
+    /// 从文件树按页查看远端文件，不先以文本打开。
+    BrowseRemoteText,
     /// 在系统文件管理器中显示。
     Reveal,
     OpenInTerminal,

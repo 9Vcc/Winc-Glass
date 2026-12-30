@@ -473,27 +473,7 @@ fn draw_summary(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
     } else if searching && total == 0 {
         (t!("workspace-search-searching").to_owned(), p.text_dim)
     } else {
-        // 截断了、有行因正则回溯过多而放弃查找，或远端没能搜完：计数是下限。
-        let more = if engine.is_truncated() || engine.gave_up() || engine.remote_failed() {
-            "+"
-        } else {
-            ""
-        };
-        let text = if searching {
-            t!(
-                "workspace-search-summary-searching",
-                files = files,
-                total = total,
-                more = more
-            )
-        } else {
-            t!(
-                "workspace-search-summary",
-                files = files,
-                total = total,
-                more = more
-            )
-        };
+        let text = crate::app::GlobalSearch::summary(engine, files, total, searching);
         // 没有语义引用能力时按名字搜索，结果中也可能包含同名的其他符号。
         let text = if g.saved_options.is_some() {
             t!("workspace-search-text-matches", summary = text.as_str())
@@ -528,6 +508,16 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
             (area, sidebar_span(app)),
             t!("workspace-search-remote-failed"),
             Some(t!("workspace-search-remote-failed-hint")),
+        );
+        return;
+    }
+    if app.no_search_results() && app.panels.global.engine.skipped_files() {
+        draw_empty_state(
+            app,
+            frame,
+            (area, sidebar_span(app)),
+            t!("workspace-search-skipped-files"),
+            None,
         );
         return;
     }

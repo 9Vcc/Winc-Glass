@@ -44,6 +44,11 @@ pub enum PlaceholderAction {
     OpenAsText,
     /// 按十六进制查看文件的字节。
     ShowHex,
+    /// 按页浏览远端 UTF-8 文本及切换页面。
+    BrowseText,
+    PreviousPage,
+    NextPage,
+    GoToOffset,
     /// 读取失败时重试。
     Retry,
     /// 用系统默认应用打开。
@@ -271,16 +276,37 @@ impl App {
     /// 从窗口外（命令行、文件管理器、程序坞、拖入、「打开」面板）或最近列表打开了文件
     /// `path`：立即记入最近打开的文件。目录不记，设置中停用了记录最近打开的文件时也不记。
     pub(crate) fn note_opened_file(&mut self, path: &Path) {
+        if let Some((path, time)) = self.recent_opened_path(path) {
+            self.update_state(move |state| state.remember_file(&path, time));
+        }
+    }
+
+    /// 启动后显示第一个文件，最后记入使它排在最前。整批只复制一次现场并同步一次系统最近列表。
+    pub(crate) fn note_launch_files(&mut self, files: &[PathBuf]) {
+        let entries: Vec<_> = files
+            .iter()
+            .rev()
+            .filter_map(|p| self.recent_opened_path(p))
+            .collect();
+        if !entries.is_empty() {
+            self.update_state(move |state| state.remember_files(&entries));
+        }
+    }
+
+    fn recent_opened_path(&mut self, path: &Path) -> Option<(PathBuf, u64)> {
         if !self.records_recent_files() {
-            return;
+            return None;
         }
         let path = self.editor.document_path(path);
-        if self.ignores_recent_remote(&path) || self.is_folder(&path) || !self.may_be_file(&path) {
-            return;
+        // 本机 is_file 已经排除目录。远端对未知路径仍按原规则查询，避免把目录记成文件。
+        if self.ignores_recent_remote(&path)
+            || (winc_backend::is_remote(&path) && self.is_folder(&path))
+            || !self.may_be_file(&path)
+        {
+            return None;
         }
         (self.history.pending_recent).retain(|(file, _)| *file != path);
-        let time = super::recent::recent_time();
-        self.update_state(move |state| state.remember_file(&path, time));
+        Some((path, super::recent::recent_time()))
     }
 
     /// 在预览标签中打开文件 `path`。
@@ -459,7 +485,7 @@ impl App {
         });
     }
 
-    fn open_text_tab(
+    pub(in crate::app) fn open_text_tab(
         &mut self,
         preview: bool,
         opened: Option<winc_editor::Opened>,
@@ -508,6 +534,7 @@ impl App {
             self.tabs.preview = Some(id);
         }
         if let Some(opened) = opened
+            && !self.editor.active().is_some_and(|d| d.recovery_pending())
             && let Some(job) = self.editor.active.and_then(|at| self.editor.begin_load(at))
         {
             self.accept_loaded_file(id, job.with_opened(opened));
@@ -766,6 +793,10 @@ impl App {
         match action {
             PlaceholderAction::ShowSource => self.toggle_preview(),
             PlaceholderAction::ShowHex => self.show_hex(),
+            PlaceholderAction::BrowseText => self.browse_text(),
+            PlaceholderAction::PreviousPage => self.turn_text_page(false),
+            PlaceholderAction::NextPage => self.turn_text_page(true),
+            PlaceholderAction::GoToOffset => self.open_goto_offset(),
             PlaceholderAction::OpenAsText | PlaceholderAction::Retry => {
                 let as_text = action == PlaceholderAction::OpenAsText;
                 // 读好后由 `poll_loads` 换入标签并提示只读的原因。
@@ -1443,7 +1474,7 @@ impl App {
         self.disk
             .file_work
             .deferred
-            .retain(|&(doc, quiet, _)| doc != id || !quiet);
+            .retain(|&(doc, quiet, ..)| doc != id || !quiet);
         if self.format.auto_saving(id) {
             self.cancel_format(id);
         }
@@ -1479,6 +1510,7 @@ impl App {
             };
             // 处于临时编辑中（就地重命名）的内容在结束时撤回，不写入文件。
             let candidate = doc.is_dirty()
+                && !doc.recovery_failed()
                 && doc.title.is_none()
                 && !self.discarding_document(id)
                 && doc.unwritable_reason().is_none()
@@ -1536,6 +1568,11 @@ impl App {
     pub(in crate::app) fn check_disk(&mut self) {
         self.check_remote(None);
         self.sync_documents(|_| true);
+        if !self.panels.global.engine.sessions_current() {
+            self.files_changed_under_results();
+        } else if !self.search_dialog.engine.sessions_current() {
+            self.search_dialog.outdated = true;
+        }
         let reading = self.git_rediscover();
         self.restart_exited_watcher();
         self.check_user_config();

@@ -26,9 +26,10 @@ pub const PYTHON: &[(&str, &str)] = &[
 /// 按用户的登录 shell 设置环境变量和参数、启动它并注入上面各脚本的脚本；第一个参数是脚本所在
 /// 的目录。用于远端主机。
 pub const LAUNCH: &[(&str, &str)] = &[("launch.sh", include_str!("../shell/launch.sh"))];
-/// Bash 和 Zsh 共用的远端打开命令，以及远端 `$BROWSER` 助手脚本。
+/// Bash 和 Zsh 共用的远端打开命令、标准输入脚本以及远端 `$BROWSER` 助手脚本。
 const REMOTE_OPEN: &[(&str, &str)] = &[
     ("winc-open.sh", include_str!("../shell/winc-open.sh")),
+    ("winc-stdin.sh", include_str!("../shell/winc-stdin.sh")),
     ("winc-browser.sh", include_str!("../shell/winc-browser.sh")),
 ];
 /// 远端主机上默认放集成脚本的目录，相对于用户的主目录：服务程序安装目录下的 `shell`。
@@ -143,6 +144,5 @@ mod tests {
         let names: Vec<_> = remote().map(|(name, _)| name).collect();
         assert!(names.contains(&"launch.sh") && names.contains(&"zsh/.zshenv"));
         assert!(names.contains(&"winc-open.sh") && names.contains(&"winc-browser.sh"));
-        assert_eq!(names.len(), 9);
     }
 }

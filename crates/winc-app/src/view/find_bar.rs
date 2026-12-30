@@ -131,7 +131,9 @@ struct MatchCount {
 fn match_count(app: &App, frame: &mut Frame<'_>, available: f32) -> MatchCount {
     let p = &*app.palette;
     let search = &app.bars.search;
-    let (matches, current, searching, incomplete, invalid) = if app.table_find_active() {
+    let (matches, current, searching, incomplete, invalid) = if app.find_pending() {
+        (0, None, true, false, false)
+    } else if app.table_find_active() {
         let table = &app.preview.table_search;
         (
             table.total(),

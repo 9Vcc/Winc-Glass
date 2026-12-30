@@ -612,6 +612,9 @@ impl App {
             self.extra_folders()
         };
         self.search_dialog.engine.set_extra_folders(extra);
+        self.search_dialog
+            .engine
+            .set_unsaved_large(&self.editor.documents);
         if query.text.is_empty()
             || open
                 .as_ref()

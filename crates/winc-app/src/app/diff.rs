@@ -614,7 +614,7 @@ impl App {
             None if open => self.editor.open_document_pending(path),
             None => return None,
         };
-        if winc_backend::is_remote(path) {
+        if winc_backend::is_remote(path) || self.editor.documents[index].recovery_pending() {
             self.load_in_background(index);
         } else {
             self.editor.load(index);

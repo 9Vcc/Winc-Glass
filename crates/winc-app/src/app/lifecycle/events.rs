@@ -18,14 +18,18 @@ impl ApplicationHandler<UserEvent> for App {
         if self.window.handle.is_some() {
             return;
         }
+        let startup_trace = self.frame.bench.startup_trace();
+        startup_trace("resume");
 
         // 背景图层在创建窗口的同时生成，第一帧绘制时通常已经就绪。窗口大小按上次的估计，
         // 缩放系数按主屏幕的估计，图层的大小允许与实际所需的有出入。
         let expected =
             (self.state.window).map_or((DEFAULT_WIDTH, DEFAULT_HEIGHT), |w| (w.width, w.height));
-        let screen = event_loop.primary_monitor();
-        let scale = screen.map_or(1.0, |screen| screen.scale_factor() as f32);
-        self.request_wallpaper(((expected.0 as f32, expected.1 as f32), scale));
+        self.request_wallpaper(|| {
+            let screen = event_loop.primary_monitor();
+            let scale = screen.map_or(1.0, |screen| screen.scale_factor() as f32);
+            ((expected.0 as f32, expected.1 as f32), scale)
+        });
 
         let (title, saved, frame, width, height, min_w, min_h) = if self.is_settings_window() {
             let zoom = self.zoom();
@@ -111,6 +115,7 @@ impl ApplicationHandler<UserEvent> for App {
             attributes = attributes.with_drag_and_drop(false);
         }
 
+        startup_trace("before_window");
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(e) => {
@@ -120,6 +125,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
         };
 
+        startup_trace("window_created");
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
         {
@@ -202,6 +208,7 @@ impl ApplicationHandler<UserEvent> for App {
         let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
+        startup_trace("renderer_ready");
         self.sync_acrylic();
         // 同步快捷方式的 `System.AppUserModel.ID`，并清理旧版自定义图标残留。
         if let Some(dir) = self.store.state_path.as_deref().and_then(Path::parent) {
@@ -254,10 +261,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.clamp_scroll();
 
         // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
+        startup_trace("before_first_draw");
         self.redraw();
         self.sync_window_input();
 
         window.set_visible(true);
+        startup_trace("window_shown");
         // X11 上有的窗口管理器忽略窗口显示之前的最大化请求，显示之后再请求一次。
         #[cfg(all(unix, not(target_os = "macos")))]
         if frame.is_some_and(|(frame, _)| frame.maximized) {
@@ -300,6 +309,7 @@ impl App {
 
     /// 处理窗口事件 `event`。
     fn handle_window_event(&mut self, event: WindowEvent) {
+
         if matches!(
             event,
             WindowEvent::KeyboardInput { .. }
@@ -365,11 +375,15 @@ impl App {
                 if rescaled {
                     self.measure_fonts();
                 }
-                let next_w = self
+                let next_size = self
                     .frame
                     .renderer
                     .as_ref()
-                    .map_or(prev_w, |renderer| renderer.logical_size().0);
+                    .map_or((prev_w, self.layout.window.h), |renderer| {
+                        renderer.logical_size()
+                    });
+                let next_w = next_size.0;
+
                 self.note_window_resize(prev_w, next_w, Instant::now());
                 self.sync_fullscreen();
                 self.sync_window_corners();
@@ -623,6 +637,25 @@ impl App {
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
     pub(in crate::app) fn handle_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::Loaded => {
+                // 已经显示只读开头时，全文就绪的通知可能在两次进度更新之间到达。
+                // 只在同一标签确实完成交接时直接画一帧，避免再等一轮窗口调度。
+                let visible = self.disk.loads.drew_prefix;
+                self.poll_loads();
+                if let Some(id) = visible
+                    && self.frame.presented >= 2
+                    && self.frame.dirty
+                    && self
+                        .editor
+                        .active()
+                        .is_some_and(|d| d.id == id && !d.is_pending())
+                    && !self.unseen()
+                    && !self.waits_for_callback()
+                {
+                    self.disk.loads.held = false;
+                    self.redraw();
+                }
+            }
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::FontSamplesRead => self.request_redraw(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
@@ -693,11 +726,11 @@ impl App {
             | UserEvent::TabsResolved(..)
             | UserEvent::TabsPrepared
             | UserEvent::Saved
-            | UserEvent::Loaded
             | UserEvent::HexCopied
             | UserEvent::Counted
             | UserEvent::BackedUp
             | UserEvent::Replaced
+            | UserEvent::FindReplaced
             | UserEvent::SearchExported
             | UserEvent::Wrapped
             | UserEvent::Compared
@@ -736,6 +769,10 @@ impl App {
             UserEvent::ReplaceAllConfirmed(version, replacement) => {
                 self.replace_all_confirmed(version, replacement)
             }
+            UserEvent::FindReplaceConfirmed(confirmation) => {
+                self.replace_find_confirmed(Some(&confirmation))
+            }
+            UserEvent::JsonConfirmed(confirmation) => self.json_confirmed(&confirmation),
             UserEvent::ClearListedBookmarks(first, digest) => {
                 self.clear_listed_bookmarks(first, digest)
             }
@@ -766,6 +803,7 @@ impl App {
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
             UserEvent::ClearRecent => self.clear_recent(),
             UserEvent::RecentChecked(change) => self.change_recent(change),
+
             UserEvent::StateStored(request, state, lsp_ticket) => {
                 self.state_stored(request, *state, lsp_ticket);
             }
@@ -940,7 +978,7 @@ impl App {
                 self.formatter_ready();
             }
             UserEvent::ToolsProbed => self.tools_probed(),
-            UserEvent::StdinRead => self.poll_stdin(),
+            UserEvent::StdinRead(id) => self.poll_stdin(id),
             UserEvent::ReopenEncoding(id, encoding) => self.reopen_with_encoding(id, encoding),
             UserEvent::ShowHex(id) => self.show_hex_now(id),
             UserEvent::ImageReady => self.poll_images(),
@@ -1207,6 +1245,7 @@ impl App {
 
     /// 在事件循环结束前收尾：等待后台保存完成，停止格式化，补写同意退出后的修改，记录会话状态。
     pub(crate) fn prepare_exit(&mut self) {
+        self.preserve_prefixes(None);
         self.overlays.picker.source = None;
         self.stop_code_plugins();
         self.wait_for_saves();

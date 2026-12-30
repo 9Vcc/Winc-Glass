@@ -20,7 +20,7 @@ struct ClosedHistory {
     /// 关闭时一次估算快照与撤销历史的占用，淘汰记录时无需再遍历文本块。
     bytes: usize,
     history: History,
-    replaced: Vec<(u64, Content)>,
+    replaced: Vec<replaced::Snapshot>,
 }
 
 impl ClosedHistories {

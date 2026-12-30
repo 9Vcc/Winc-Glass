@@ -599,7 +599,7 @@ impl App {
         }
         // 切换标签的路径很多，个别没经过 `activate_tab` 的也在绘制之前开始读（见
         // `Document::pending`）。
-        self.load_active_in_background();
+        self.load_before_frame();
         // 当前标签在读：先不画，屏幕上留着上一帧，读好了或到时再画（见 `App::holding_frame`）。
         if self.holding_frame(Instant::now()).is_some() {
             self.disk.loads.held = true;
@@ -618,10 +618,13 @@ impl App {
         };
         let started = Instant::now();
         self.declare_base(&mut renderer);
+        self.disk.loads.drew_prefix = None;
         let drawn = self.draw_scrolled(&mut renderer);
+        let prefix = self.disk.loads.drew_prefix.is_some();
         let elapsed = started.elapsed();
         self.frame.renderer = Some(renderer);
         if !drawn {
+            self.disk.loads.drew_prefix = None;
             self.frame.frame_log.frame_skipped();
             self.retry_frame(started);
             return;
@@ -661,7 +664,10 @@ impl App {
         let table = self.table_find_subject()
             && (self.bars.find.open || self.preview.table_search.has_pending());
         self.frame.dirty |= self.caches.highlight_pending
-            || (searching && !table && !self.bars.search.is_complete())
+            || (searching
+                && !table
+                && !self.bars.search.is_complete()
+                && !self.editor.active().is_some_and(|doc| doc.is_pending()))
             || self.table_find_scanning();
         // 终端查找同样按时间片进行：这一帧之后再找一个时间片，没找完就马上绘制下一帧。
         self.frame.dirty |= self.terminal_find_tick();
@@ -672,8 +678,11 @@ impl App {
         self.after_terminal_frame();
         self.frame.presented += 1;
 
-        let loading = self.editor.active().is_some_and(|d| d.is_pending());
-        let next = (self.frame.bench).on_present(self.frame.presented, elapsed, loading);
+        let document = self.editor.active();
+        let next = self
+            .frame
+            .bench
+            .on_present(self.frame.presented, elapsed, document, prefix);
         match next {
             Next::Continue => {}
             // 应用层看到以后结束事件循环（测量时只有一个窗口）。

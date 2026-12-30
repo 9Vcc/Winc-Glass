@@ -537,11 +537,8 @@ fn growing_files_only_read_what_was_added() {
 }
 
 /// 文件被重命名替换且新内容只是在原内容后追加时，文档记录的文件来源随之更新。
-#[cfg(unix)]
 #[test]
 fn appended_replacement_file_updates_the_recorded_source() {
-    use std::os::unix::fs::MetadataExt;
-
     let dir = scratch("append-replaced");
     let path = dir.join("a.txt");
     fs::write(&path, "first\n").unwrap();
@@ -557,12 +554,31 @@ fn appended_replacement_file_updates_the_recorded_source() {
     fs::rename(&temporary, &path).unwrap();
     assert_eq!(doc.sync_with_disk().unwrap(), DiskChange::Appended);
     assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "first\nsecond\n");
-    let current = fs::metadata(&path).unwrap();
-    assert_eq!(
-        doc.file_source(),
-        Some((path.as_path(), Some((current.dev(), current.ino()))))
-    );
+    let current = winc_backend::fs::metadata(&path).unwrap();
+    assert_eq!(doc.file_source(), Some((path.as_path(), current.identity)));
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn saving_a_growing_large_file_does_not_discard_an_incomplete_character() {
+    use std::io::Write;
+
+    let dir = scratch("append-incomplete");
+    let path = dir.join("notes.log");
+    fs::write(&path, "a\n").unwrap();
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    let large = LargeText::open(fs::File::open(&path).unwrap()).unwrap();
+    doc.text = Content::Large(Box::new(large));
+    let mut out = fs::File::options().append(true).open(&path).unwrap();
+    out.write_all(b"b\n\xe4\xb8").unwrap();
+    drop(out);
+    assert_eq!(doc.sync_with_disk().unwrap(), DiskChange::Appended);
+    assert_eq!(doc.text_range(0, 20).unwrap(), "a\nb\n");
+    doc.execute(Command::Insert("edit".into()), 10, 4);
+    assert!(!doc.can_save_quietly());
+    assert!(doc.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"a\nb\n\xe4\xb8");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -599,7 +615,118 @@ fn a_background_save_does_not_mark_a_later_conversion_as_saved() {
     assert!(doc.apply_formatted_large(doc.revision, converted, LineEnding::CrLf));
     doc.finish_save(job.run()).unwrap();
     assert!(doc.is_dirty());
+    doc.execute(Command::Undo, 10, 4);
+    assert!(!doc.is_dirty());
+    assert_eq!(doc.line_ending, LineEnding::Lf);
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), "a\nb\n");
+    doc.execute(Command::Redo, 10, 4);
+    assert!(doc.is_dirty());
+    assert_eq!(doc.line_ending, LineEnding::CrLf);
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), "a\r\nb\r\n");
     fs::remove_all(&dir).unwrap();
+}
+
+#[test]
+fn repeated_large_conversions_keep_one_disk_snapshot_and_intervening_edits() {
+    let dir = scratch("format-undo-budget");
+    let path = dir.join("lines.txt");
+    fs::write(&path, "a\nb\n").unwrap();
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    let large = LargeText::open(fs::File::open(&path).unwrap()).unwrap();
+    doc.text = Content::Large(Box::new(large));
+    let convert = |doc: &mut Document, ending| {
+        let text = doc
+            .large_format_source()
+            .unwrap()
+            .convert_line_endings(ending, &Default::default())
+            .unwrap()
+            .unwrap();
+        assert!(doc.apply_formatted_large(doc.revision, text, ending));
+    };
+    convert(&mut doc, LineEnding::CrLf);
+    doc.history.mark_saved();
+    doc.execute(Command::Insert("x".into()), 10, 4);
+    doc.set_selections(vec![Selection::point(0), Selection::point(1)], 1);
+    convert(&mut doc, LineEnding::Lf);
+    assert_eq!(doc.replaced.len(), 1);
+    assert!(!doc.has_cursors());
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), "xa\r\nb\r\n");
+    assert_eq!(doc.selection, Selection::point(1));
+    assert!(doc.has_cursors());
+    doc.execute(Command::Undo, 10, 4);
+    assert!(!doc.is_dirty());
+    assert!(doc.history.upcoming().0.is_none());
+    // 在旧结果仍可重做时另起一次转换，不保留已分叉的结果。
+    convert(&mut doc, LineEnding::Lf);
+    assert_eq!(doc.replaced.len(), 1);
+    assert!(doc.history.upcoming().1.is_none());
+    doc.execute(Command::Undo, 10, 4);
+    assert!(!doc.is_dirty());
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), "a\r\nb\r\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn undo_refuses_a_truncated_large_format_source_without_moving_history() {
+    let dir = scratch("format-undo-truncated");
+    let path = dir.join("lines.txt");
+    fs::write(&path, "a\nb\n").unwrap();
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    let large = LargeText::open(fs::File::open(&path).unwrap()).unwrap();
+    doc.text = Content::Large(Box::new(large));
+    let converted = doc
+        .large_format_source()
+        .unwrap()
+        .convert_line_endings(LineEnding::CrLf, &Default::default())
+        .unwrap()
+        .unwrap();
+    assert!(doc.apply_formatted_large(doc.revision, converted, LineEnding::CrLf));
+    let version = doc.history.version();
+    fs::write(&path, "z").unwrap();
+    assert!(doc.edit_blocked(&Command::Undo).is_some());
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.history.version(), version);
+    assert!(doc.is_dirty());
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), "a\r\nb\r\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn streaming_format_can_restore_a_readonly_long_line_and_redo_it() {
+    let dir = scratch("format-undo-long-line");
+    let path = dir.join("array.json");
+    let source = "[1,2,3,4,5,6,7,8]";
+    fs::write(&path, source).unwrap();
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    let large = LargeText::open_with_cap(fs::File::open(&path).unwrap(), 12).unwrap();
+    doc.text = Content::Large(Box::new(large));
+    doc.readonly = true;
+    doc.selection = Selection::point(3);
+    let (pretty, _) = doc
+        .large_format_source()
+        .unwrap()
+        .format_json("  ", "\n", &Default::default())
+        .unwrap()
+        .unwrap();
+    assert!(doc.apply_formatted_large(doc.revision, pretty, LineEnding::Lf));
+    assert!(doc.readonly_reason().is_none());
+    doc.execute(Command::Undo, 10, 4);
+    assert!(doc.is_overlong_large_only());
+    assert_eq!(doc.selection, Selection::point(3));
+    assert_eq!(doc.text.substring(0, doc.text.end_pos()), source);
+    assert!(!doc.is_dirty());
+    doc.execute(Command::Insert("x".into()), 10, 4);
+    assert!(!doc.is_dirty());
+    doc.set_all_locked(true);
+    doc.execute(Command::Redo, 10, 4);
+    assert!(!doc.is_dirty());
+    doc.set_all_locked(false);
+    doc.execute(Command::Redo, 10, 4);
+    assert!(doc.is_dirty());
+    assert!(doc.readonly_reason().is_none());
+    assert!(doc.text.line_count() > 1);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

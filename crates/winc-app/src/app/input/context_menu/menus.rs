@@ -179,17 +179,21 @@ pub fn indent_menu(size_title: &str, editable: bool) -> Vec<MenuEntry> {
     ]
 }
 
-/// 返回状态栏编码菜单的菜单项：两个子菜单「通过编码重新打开」「通过编码保存」，内容是各种编码；
-/// 「Unicode 转义」只在 `properties` 为真（`.properties` 文件）时列出。
-///
-/// `reopen` 返回能否按某种编码重新打开，`hex` 表示能否改按十六进制查看，`save` 返回能否改用
-/// 某种编码保存。
-pub fn encoding_menu(
-    properties: bool,
-    reopen: impl Fn(Encoding) -> bool,
-    hex: bool,
-    save: impl Fn(Encoding) -> bool,
-) -> Vec<MenuEntry> {
+/// 状态栏编码菜单会根据文档的格式、大小和当前视图判断能否重新打开或保存。
+pub fn encoding_menu(doc: &winc_editor::Document) -> Vec<MenuEntry> {
+    // 十六进制视图没有文本，按文件的大小判断是不是大文件。
+    let large =
+        doc.is_large() || (doc.hex.as_deref()).is_some_and(|v| v.size() > winc_editor::LARGE_FILE);
+    // 「Unicode 转义」只用于 `.properties` 文件。
+    let properties = (doc.path.as_deref())
+        .and_then(std::path::Path::extension)
+        .is_some_and(|e| e.eq_ignore_ascii_case("properties"));
+    let reopen = |encoding| {
+        doc.path.is_some() && (!large || winc_editor::encoding::large_reopen_encoding(encoding))
+    };
+    let hex = doc.path.is_some() && doc.hex.as_deref().is_none_or(|view| view.paged());
+    let save =
+        |encoding| doc.hex.is_none() && doc.encoding.writable() && doc.can_save_with(encoding);
     use MenuCommand::{ReopenEncoding, ReopenHex, SaveEncoding};
     use MenuEntry::{Item, Separator, Submenu};
 
@@ -335,6 +339,9 @@ pub fn tree_menu(
     let mut menu = vec![Item(NewFile, true), Item(NewFolder, true), Separator];
     if kind.is_some() {
         menu.push(Item(OpenInNewWindow, true));
+    }
+    if remote && kind == Some(EntryKind::File) {
+        menu.push(Item(BrowseRemoteText, true));
     }
     menu.extend([Item(OpenWithDefaultApp, true), Item(Reveal, true)]);
     menu.push(Item(OpenInTerminal, true));
@@ -585,16 +592,15 @@ pub fn docked_search_menu(named: bool, inside: bool) -> Vec<MenuEntry> {
 /// 返回十六进制视图的右键菜单：复制（写成十六进制）、按文字复制、全选、转到偏移。
 ///
 /// `selected` 为 `false`（空文件）时不能复制。
-pub fn hex_menu(selected: bool) -> Vec<MenuEntry> {
+pub fn hex_menu(selected: bool, paged: bool) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
-    vec![
-        Item(Copy, selected),
-        Item(HexCopyText, selected),
-        Separator,
-        Item(SelectAll, true),
-        Item(HexGoTo, true),
-    ]
+    let mut items = vec![Item(Copy, selected)];
+    if !paged {
+        items.push(Item(HexCopyText, selected));
+    }
+    items.extend([Separator, Item(SelectAll, true), Item(HexGoTo, true)]);
+    items
 }
 
 impl App {

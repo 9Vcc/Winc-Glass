@@ -678,6 +678,8 @@ fn draw_empty(app: &App, frame: &mut Frame<'_>, area: Rect, dialog: bool) {
         t!("workspace-search-empty")
     } else if !searching && !failed && d.engine.remote_failed() {
         t!("workspace-search-remote-failed")
+    } else if !searching && !failed && d.engine.skipped_files() {
+        t!("workspace-search-skipped-files")
     } else if !searching && !failed && d.engine.is_truncated() {
         t!("workspace-search-stopped")
     } else if !searching && !failed {
@@ -765,27 +767,8 @@ fn summary(app: &App) -> (String, Color) {
         };
         return (text, p.text_dim);
     }
-    let more = if engine.is_truncated() || engine.gave_up() || engine.remote_failed() {
-        "+"
-    } else {
-        ""
-    };
     let (files, total) = (engine.results.len(), engine.total());
-    let text = if searching {
-        t!(
-            "workspace-search-summary-searching",
-            files = files,
-            total = total,
-            more = more
-        )
-    } else {
-        t!(
-            "workspace-search-summary",
-            files = files,
-            total = total,
-            more = more
-        )
-    };
+    let text = crate::app::GlobalSearch::summary(engine, files, total, searching);
     (text, p.text_muted)
 }
 

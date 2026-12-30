@@ -473,7 +473,24 @@ impl App {
 
     /// 文件表的内容是否正在显示。
     fn file_index_shown(&self) -> bool {
-        self.overlays.picker.open || self.panels.tree.filter.is_some()
+        if !self.editor.root().is_some_and(winc_backend::is_remote) {
+            return self.overlays.picker.open || self.panels.tree.filter.is_some();
+        }
+        // 命令、符号、最近文件等面板与快速打开共用窗口，但不需要完整的远端文件表。
+        let picker = &self.overlays.picker;
+        let input = picker.input.text().trim();
+        self.panels
+            .tree
+            .filter
+            .as_ref()
+            .is_some_and(|f| !f.text().is_empty())
+            || (picker.open
+                && self.picker_in_text_mode()
+                && !self.picker_lists_commands()
+                && !self.picker_lists_symbols()
+                && !self.picker_lists_workspace_symbols()
+                && picker.source.is_none()
+                && super::picker::needs_remote_index(input))
     }
 
     /// 使附加目录的监视与工作区一致：新添加的开始监视，已移除的停止；同时更新工作区外已打开

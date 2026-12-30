@@ -61,6 +61,20 @@ impl Marks {
         self.marks.is_empty() && self.changes.is_empty() && self.tracked.is_empty()
     }
 
+    /// 按快照间的位置映射移动各处标记。整行已删除时只保留修改列表中的位置，与 [`Self::edit`] 一致。
+    pub(crate) fn remap(&mut self, map: impl Fn(usize) -> (usize, bool)) {
+        let move_mark = |pos: &mut usize| {
+            let (next, deleted) = map(*pos);
+            *pos = next;
+            !deleted
+        };
+        self.marks.retain_mut(|(_, pos)| move_mark(pos));
+        self.tracked.retain_mut(move_mark);
+        for pos in &mut self.changes {
+            *pos = map(*pos).0;
+        }
+    }
+
     /// 文本 `text` 即将被修改：从 `start` 起的 `removed` 个字符换成 `inserted`。
     ///
     /// 所在的行被整行删除的标记一并删除，其余位置随修改移动。字符数与各换行符的位置和种类都不变

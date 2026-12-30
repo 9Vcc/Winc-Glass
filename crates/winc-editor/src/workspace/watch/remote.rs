@@ -21,9 +21,9 @@ const LIVE: u8 = 1;
 const EXITED: u8 = 2;
 /// 未开始监视就退出了，重试也不会成功。
 const FAILED: u8 = 3;
-/// 超出系统允许的监视数量，重试也不会成功。
+/// 启动时已超出系统允许的监视数量，退出后不自动重试。
 const LIMITED: u8 = 4;
-/// 开始监视后超出系统允许的监视数量，已有的监视仍然有效。
+/// 开始监视后超出系统允许的监视数量，已有的监视仍然有效，断线后可以重新启动。
 const PARTIAL: u8 = 5;
 /// 已成功监视未被忽略的目录，断线后可以重新启动。
 const FILTERED: u8 = 6;
@@ -266,9 +266,9 @@ fn read(
                 }
                 follower(&message);
             }
-            if from_live(EXITED) {
+            if from_live(EXITED) || exchange(PARTIAL, EXITED).is_ok() {
                 follower(b"R");
-            } else if exchange(PARTIAL, LIMITED).is_err() {
+            } else {
                 let _ = exchange(STARTING, FAILED);
             }
         })?;

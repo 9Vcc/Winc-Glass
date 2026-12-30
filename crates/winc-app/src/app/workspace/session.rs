@@ -1053,6 +1053,7 @@ impl App {
             local.cloned().collect()
         };
         let (folders, files) = (local(&self.state.recent), local(&self.state.recent_files));
+        #[cfg(windows)]
         if let Some(path) = &self.store.state_path {
             crate::windows::sync_jump_list(&folders, &files, path);
         }

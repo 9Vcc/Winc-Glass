@@ -20,7 +20,7 @@ mod shell_setup;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -121,8 +121,8 @@ pub(crate) struct RemoteState {
     connecting: Option<Target>,
     /// 后台连接的结果，由 [`App::poll_remote`] 取走。
     outcome: Arc<Mutex<Option<Outcome>>>,
-    /// `ssh` 的输入请求。
-    questions: (Sender<Question>, Receiver<Question>),
+    /// 只接收当前连接的 `ssh` 询问，取消或完成时丢弃还在排队的请求。
+    questions: Option<Receiver<Question>>,
     /// 用户是否关闭了本次连接的询问对话框：随后的失败按取消提示。
     pub(in crate::app) declined: bool,
     /// 本次连接中用户勾选「记住密码」后答复的登录密码：（`用户@主机`，密码）。只在连接期间
@@ -132,10 +132,10 @@ pub(crate) struct RemoteState {
     lost: Option<PathBuf>,
     /// 中止正在进行的连接；没有连接在进行时为 `None`。
     abort: Option<remote::Abort>,
-    /// 正在进行的连接在登录之后到达的阶段，由后台写入；还在连接网络或登录时为 `None`。
-    stage: Arc<Mutex<Option<Stage>>>,
-    /// 正在下载远端服务程序的百分比（`0..=100`）；未在下载时为 `u8::MAX`。
-    download_progress: Arc<AtomicU8>,
+    /// 每轮连接独占一份进度槽，主线程收到事件后取走最新结果。
+    updates: Arc<lifecycle::Updates>,
+    /// 本帧显示的阶段与可选的下载百分比。登录之前还没有阶段。
+    progress: Option<(Stage, Option<u8>)>,
     /// 本次连接下载远端服务程序失败时的上下文，供界面提供「手动导入…」。
     failed_download: Arc<Mutex<Option<programs::FailedDownload>>>,
     /// 本次正在连接的目录参数，供手动导入成功后自动重试。
@@ -173,13 +173,13 @@ impl Default for RemoteState {
         Self {
             connecting: None,
             outcome: Arc::default(),
-            questions: channel(),
+            questions: None,
             declined: false,
             password: None,
             lost: None,
             abort: None,
-            stage: Arc::default(),
-            download_progress: Arc::new(AtomicU8::new(u8::MAX)),
+            updates: Arc::default(),
+            progress: None,
             failed_download: Arc::default(),
             connecting_folder: String::new(),
             retry_after_import: None,
@@ -883,7 +883,10 @@ impl App {
     pub(in crate::app) fn connect_plan(&self, dialog: &FormDialog) -> FormPlan {
         let (host, port) = (dialog.name.text().trim(), dialog.second.text().trim());
         let key = dialog.third.text().trim();
-        let (problem, problem_in) = if !host.is_empty() && Target::with_port(host, None).is_none() {
+        let (problem, problem_in) = if dialog.running.is_some() {
+            // 提交前已验证过，旋转图标每帧重绘时不再访问密钥文件。
+            (None, None)
+        } else if !host.is_empty() && Target::with_port(host, None).is_none() {
             (Some(t!("workspace-remote-dialog-invalid-host")), None)
         } else if parse_port(port).is_err() {
             (
@@ -900,12 +903,13 @@ impl App {
             (None, None)
         };
         FormPlan {
-            enabled: !host.is_empty() && problem.is_none(),
+            enabled: dialog.running.is_none() && !host.is_empty() && problem.is_none(),
             problem: problem.map(str::to_owned),
             problem_in,
-            confirm: match (dialog.running, self.remote_stage()) {
+            confirm: match (dialog.running, self.remote.progress.map(|(stage, _)| stage)) {
                 (None, _) => t!("workspace-remote-dialog-connect"),
                 (Some(_), None) => t!("workspace-remote-dialog-connecting"),
+                (Some(_), Some(Stage::Checking)) => t!("workspace-remote-dialog-checking"),
                 (Some(_), Some(Stage::Fetching)) => t!("workspace-remote-dialog-preparing"),
                 (Some(_), Some(Stage::Uploading)) => t!("workspace-remote-dialog-installing"),
                 (Some(_), Some(Stage::Starting)) => t!("workspace-remote-dialog-starting"),
@@ -934,7 +938,7 @@ impl App {
         };
         // 同时只进行一次连接：没有开始的连接不显示为「正在连接」。
         if let Some(busy) = &self.remote.connecting {
-            let message = t!("workspace-remote-connecting", host = busy.display_name());
+            let message = self.remote.connection_message(busy);
             dialog.error = Some(message);
             self.request_redraw();
             return;
@@ -1097,8 +1101,9 @@ impl App {
     fn remote_open(&mut self, target: Target, folder: String, after: After) {
         // 提示留在右上角并带「取消」：登录可能在等待网络，没有时限。
         if let Some(busy) = &self.remote.connecting {
-            let message = t!("workspace-remote-connecting", host = busy.as_str());
-            self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
+            if !self.remote.declined {
+                let message = self.remote.connection_message(busy);
+                self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
             return;
         }
         // 经对话框连接时进度和取消都在对话框里，不另外提示。
@@ -1120,14 +1125,9 @@ impl App {
         if let Some(host) = target.ssh_target() {
             remote::set_identity(&host, self.state.remote_key(host.as_str()));
         }
-        let stage = Arc::clone(&self.remote.stage);
-        *stage.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        let progress = Arc::clone(&self.remote.download_progress);
-        progress.store(u8::MAX, Ordering::Relaxed);
+        let (updates, questions) = self.remote.begin_attempt();
+        self.remote.failed_download = Arc::default();
         let failed_download = Arc::clone(&self.remote.failed_download);
-        *failed_download
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
         let abort = remote::Abort::default();
         let recovery = if quiet && target.is_ssh() {
             self.link.shared.recovering(&target, abort.clone())
@@ -1138,14 +1138,11 @@ impl App {
         self.remote.connecting = Some(target.clone());
         self.remote.connecting_folder = folder.clone();
         self.remote.after = after;
-        self.remote.declined = false;
         self.remote.password = None;
         let allowed = self.config.remote_remember_passwords == Some(true);
         let slot = Arc::clone(&self.remote.outcome);
         let wake = self.link.proxy.clone();
         let staged = wake.clone();
-        let progressed = wake.clone();
-        let questions = self.remote.questions.0.clone();
         let integrate = self.config.terminal_shell_integration != Some(false);
         let source = self.config.update_source.unwrap_or_default();
         self.spawn_blocking_then(UserEvent::RemoteConnected, move || {
@@ -1167,8 +1164,9 @@ impl App {
             let asked = Arc::clone(&needs_input);
             let listener = match wake {
                 Some(proxy) if !quiet => Listener::bind(false, move |question| {
-                    if let Some(question) = passwords.screen(question) {
-                        let _ = questions.send(question);
+                    if let Some(question) = passwords.screen(question)
+                        && questions.send(question).is_ok()
+                    {
                         let _ = proxy.send_event(UserEvent::RemoteQuestion);
                     }
                 }),
@@ -1181,22 +1179,17 @@ impl App {
                 }),
                 _ => None,
             };
-            let report = |reached| {
-                if reached != Stage::Fetching {
-                    progress.store(u8::MAX, Ordering::Relaxed);
-                }
-                *stage.lock().unwrap_or_else(PoisonError::into_inner) = Some(reached);
-                if let Some(proxy) = &staged {
+            let update = move |stage, pct| {
+                if let Some(proxy) = &staged
+                    && updates.record(stage, pct)
+                {
                     let _ = proxy.send_event(UserEvent::RemoteStage);
                 }
             };
-            let progress_cb = Arc::clone(&progress);
-            let on_progress: programs::Progress = Arc::new(move |pct| {
-                progress_cb.store(pct, Ordering::Relaxed);
-                if let Some(proxy) = &progressed {
-                    let _ = proxy.send_event(UserEvent::RemoteStage);
-                }
-            });
+            let download = update.clone();
+            let report = |reached| update(reached, None);
+            let on_progress: programs::Progress =
+                Arc::new(move |pct| download(Stage::Fetching, Some(pct)));
             let login = listener.as_ref().map(|listener| (listener, &*filled));
             let outcome = open(
                 &target,

@@ -4,6 +4,7 @@
 //! 项目里的迹象自动选择），[`Formatter`] 在后台线程里运行该命令，[`Job`] 携带一次运行所需的
 //! 全部输入。工具不支持时返回 [`FormatError`]，不会修改文档。
 
+pub(crate) mod budget;
 pub(super) mod command;
 mod discover;
 mod fragment;
@@ -979,9 +980,15 @@ impl Formatter {
         temp: Option<&Path>,
         snapshot: Option<&Path>,
         range_args: &[String],
-    ) -> (std::process::Command, Vec<OsString>) {
+    ) -> Result<(std::process::Command, Vec<OsString>), FormatError> {
         let remote = winc_backend::is_remote(&plan.file);
         let dir = plan.file.parent().unwrap_or(Path::new("/"));
+        // 进程按工作目录选择执行主机。即使定位程序后连接中断，也不能越过远端根目录。
+        let cwd = tools::same_host_ancestors(&plan.file)
+            .skip(1)
+            .find(|d| winc_backend::fs::is_dir(d))
+            .or_else(|| (!remote).then_some(Path::new("/")))
+            .ok_or_else(|| FormatError::Failed(t!("format-remote-cwd-unavailable").to_owned()))?;
         let edition = plan
             .args
             .iter()
@@ -1004,11 +1011,6 @@ impl Formatter {
             .map(|(file, arg)| command::expand(arg, file, temp, edition.as_deref()))
             .collect();
         plan.append_preset_args(&mut args);
-        let cwd = dir
-            .ancestors()
-            .find(|d| winc_backend::fs::is_dir(d))
-            .unwrap_or(Path::new("/"));
-
         let mut command = if remote {
             let mut command = std::process::Command::new(program);
             command.envs(crate::remote_env::tool_env(cwd));
@@ -1021,7 +1023,7 @@ impl Formatter {
             .args(&args)
             .env("WINC_FILE", file)
             .stderr(Stdio::piped());
-        (command, args)
+        Ok((command, args))
     }
 
     /// 运行格式化工具，检查并整理输出，算出逐行的修改。
@@ -1047,17 +1049,18 @@ impl Formatter {
         let old = job.text.to_string();
         let unified = crate::normalize_newlines(&old, "\n");
         let range = plan.range.as_ref().filter(|_| plan.fragment);
-        let fragment = range.map(|range| Fragment::cut(&unified, range));
+        let mut fragment = range.map(|range| Fragment::cut(&unified, range));
         // 只交出所选内容时留着全文，输出放回原处时要用。
-        let (input, whole) = match &fragment {
-            Some(fragment) => (fragment.sent.clone(), Some(unified)),
+        let (input, whole) = match &mut fragment {
+            Some(fragment) => (std::mem::take(&mut fragment.sent), Some(unified)),
             None => (unified.into_owned(), None),
         };
 
         // 用临时文件的命令把内容交给文件而不是标准输入，结果也从文件读回；只有本机的文件能这样
         // 处理。
+        let remote = winc_backend::is_remote(&plan.file);
         let temp = if uses_temp_file(&plan.args) {
-            if winc_backend::is_remote(&plan.file) {
+            if remote {
                 let message = t!("format-temp-file-local-only", tool = tool.as_str());
                 return Err(FormatError::Failed(message));
             }
@@ -1076,17 +1079,21 @@ impl Formatter {
             temp.as_ref().map(temp::TempFile::path),
             snapshot.as_ref().map(Snapshot::path),
             &range_args,
-        );
+        )?;
 
         let input = if temp.is_some() {
             Vec::new()
         } else {
             input.into_bytes()
         };
-        let output = process::run(&mut command, input, job.timeout, cancel)
-            .map_err(|e| map_run_error(e, &tool, job.timeout))?;
+        let (output, written) = if remote || temp.is_some() || snapshot.is_some() {
+            process::run(&mut command, input, job.timeout, cancel).map(|out| (out, Ok(())))
+        } else {
+            process::run_checked(&mut command, input, job.timeout, cancel)
+        }
+        .map_err(|e| map_run_error(e, &tool, job.timeout))?;
 
-        let stderr = if !winc_backend::is_remote(&plan.file) {
+        let stderr = if !remote {
             winc_backend::local::decode_console_output(&output.stderr)
         } else {
             String::from_utf8_lossy(&output.stderr)
@@ -1112,15 +1119,19 @@ impl Formatter {
             ));
         }
         // 用临时文件或改写了副本的命令在标准输出里只打印处理情况，结果在文件里。
-        let rewritten = (snapshot.as_ref().map(Snapshot::rewritten).transpose()?).flatten();
+        let rewritten = snapshot
+            .as_ref()
+            .map(|s| s.rewritten(&tool))
+            .transpose()?
+            .flatten();
         let printed = temp.is_none() && rewritten.is_none() && passes_file(&plan.args);
         let stdout = match &temp {
-            Some(temp) => temp.read().map_err(|e| temp_file_failed(&e))?,
+            Some(temp) => temp.read(&tool)?,
             None => rewritten.unwrap_or(output.stdout),
         };
         let empty = stdout.is_empty() || stdout == winc_search::text::UTF8_BOM;
-        // 副本没有被改写、也没有输出：原地改写的工具没有需要改动的地方。
-        if empty && printed && snapshot.is_some() {
+        // 原地工具未改写副本时，即使有输出也不要用报告替换正文。
+        if printed && snapshot.is_some() && (empty || passed::writes_in_place(&plan.args)) {
             return Ok(Formatted::new(Vec::new(), tool));
         }
         if empty && !old.is_empty() {
@@ -1139,6 +1150,7 @@ impl Formatter {
             return Err(FormatError::Failed(message));
         };
 
+        written.map_err(|e| input_failed(&tool, &e))?;
         let formatted = if eslint {
             eslint_output(&formatted, &crate::normalize_newlines(&old, "\n"), &tool)?
         } else {
@@ -1155,8 +1167,17 @@ impl Formatter {
                 ))),
             };
         }
-        let joined =
-            (fragment.zip(whole)).map(|(fragment, whole)| fragment.join(&whole, formatted));
+        if fragment.is_none() && !fragment::fits_output(formatted, 0, job.line_ending, MAX_OUTPUT) {
+            return Err(output_too_large(&tool, MAX_OUTPUT as u64));
+        }
+        let joined = fragment
+            .zip(whole)
+            .map(|(fragment, whole)| {
+                fragment
+                    .join(&whole, formatted, job.line_ending)
+                    .ok_or_else(|| output_too_large(&tool, MAX_OUTPUT as u64))
+            })
+            .transpose()?;
         let formatted = joined.as_deref().unwrap_or(formatted);
         let new = crate::normalize_newlines(formatted, job.line_ending.as_str());
         let changes = plan
@@ -1166,6 +1187,19 @@ impl Formatter {
             .unwrap_or_else(|| diff::line_changes(&old, &new));
         Ok(Formatted::new(changes, tool))
     }
+}
+
+fn output_too_large(tool: &str, limit: u64) -> FormatError {
+    FormatError::Failed(t!(
+        "format-output-too-large",
+        tool = tool,
+        size = limit >> 20
+    ))
+}
+
+fn input_failed(tool: &str, error: &std::io::Error) -> FormatError {
+    let error = error.to_string();
+    FormatError::Failed(t!("format-input-failed", tool = tool, error = error))
 }
 
 /// 把底层进程运行错误转换为面向用户的 [`FormatError`]。
@@ -1186,10 +1220,7 @@ fn map_run_error(err: RunError, tool: &str, timeout: Duration) -> FormatError {
             let count = timeout.as_secs_f32().round() as u64;
             FormatError::Failed(t!("format-timeout", tool = tool, count = count))
         }
-        RunError::TooLarge => {
-            let size = MAX_OUTPUT >> 20;
-            FormatError::Failed(t!("format-output-too-large", tool = tool, size = size))
-        }
+        RunError::TooLarge => output_too_large(tool, MAX_OUTPUT as u64),
         RunError::Cancelled => FormatError::Cancelled,
     }
 }
@@ -1418,31 +1449,6 @@ impl Document {
             Content::Large(_) => Err(t!("editor-readonly-not-utf8").to_owned()),
             Content::Rope(_) => Err(t!("format-file-too-large").to_owned()),
         }
-    }
-
-    /// 用流式格式化产生的新 [`LargeText`] 替换当前大文件内容，并标记为未保存。
-    ///
-    /// 文档版本号与发起格式化时的 `expected_revision` 不一致、或期间被锁定为只读时不做改动，
-    /// 返回 `false`。替换后按新内容重算只读状态（超长行拆开后自动恢复可编辑）。
-    pub fn apply_formatted_large(
-        &mut self,
-        expected_revision: u64,
-        formatted: LargeText,
-        line_ending: LineEnding,
-    ) -> bool {
-        if self.revision != expected_revision || self.is_user_locked() {
-            return false;
-        }
-        let readonly = formatted.has_overlong_lines() || !formatted.is_utf8();
-        self.replace_text(Content::Large(Box::new(formatted)), line_ending);
-        self.readonly = readonly;
-        self.history.clear();
-        self.forget_replaced();
-        self.history.mark_unsaved();
-        self.selection = Selection::point(0);
-        self.goal_cell = None;
-        self.after_change(0);
-        true
     }
 
     /// 用格式化的结果替换内容：算一次修改，⌘Z 一次还原；选区跟随原来的文字移动，并重新检测缩进。

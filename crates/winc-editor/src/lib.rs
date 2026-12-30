@@ -50,8 +50,8 @@ pub use editing::folding::{FinishWrap, Fold, FoldCommand, Folds, LineWindow, Wra
 pub use editing::long_lines::LineSpan;
 pub use editing::modal::{ModalLine, ModalPattern};
 pub use editing::search::{
-    FIRST_SLICE as FIRST_SEARCH_SLICE, MAX_MATCHES, SLICE as SEARCH_SLICE, Search, TextSearch,
-    literal_query,
+    FIRST_SLICE as FIRST_SEARCH_SLICE, MAX_MATCHES, PreparedReplacement, ReplaceAll, ReplaceAllJob,
+    ReplaceConfirmation, SLICE as SEARCH_SLICE, Search, TextSearch, literal_query,
 };
 pub use editing::{paste, scopes, snippet};
 pub use navigation::bookmarks::{BookmarkMap, Bookmarks};
@@ -68,8 +68,8 @@ pub use workspace::copying::Copying;
 pub use workspace::picker::{FileIndex, IndexedFile, MAX_RESULTS as PICKER_MAX_RESULTS};
 pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
-    ReplacePreview, ReplaceTarget, ReplacedFiles, Untitled, outdated_paths, replace_in_document,
-    replace_in_files, replace_targets, untitled_id, untitled_key,
+    ReplacePreview, ReplaceTarget, ReplacedFiles, SearchSessions, Untitled, outdated_paths,
+    replace_in_document, replace_targets, untitled_id, untitled_key,
 };
 pub use workspace::prompt::{
     MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt, prompt_folder_paths,
@@ -77,7 +77,7 @@ pub use workspace::prompt::{
 pub use workspace::tree::{
     DirEntry, DirFetch, DirFetched, DirListing, DirScan, EXPAND_DIRS, Entry, EntryKind, Expansion,
     FolderLinks, Listing, Workspace, copy_entry, create_at, list_dir, list_dir_with, move_at,
-    natural_cmp, rename_at, segment_name, sort_entries,
+    natural_cmp, new_entry_path, rename_at, segment_name, sort_entries,
 };
 pub use workspace::watch::{Changes, Watcher, rest_after};
 
@@ -381,6 +381,7 @@ impl Editor {
             hex: doc.reads_as_hex(),
             encoding: doc.chosen_encoding(),
             new: doc.reads_as_new(),
+            recovery: doc.recovery.clone(),
             progress: ReadProgress::default(),
         })
     }
@@ -395,6 +396,10 @@ impl Editor {
         let index = self.index_of(loaded.id)?;
         let doc = &mut self.documents[index];
         if !doc.is_pending() || doc.path.as_deref() != Some(loaded.path.as_path()) {
+            return None;
+        }
+        // 会话中的普通读取可能早于增量备份挂接。不能让旧结果抢先覆盖待恢复标签。
+        if !loaded.matches_recovery(doc) {
             return None;
         }
         // 读取发出之后才由命令行给出的标签（见 `open_tab_or_new`）同样按新文件换入。
@@ -412,6 +417,13 @@ impl Editor {
         adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
         self.closed.restore(&mut fresh, read_encoding);
         replace_document(doc, fresh, self.file_associations.as_deref());
+        if let Some(backup) = loaded.recovery {
+            if loaded.recovered {
+                self.finish_incremental_recovery(index, &backup);
+            } else {
+                doc.recovery = Some(backup);
+            }
+        }
         // 先还原文件的语言，再按最终识别的文档类型选取视图。
         self.apply_default_preview(index);
         Some(index)
@@ -456,9 +468,13 @@ impl Editor {
     }
 
     /// 把第 `index` 个标签换成它的文件的十六进制视图（尚未读取，读取见 [`Editor::begin_load`]），
-    /// 返回是否换了；没有对应的文件、已经是十六进制视图时不换。
+    /// 返回是否换了。没有对应文件时不换，已有十六进制视图仅在读取失败后允许重试。
     pub fn show_hex(&mut self, index: usize) -> bool {
-        let Some(doc) = self.documents.get_mut(index).filter(|d| d.hex.is_none()) else {
+        let Some(doc) = self
+            .documents
+            .get_mut(index)
+            .filter(|d| d.hex.as_ref().is_none_or(|v| v.failure().is_some()))
+        else {
             return false;
         };
         let Some(path) = doc
@@ -1154,7 +1170,7 @@ impl Editor {
         );
     }
 
-    /// 同步文件树的移动结果，远端文件使用工作线程核实的目标。
+    /// 同步文件树的移动结果，使用工作线程核实的本机文件版本或远端目标。
     pub fn moved_to(&mut self, from: &Path, destination: &winc_backend::fs::Destination) {
         let to = destination.path.as_path();
         // `opened_path` 是文件树中的写法，直接与 `from`、`to` 比较。
@@ -1170,12 +1186,7 @@ impl Editor {
             .map(|(parent, name)| parent.join(name));
         Document::detach_replaced(&mut self.documents, &from, &to);
         for doc in &mut self.documents {
-            doc.moved_under(
-                &from,
-                &to,
-                destination.resolved.as_ref(),
-                source_dir.as_deref(),
-            );
+            doc.moved_under(&from, &to, destination, source_dir.as_deref());
             let opened = doc.opened_path.as_deref();
             if let Some(path) = opened.and_then(|p| rebase(p, tree_from, tree_to)) {
                 doc.opened_path = (doc.path.as_ref() != Some(&path)).then_some(path);
@@ -1335,6 +1346,7 @@ pub struct LoadJob {
     encoding: Option<Encoding>,
     /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
     new: bool,
+    recovery: Option<std::sync::Arc<backup::Backup>>,
     progress: ReadProgress,
 }
 
@@ -1351,7 +1363,7 @@ impl LoadJob {
 
     /// 读取文件；耗时与文件大小成正比，在后台线程上调用。
     pub fn run(self) -> LoadedFile {
-        let opened = if self.hex {
+        let mut opened = if self.hex {
             Document::read_hex(&self.path)
         } else {
             Document::read(
@@ -1361,15 +1373,27 @@ impl LoadJob {
                 Some(&self.progress),
             )
         };
-        self.with_opened(opened)
+        let Some(backup) = &self.recovery else {
+            return self.with_opened(opened);
+        };
+        let recovered = opened.recover_incremental(backup, &self.path, &self.progress);
+        self.loaded(opened, recovered)
     }
 
-    /// 将已读取的文件交给读取任务对应的标签。
-    pub fn with_opened(self, mut opened: Opened) -> LoadedFile {
-        if let Some(text) = self.closed {
+    /// 将已读取的文件交给读取任务对应的标签。需要增量恢复时只能用 [`Self::run`]，
+    /// [`Editor::finish_load`] 不会用缺少恢复结果的预读替换待恢复标签。
+    pub fn with_opened(mut self, mut opened: Opened) -> LoadedFile {
+        if let Some(text) = self.closed.take() {
             opened.reuse_text(text);
         }
+        self.recovery = None;
+        self.loaded(opened, false)
+    }
+
+    fn loaded(self, opened: Opened, recovered: bool) -> LoadedFile {
         LoadedFile {
+            recovery: self.recovery,
+            recovered,
             opened,
             id: self.id,
             path: self.path,
@@ -1387,9 +1411,19 @@ pub struct LoadedFile {
     encoding: Option<Encoding>,
     /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
     new: bool,
+    recovery: Option<std::sync::Arc<backup::Backup>>,
+    recovered: bool,
 }
 
 impl LoadedFile {
+    fn matches_recovery(&self, doc: &Document) -> bool {
+        match (&self.recovery, &doc.recovery) {
+            (Some(job), Some(current)) => std::sync::Arc::ptr_eq(job, current),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     /// 读到的文件已不存在时返回它的路径：调用方据此清理别处记着的这个文件。
     pub fn missing(&self) -> Option<&Path> {
         self.opened.missing().then_some(self.path.as_path())

@@ -3,6 +3,7 @@
 //! 拖动项目见 `tree_drag.rs`，工具栏按钮的收起动画见 `tool_fold.rs`；滚动时固定在顶部的各级目录
 //! 由 [`StickyRow`] 描述。
 
+use winc_backend::remote::Session as RemoteSession;
 use winc_editor::Workspace;
 use winc_editor::editorconfig::{self, FileConfig};
 use winc_i18n::t;
@@ -16,6 +17,13 @@ pub(super) enum AfterFetch {
     ExpandAll,
     Reveal(PathBuf),
 }
+
+/// 新建文件或目录后的路径。拖入远端另存时，保留新文件所属的会话和版本。
+type CreatedEntry = (
+    PathBuf,
+    Option<(RemoteSession, winc_backend::fs::Metadata)>,
+    FileConfig,
+);
 
 /// 文件树中正在输入名字的那一行：新建文件或目录，或给已有的项改名。
 pub struct NameInput {
@@ -1138,19 +1146,26 @@ impl App {
             Some(_) => EntryKind::File,
             None => entry.kind,
         };
-        let saves = entry.save.is_some();
+        let remote_save = (entry.save.is_some() && winc_backend::is_remote(&dir))
+            .then(|| RemoteSession::for_path(&dir));
         let create = move || {
+            if let Some(session) = remote_save {
+                let session = session?;
+                let path = winc_editor::new_entry_path(&root, &dir, &name)?;
+                let found = session
+                    .create_empty_file(&path)
+                    .map_err(|e| match e.kind() {
+                        std::io::ErrorKind::AlreadyExists => {
+                            std::io::Error::new(e.kind(), t!("workspace-tree-name-taken"))
+                        }
+                        _ => e,
+                    })?;
+                let config = editorconfig::lookup(&path);
+                return Ok((path, Some((session, found)), config));
+            }
             let contents = contents.as_deref().unwrap_or(&[]);
             let path = winc_editor::create_at(&root, &dir, &name, kind, contents)?;
-            // 远端的文件由后台的保存写入文档的内容，保存之前要核对文件的信息并取得适用的设置。
-            let (found, config) = match saves && winc_backend::is_remote(&path) {
-                true => (
-                    winc_backend::fs::metadata(&path).ok(),
-                    editorconfig::lookup(&path),
-                ),
-                false => Default::default(),
-            };
-            Ok((path, found, config))
+            Ok((path, None, FileConfig::default()))
         };
         let at = entry.dir.clone();
         self.file_work(&at, create, move |app, created| {
@@ -1163,7 +1178,7 @@ impl App {
         &mut self,
         mut entry: NameInput,
         input: &str,
-        created: std::io::Result<(PathBuf, Option<winc_backend::fs::Metadata>, FileConfig)>,
+        created: std::io::Result<CreatedEntry>,
     ) {
         match created {
             Ok((path, found, config)) => {
@@ -1188,9 +1203,11 @@ impl App {
                 let activate = self.panels.name_input.is_none() && self.bars.goto_input.is_none();
                 if let Some(id) = entry.save {
                     // 新建的空文件由文档的内容写入：新建时已确认名字没有被占用。
-                    let saved = match winc_backend::is_remote(&path) {
-                        true => self.save_to_remote(id, path.clone(), found.as_ref(), config),
-                        false => self.save_document(id, Some(path.clone())),
+                    let saved = match found {
+                        Some((session, metadata)) => {
+                            self.save_to_remote(id, path.clone(), session, Some(&metadata), config)
+                        }
+                        None => self.save_document(id, Some(path.clone())),
                     };
                     if saved
                         && activate

@@ -317,6 +317,8 @@ fn a_second_winc_on_the_same_folder_leaves_the_first_ones_backups_alone() {
     let mut second = App::for_test(editor, Config::default());
     second.backup.root = Some(root.clone());
     second.adopt_restored(restored);
+    second.load_at_launch(Vec::new(), None);
+    second.poll_loads();
     assert!(
         second
             .notices

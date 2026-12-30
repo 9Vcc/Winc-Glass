@@ -218,7 +218,7 @@ impl App {
                             .get(i)
                             .is_some_and(|(e, _)| *e == doc.encoding.choice())
                 }
-                MenuCommand::ReopenHex => doc.hex.is_some(),
+                MenuCommand::ReopenHex => doc.hex.as_deref().is_some_and(|view| !view.paged()),
                 MenuCommand::UseLanguage(i) => (self.editor.languages().get(i))
                     .is_some_and(|l| std::ptr::eq(*l, doc.highlighter.language())),
                 MenuCommand::UsePlainText => doc.highlighter.language().id == "text",

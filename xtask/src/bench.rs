@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::samples::{samples, samples_dir};
 use crate::{build_release, root};
 
+
 /// 从外部启动进程到呈现文件首帧的启动预算（毫秒）。
 ///
 /// 取自调参：把各样本文件的实测启动中位数向上整到 200 ms，超出即视为启动变慢。
@@ -33,6 +34,116 @@ const BUDGET_KEY_P95_MS: f64 = 4.0;
 /// 本仓库的 `README.md` 实测 p95 为 1.6–1.9 ms（M4 Pro）。
 const BUDGET_PREVIEW_P95_MS: f64 = 3.0;
 
+fn executable() -> std::path::PathBuf {
+    root().join("target/release/winc.exe")
+}
+
+/// 首帧中位数、最近秩 p95、最大值和超过常用启动预算的次数。保留慢样本。
+fn distribution(times: &mut [f64]) -> (f64, f64, f64, usize) {
+    times.sort_by(f64::total_cmp);
+    let n = times.len();
+    let median = (times[(n - 1) / 2] + times[n / 2]) / 2.0;
+    let slow = times.iter().filter(|&&ms| ms > BUDGET_STARTUP_MS).count();
+    (median, times[n - 1 - n / 20], times[n - 1], slow)
+}
+
+fn startup_options(args: &[String]) -> Result<(&Path, usize), String> {
+    const USAGE: &str = "用法：cargo xtask bench --startup 文件 [正整数次数]";
+    let (file, runs) = match args {
+        [file] => (file, 100),
+        [file, n] => (
+            file,
+            n.parse::<usize>().ok().filter(|&n| n > 0).ok_or(USAGE)?,
+        ),
+        _ => return Err(USAGE.into()),
+    };
+    if file.is_empty() {
+        return Err(USAGE.into());
+    }
+    Ok((Path::new(file), runs))
+}
+
+/// 按需复测已有的大文件。输出每次实测，便于对照异常样本，不给自选文件强加统一通过线。
+pub fn startup(args: &[String]) -> Result<(), String> {
+    let (file, runs) = startup_options(args)?;
+    let path = std::path::absolute(file).map_err(|e| e.to_string())?;
+    if !path.is_file() {
+        return Err(format!("找不到样本文件 {}", path.display()));
+    }
+    build_release(&[])?;
+    let exe = executable();
+    let mut series = StartupSeries::default();
+    for i in 1..=runs {
+        series.record(i, "", startup_frames(&exe, &path)?);
+        if i < runs {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    series.report("");
+    Ok(())
+}
+#[derive(Default)]
+struct StartupSeries {
+    ready: Vec<f64>,
+    readable: Vec<f64>,
+    spawned: Vec<f64>,
+    entry: Vec<f64>,
+    entry_to_ready: Vec<f64>,
+}
+
+impl StartupSeries {
+    fn record(&mut self, run: usize, group: &str, frame: StartupFrame) {
+        use std::fmt::Write;
+
+        let StartupFrame {
+            ready,
+            readable,
+            spawned,
+            entry,
+            mut stages,
+        } = frame;
+        // 按同一次启动配对。旧包没有入口时间，不能用父进程返回或参数解析完成的时刻代替。
+        if let Some(entry) = entry {
+            let elapsed = ready - entry;
+            self.entry.push(entry);
+            self.entry_to_ready.push(elapsed);
+            let _ = write!(stages, " entry_to_first_present_ms={elapsed:.3}");
+        }
+        println!(
+            "run={run} {group}first_present_ms={ready:.3} first_readable_ms={readable:.3} spawn_return_ms={spawned:.3}{stages}"
+        );
+        self.ready.push(ready);
+        self.readable.push(readable);
+        self.spawned.push(spawned);
+    }
+
+    fn report(mut self, group: &str) {
+        for (name, times) in [
+            ("父进程启动调用返回", &mut self.spawned),
+            ("正文可读", &mut self.readable),
+            ("全文就绪首帧", &mut self.ready),
+        ] {
+            let runs = times.len();
+            let (median, p95, max, slow) = distribution(times);
+            println!(
+                "{group}{name} {runs} 次，中位数 {median:.2} ms，p95 {p95:.2} ms，最大 {max:.2} ms，超过 {BUDGET_STARTUP_MS} ms 共 {slow} 次"
+            );
+        }
+        for (name, times) in [
+            ("启动到进入应用", &mut self.entry),
+            ("进入应用到全文就绪首帧", &mut self.entry_to_ready),
+        ] {
+            if !times.is_empty() {
+                let (median, p95, max, _) = distribution(times);
+                println!(
+                    "{group}{name} {} 次，中位数 {median:.2} ms，p95 {p95:.2} ms，最大 {max:.2} ms",
+                    times.len()
+                );
+            }
+        }
+    }
+}
+
 /// 跑一遍全部基准，返回所有指标是否都在预算内。
 ///
 /// # Errors
@@ -43,9 +154,7 @@ pub fn bench(runs: usize) -> Result<bool, String> {
 
     samples().map_err(|e| e.to_string())?;
 
-    let exe = root()
-        .join("target/release")
-        .join(if true { "winc.exe" } else { "winc" });
+    let exe = executable();
     let dir = samples_dir();
     let large = dir.join("large.rs");
     let mut ok = true;
@@ -246,6 +355,7 @@ fn field(output: &str, key: &str) -> Option<f64> {
 fn app(exe: &Path, mode: &str) -> Command {
     let home = samples_dir().join("home");
     let mut command = Command::new(exe);
+
     command
         .env("WINC_BENCH", mode)
         .env("HOME", &home)
@@ -256,21 +366,97 @@ fn app(exe: &Path, mode: &str) -> Command {
     command
 }
 
-/// 从外部启动一次 `exe`，返回进程启动到首帧呈现的毫秒数。
+/// 从外部启动一次 `exe`，返回进程启动到首帧呈现的毫秒数。/// 从外部启动一次 `exe`，返回进程启动到首帧呈现的毫秒数。
 ///
 /// # Errors
 ///
 /// 进程启动失败，或输出里没有首帧时间戳 `first_present_epoch_ms` 时返回错误描述。
 fn startup_once(exe: &Path, file: &Path) -> Result<f64, String> {
+    startup_frames(exe, file).map(|frame| frame.ready)
+}
+
+#[derive(Debug)]
+struct StartupFrame {
+    ready: f64,
+    readable: f64,
+    spawned: f64,
+    /// 子进程进入应用时距外部启动的毫秒数。旧包不提供。
+    entry: Option<f64>,
+    stages: String,
+}
+
+/// 分开记录全文就绪和首先可读的时间。项目默认预算始终检查前者。
+fn startup_frames(exe: &Path, file: &Path) -> Result<StartupFrame, String> {
     let started = epoch_ms();
-    let output = app(exe, "startup")
+    let child = app(exe, "startup")
+        .env("WINC_BENCH_REQUIRE_TEXT", "1")
         .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let present = field(&stdout, "first_present_epoch_ms").ok_or("winc 没有输出首帧时间戳")?;
-    Ok(present - started)
+    // 这是父进程观测到的返回时间，可能晚于子进程的 run_entry。不能把两者当成连续阶段。
+    let spawned = epoch_ms() - started;
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!("启动样本失败 {}", output.status));
+    }
+    startup_frame(&String::from_utf8_lossy(&output.stdout), started, spawned)
+}
+
+/// 每轮保留从进程启动起算的时间点（毫秒）。窗口创建与后台读取并行，不能把输出顺序
+/// 当作串行耗时相减。没有发生的阶段不补零，全文就绪时间已在主指标中列出。
+fn startup_frame(stdout: &str, started: f64, spawned: f64) -> Result<StartupFrame, String> {
+    use std::fmt::Write;
+
+    if stdout.lines().any(|line| line == "WINC startup_failed=1") {
+        return Err("启动样本未成功打开为文本，无法测量全文就绪时间".into());
+    }
+    if !started.is_finite() || !spawned.is_finite() || spawned < 0.0 {
+        return Err("父进程启动计时异常".into());
+    }
+    let (mut entry, mut preview, mut present) = (None, None, None);
+    let mut stages = String::new();
+    for word in stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("WINC "))
+        .flat_map(str::split_whitespace)
+    {
+        let Some((name, value)) = word.split_once("_epoch_ms=") else {
+            continue;
+        };
+        let ms = value
+            .parse::<f64>()
+            .ok()
+            .map(|epoch| epoch - started)
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .ok_or_else(|| format!("启动时间戳 {name} 异常"))?;
+        let previous = match name {
+            "run_entry" => entry.replace(ms),
+            "first_preview" => preview.replace(ms),
+            "first_present" => present.replace(ms),
+            _ => None,
+        };
+        if previous.is_some() {
+            return Err(format!("启动时间戳 {name} 重复"));
+        }
+        if name != "first_present" {
+            let _ = write!(stages, " {name}_ms={ms:.3}");
+        }
+    }
+    let ready = present.ok_or("winc 没有输出首帧时间戳")?;
+    let readable = preview.unwrap_or(ready);
+    if entry.is_some_and(|ms| ms > readable) || readable > ready {
+        return Err("应用入口或首帧时间戳顺序异常，无法统计启动耗时".into());
+    }
+    Ok(StartupFrame {
+        ready,
+        readable,
+        spawned,
+        entry,
+        stages,
+    })
 }
 
 /// 启动后连续滚动，返回（单帧耗时的 p50，毫秒；p95，毫秒）。

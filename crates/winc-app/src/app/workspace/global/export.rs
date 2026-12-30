@@ -382,17 +382,7 @@ pub(in crate::app::workspace) fn export_summary(engine: &ProjectSearch, query: &
         .filter(|f| !f.matches.is_empty())
         .count();
     let total: usize = engine.results.iter().map(|f| f.matches.len()).sum();
-    let more = if engine.is_truncated() || engine.gave_up() || engine.remote_failed() {
-        "+"
-    } else {
-        ""
-    };
-    let summary = t!(
-        "workspace-search-summary",
-        files = files,
-        total = total,
-        more = more
-    );
+    let summary = GlobalSearch::summary(engine, files, total, engine.is_running());
     match single_line(query) {
         single if single.is_empty() => format!("# {summary}"),
         single => format!("# {summary} — {single}"),

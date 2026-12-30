@@ -93,3 +93,31 @@ fn a_relative_folder_restores_its_session_only_when_opened_alone() {
     });
     assert!(crate::launch_home(&state, &args).is_none());
 }
+
+#[test]
+fn launch_files_choose_the_deepest_previous_window_only_for_file_targets() {
+    use crate::cli::{Args, Target};
+
+    let root = sample_folder("launch-home-files");
+    let inner = root.join("src");
+    let mut args = Args {
+        targets: vec![Target::path(inner.join("main.rs"))],
+        ..Default::default()
+    };
+    let mut state = winc_config::State::default();
+    assert!(crate::launch_home(&state, &args).is_none());
+    state.set_session(winc_config::Session {
+        folder: inner.clone(),
+        ..Default::default()
+    });
+    // 仅有历史现场时，打开文件不会恢复已关闭的窗口。
+    assert!(crate::launch_home(&state, &args).is_none());
+    state.last = Some(root.clone());
+    state.others.push(inner.clone());
+    args.targets.push(Target::path(root.join("a.txt")));
+    assert_eq!(crate::launch_home(&state, &args), Some(inner));
+    args.targets.push(Target::path(root.clone()));
+    assert!(crate::launch_home(&state, &args).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+

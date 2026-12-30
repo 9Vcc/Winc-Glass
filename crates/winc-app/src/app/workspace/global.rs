@@ -288,6 +288,35 @@ impl GlobalSearch {
         }
     }
 
+    /// 侧栏、对话框和导出的结果文档共用统计文案。有遗漏时匹配数是下限。
+    pub(crate) fn summary(
+        engine: &ProjectSearch,
+        files: usize,
+        total: usize,
+        searching: bool,
+    ) -> String {
+        let more = if engine.is_incomplete() { "+" } else { "" };
+        if searching {
+            return t!(
+                "workspace-search-summary-searching",
+                files = files,
+                total = total,
+                more = more
+            );
+        }
+        let text = t!(
+            "workspace-search-summary",
+            files = files,
+            total = total,
+            more = more
+        );
+        if engine.skipped_files() && total > 0 {
+            format!("{text} · {}", t!("workspace-search-skipped-files"))
+        } else {
+            text
+        }
+    }
+
     /// 返回展开后的结果行。
     pub fn rows(&self) -> &[ResultRow] {
         &self.rows
@@ -726,6 +755,10 @@ impl App {
     /// 按输入框中的条件从头搜索整个目录，或只搜打开的文件（见 [`Self::searches_open_only`]）。
     pub(in crate::app) fn run_global_search(&mut self) {
         self.panels.global.due = None;
+        self.panels
+            .global
+            .engine
+            .set_unsaved_large(&self.editor.documents);
         let root = self.editor.root();
         let query = self.panels.global.current_query();
         let wake = self.search_wake();
@@ -1044,14 +1077,7 @@ impl App {
         if touched.is_empty() {
             return;
         }
-        let files: Vec<_> = touched
-            .into_iter()
-            .map(|path| {
-                let rope = self.dirty_rope(&path);
-                (path, rope)
-            })
-            .collect();
-        self.panels.global.engine.refresh_files(files);
+        self.refresh_results(&touched);
         self.request_redraw();
     }
 
@@ -1302,7 +1328,9 @@ impl App {
     /// 输入框中的条件是否与当前结果不一致（条件已修改但尚未搜索）。
     fn global_stale(&self) -> bool {
         let g = &self.panels.global;
-        g.due.is_some() || g.engine.query() != Some(&g.current_query())
+        g.due.is_some()
+            || !g.engine.sessions_current()
+            || g.engine.query() != Some(&g.current_query())
     }
 
     /// 处理查找输入框中的 `↩` / `⇧↩`：跳到下一处、上一处，焦点留在输入框。
@@ -1404,93 +1432,4 @@ impl App {
 }
 
 #[cfg(test)]
-#[test]
-fn open_search_results_in_editor_preserves_full_lines_and_deduplicates_matches() {
-    use winc_editor::{FileResult, LineMatch};
-
-    let dir = tempfile::tempdir().unwrap();
-    let app_log = dir.path().join("app.log");
-    let long_tail = format!("{} status=500", "x".repeat(200));
-    let full_line = format!("ERROR: upstream ERROR {long_tail}");
-    std::fs::write(&app_log, format!("{}{full_line}\n", "\n".repeat(11))).unwrap();
-
-    let mut app = App::for_test(
-        winc_editor::Editor::default(),
-        winc_config::Config::default(),
-    );
-    app.panels.global.query.set_text("ERROR");
-    app.panels.global.engine.results = vec![
-        FileResult {
-            path: app_log,
-            relative: "logs/app.log".into(),
-            matches: vec![
-                LineMatch {
-                    line: 11,
-                    cols: 0..5,
-                    preview: "ERROR: upstream ERROR xxx…".into(),
-                    highlight: 0..5,
-                },
-                LineMatch {
-                    line: 11,
-                    cols: 16..21,
-                    preview: "ERROR: upstream ERROR xxx…".into(),
-                    highlight: 16..21,
-                },
-            ],
-            lossy: false,
-        },
-        FileResult {
-            path: dir.path().join("missing.log"),
-            relative: "logs/missing.log".into(),
-            matches: vec![LineMatch {
-                line: 4,
-                cols: 0..5,
-                preview: "ERROR: fallback preview".into(),
-                highlight: 0..5,
-            }],
-            lossy: false,
-        },
-    ];
-
-    app.open_search_results_in_editor();
-    let doc = app.editor.active().unwrap();
-    assert!(!doc.readonly);
-    assert!(!doc.is_dirty());
-    assert_eq!(
-        doc.name(),
-        t!("workspace-search-editor-title", query = "ERROR")
-    );
-    let summary = t!(
-        "workspace-search-summary",
-        files = 2usize,
-        total = 3usize,
-        more = ""
-    );
-    let text = doc.text().substring(0, doc.text().end_pos());
-    assert_eq!(
-        text,
-        format!(
-            "# {summary} — ERROR\n\nlogs/app.log:\n  12: {full_line}\n\nlogs/missing.log:\n   5: ERROR: fallback preview\n"
-        )
-    );
-}
-
-#[cfg(test)]
-#[test]
-fn a_late_search_export_preserves_a_newer_clipboard_write() {
-    let mut app = App::for_test(
-        winc_editor::Editor::default(),
-        winc_config::Config::default(),
-    );
-    let ticket = app.clipboard.write_ticket();
-    app.panels
-        .global
-        .copying
-        .set((ticket.at(), "old results".into()))
-        .unwrap();
-
-    // 后台已完成读取，窗口收到通知前又剪切了文本。
-    app.set_clipboard("new text".into(), false);
-    app.poll_search_export();
-    assert_eq!(app.clipboard_text().as_deref(), Some("new text"));
-}
+mod tests;

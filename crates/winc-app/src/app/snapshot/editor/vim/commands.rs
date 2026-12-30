@@ -38,7 +38,7 @@ fn force_quit_all_discards_changes_even_with_auto_save() {
     app.config.quit_on_last_window_close = Some(true);
     keys(&mut app, "x");
     let id = app.editor.active().unwrap().id;
-    app.disk.file_work.deferred.push((id, true, false));
+    app.disk.file_work.deferred.push((id, true, false, None));
     ex(&mut app, "qa!");
     assert!(app.closing.quit_requested);
     app.poll_file_work();
@@ -87,5 +87,25 @@ fn writing_to_a_path_leaves_the_document_where_it_is() {
     let doc = app.editor.active().unwrap();
     assert_eq!((doc.path.as_ref(), doc.is_dirty()), (Some(&named), false));
     assert_eq!(std::fs::read_to_string(&named).unwrap(), "new");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_forced_vim_copy_respects_another_tabs_unsaved_edits() {
+    let (mut app, dir) = vim_app("vim-write-other-draft", "disk\n");
+    keys(&mut app, "x");
+    let first = app.editor.active().unwrap().id;
+    let source = dir.join("source.txt");
+    std::fs::write(&source, "copy").unwrap();
+    app.open_path(&source);
+    app.focus = Focus::Editor;
+    paint(&mut app);
+    ex(&mut app, "w! vim.txt");
+    assert!(app.notices.take_text().unwrap().contains("vim.txt"));
+    assert!(app.editor.document(first).unwrap().is_dirty());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("vim.txt")).unwrap(),
+        "disk\n"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

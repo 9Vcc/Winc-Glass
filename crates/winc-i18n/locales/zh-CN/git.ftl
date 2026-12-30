@@ -676,9 +676,9 @@ git-disk-conflict-took-disk-key = 「{ $name }」已改用磁盘上的版本，�
 git-disk-conflict-took-disk = 「{ $name }」已改用磁盘上的版本，撤销可恢复未保存的修改
 git-disk-conflict-reloaded = 已重新加载「{ $name }」，未保存的修改已放弃
 git-disk-conflict-overwrite = 覆盖
-git-disk-conflict-modified = 「{ $name }」已被其他程序修改
+git-disk-conflict-modified = 请核对「{ $name }」的磁盘版本
 git-disk-conflict-modified-detail = 保存将以本窗口中的内容覆盖磁盘上的版本，建议先比较两者的差异。
-git-disk-conflict-choose-first = 「{ $name }」已被其他程序修改，请先在右上角的冲突提示中选择要保留的版本
+git-disk-conflict-choose-first = 请先在右上角的冲突提示中选择要保留的「{ $name }」版本
 
 ## 新建分支、新建工作树的对话框
 

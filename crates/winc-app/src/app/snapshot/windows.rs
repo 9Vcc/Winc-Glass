@@ -7,6 +7,26 @@
 use super::*;
 use crate::winc::{Request, Winc};
 
+#[test]
+fn remote_reads_follow_the_submitting_window_across_focus_changes_and_reused_threads() {
+    use winc_backend::remote::read_window;
+
+    let mut winc = Winc::new(None, None);
+    let first = winc.add_detached(blank_app(false));
+    let second = winc.add_detached(blank_app(false));
+    let check = |key: crate::winc::WindowKey| move || assert_eq!(read_window(), Some(key.number()));
+    let delayed = winc.app(first).window_job(check(first));
+    winc.set_active(second);
+    let active = winc.app(second).window_job(check(second));
+    std::thread::spawn(move || {
+        delayed();
+        active();
+        assert_eq!(read_window(), None);
+    })
+    .join()
+    .unwrap();
+}
+
 /// 两个窗口：第一个开着 `name` 目录里的 `src/main.rs`，第二个在开始页。
 fn two_windows(
     name: &str,

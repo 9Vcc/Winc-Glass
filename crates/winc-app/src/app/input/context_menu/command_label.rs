@@ -37,6 +37,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::OpenGroup(_) => t!("menu-open-group"),
         MenuCommand::GroupFolder(..) => "",
         MenuCommand::OpenWithDefaultApp => t!("common-open-with-default-app"),
+        MenuCommand::BrowseRemoteText => t!("hex-page-open"),
         MenuCommand::Reveal | MenuCommand::LocationReveal => crate::system::reveal_label(),
         MenuCommand::OpenInNewWindow => t!("menu-open-in-new-window"),
         MenuCommand::OpenInTerminal => t!("menu-open-in-terminal"),

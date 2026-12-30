@@ -105,6 +105,11 @@ pub(crate) fn typed_path(query: &str, home: Option<&Path>) -> Option<PathBuf> {
     (path.is_absolute() && winc_backend::fs::is_file(&path)).then_some(path)
 }
 
+/// 普通绝对路径可以直接打开，含通配符的绝对路径仍需查表。
+pub(super) fn needs_remote_index(input: &str) -> bool {
+    !input.is_empty() && !input.starts_with(':') && (!input.starts_with('/') || input.contains('*'))
+}
+
 /// 远端项目打开时，把快速打开中输入的 POSIX 绝对路径按当前远端主机解析为虚拟路径。
 ///
 /// 不访问网络（界面线程禁止阻塞）；文件是否存在交由打开流程异步确认。不是绝对路径、以 `/` 结尾
@@ -225,10 +230,10 @@ impl App {
         self.overlays.picker.tab_windows = None;
         self.overlays.picker.compare_file = None;
         self.overlays.picker.open = true;
-        // 上一次没能列出远端的文件：打开面板时重试。
-        let index = &mut self.overlays.picker.index;
+        // 失败后等到确实要列目录时再重试，避免和已有的失效标记各触发一次遍历。
+        let index = &self.overlays.picker.index;
         if index.failed() && index.is_ready() {
-            index.refresh();
+            self.overlays.picker.stale = true;
         }
         self.overlays.picker.doc = self.editor.active().map(|d| d.id);
         let seed = if recent { None } else { self.picker_seed() };
@@ -656,27 +661,35 @@ impl App {
                 .position_of(&file)
                 .filter(|&i| index.absolute(i).as_ref() == Some(&file));
             // 本机文件已确认存在。远端工作区内未收录的路径可能尚未输完，继续在文件表中查找。
-            if hit.is_some() || !winc_backend::is_remote(&file) || index.relative(&file).is_none() {
+            if hit.is_some()
+                || !winc_backend::is_remote(&file)
+                || index.root().is_none()
+                || index.relative(&file).is_none()
+            {
                 picker.hits = vec![hit.unwrap_or_else(|| index.outside(file))];
                 index.forget_query();
                 return;
             }
         }
         // 没有打开目录（已关闭）时，文件表仍属于旧目录，不能列出。
-        if self.editor.root().is_none() {
+        let Some(root) = self.editor.root() else {
             self.overlays.picker.hits.clear();
             return;
-        }
-        // 远端只在需要筛选时建表。普通绝对路径直接打开，带通配符的绝对路径仍需查表。
-        if self.index_deferred()
-            && !self.overlays.picker.recent_files()
-            && (path.is_empty() || !glob && path.starts_with('/'))
-        {
-            self.overlays.picker.hits.clear();
-            self.overlays.picker.recent = 0;
+        };
+        let recent_only = self.overlays.picker.recent_files();
+        let remote = winc_backend::is_remote(root);
+        if remote && recent_only {
+            let extra = self.extra_folders();
+            self.overlays.picker.index.prepare_history(root, &extra);
+        } else if !remote || needs_remote_index(&path) {
+            self.prepare_index();
+        } else if self.index_deferred() {
+            let picker = &mut self.overlays.picker;
+            picker.hits.clear();
+            picker.index.forget_query();
+            picker.recent = 0;
             return;
         }
-        self.prepare_index();
         let query = self.file_query(&path, glob);
 
         // 最近打开过、文件表中没有的文件（被忽略或已删除）要看磁盘上是否还在，只看这几个；打开的
@@ -692,7 +705,6 @@ impl App {
             .collect();
 
         // 「打开最近的文件」只在这些文件中查找。当前文件不列出：第一条是上一个文件，回车即可切回。
-        let recent_only = self.overlays.picker.recent_files();
         let active = self.editor.active().and_then(|d| d.path.as_deref());
         let tabs = (self.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
         let candidates: Vec<&Path> = match recent_only {
@@ -779,17 +791,13 @@ impl App {
             return;
         };
 
-        if self.overlays.picker.stale && self.overlays.picker.index.root() == Some(root.as_path()) {
-            self.picker_invalidate();
-        }
-
-        if !self
-            .overlays
-            .picker
-            .index
-            .covers(&root, &self.extra_folders())
+        if self.overlays.picker.stale
+            || !self
+                .overlays
+                .picker
+                .index
+                .covers(&root, &self.extra_folders())
         {
-            self.overlays.picker.index.cancel();
             self.build_index(&root);
         }
     }
@@ -1037,14 +1045,18 @@ impl App {
         if !self.workspace_watch_enabled() {
             return;
         }
+        // 首次建表前收到的失效通知也已覆盖。下一次键入不能把刚开始的遍历取消重做。
+        self.overlays.picker.stale = false;
         let extra = self.extra_folders();
         let Some(proxy) = self.link.proxy.clone() else {
+            self.overlays.picker.index.cancel();
             self.overlays.picker.index = FileIndex::collect_now_with(root, &extra);
             return;
         };
         if self.overlays.picker.index.covers(root, &extra) {
             self.overlays.picker.index.refresh();
         } else {
+            self.overlays.picker.index.cancel();
             self.overlays.picker.index = FileIndex::spawn_with(root, &extra, move || {
                 let _ = proxy.send_event(UserEvent::Indexed);
             });

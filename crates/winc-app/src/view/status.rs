@@ -627,7 +627,12 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             0 | 1 => t!("hex-status-offset", offset = offset),
             n => t!("hex-status-selected", offset = offset, count = n),
         };
-        let hex = t!("editor-encoding-hex").to_owned();
+        let hex = if view.paged() {
+            t!("hex-page-label")
+        } else {
+            t!("editor-encoding-hex")
+        }
+        .to_owned();
         doc_items = vec![
             (StatusKey::Position, position, Some(StatusItem::Position)),
             (StatusKey::Encoding, hex, Some(StatusItem::Encoding)),

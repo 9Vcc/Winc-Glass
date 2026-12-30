@@ -47,6 +47,8 @@ use winc::{Envelope, Winc};
 ///
 /// 无需窗口的情形（输出用法或版本、把目标交给已在运行的 winc、参数有误）直接返回或退出进程。
 pub fn run() {
+    // main 直接调用 run。等命令行解析完、确认是测量模式后再输出，避免干扰辅助进程。
+    let run_entry = std::time::SystemTime::now();
     // 作为 `git`、`ssh` 的 askpass 程序启动时不创建窗口。
     if let Some(code) = askpass::helper() {
         std::process::exit(code);
@@ -107,7 +109,7 @@ pub fn run() {
     };
 
     let bench = Bench::from_env();
-    bench.on_start();
+    bench.on_start(run_entry);
 
     // 便携版首次运行时导入用户目录中的配置和状态，须在读取配置之前；测量时不读写状态，不导入。
     if !bench.silent() {
@@ -148,28 +150,6 @@ pub fn run() {
     // 非 UTF-8 文件按内容推测编码；内容很短、特征不足时参考用户的语言（简体中文倾向 GBK）。
     // 必须在打开文件之前设置。
     set_encoding_region();
-
-    // 在创建窗口之前读入文件，使第一帧即可显示内容。
-    let mut editor = Editor::default();
-    editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
-    editor.set_indent_defaults(config.insert_spaces, config.tab_width);
-
-    // 最近打开的目录和上次的现场。测量时不读也不写：测量对象只能是命令行给出的样本文件，
-    // 且样本目录不能进入用户的最近列表。
-    let state_path = (!bench.silent()).then(winc_config::state_path).flatten();
-    let state = state_path
-        .as_deref()
-        .map(State::load_from)
-        .unwrap_or_default();
-    // 记下的显示方式要在打开任何文件之前设好。
-    editor.preview_defaults =
-        app::preview::images::preview_defaults(&state, config.markdown_default_view);
-
-    // 未保存内容的备份目录位于状态文件所在目录下；测量时不读也不写。
-    let backup_root = state_path
-        .as_deref()
-        .and_then(Path::parent)
-        .map(|dir| dir.join("backups"));
 
     // 已经有 winc 在运行：交给它打开并切到前台，本进程不再启动。只给出 `--diff` 时也可转交；
     // `--wait`、`-` 要等标签关闭或读标准输入，只有内置终端中的 `--wait` 可以转交。
@@ -213,22 +193,6 @@ pub fn run() {
         _ => None,
     };
 
-    // 现场不再记着的终端输出在后台删掉；设置中关闭了保存时全部删掉。
-    if !one_off
-        && let Some(dir) = state_path
-            .as_deref()
-            .and_then(winc_config::terminal_outputs_dir)
-    {
-        let keep = (state.terminal_outputs())
-            .filter(|_| {
-                config.terminal_restore_session != Some(false)
-                    && config.terminal_restore_output != Some(false)
-            })
-            .map(str::to_owned)
-            .collect();
-        app::terminal::output::prune_in_background(dir, keep);
-    }
-
     // 记下启动时系统的环境变量，之后新建终端时据此判断哪些有变化。
     #[cfg(windows)]
     let _ = std::thread::Builder::new()
@@ -257,6 +221,45 @@ pub fn run() {
             .name("winc-fonts-load".to_owned())
             .spawn(move || cpui_render::FontPreload::new(&set))
     };
+
+    // 仅确定本进程要创建窗口后才构造编辑器、读取现场。转交和后台分离的父进程无需重复
+    // 解析整份 state.json。字体与主题预载只依赖自己的配置，可与此处的磁盘读取并行。
+    let mut editor = Editor::default();
+    editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
+    editor.set_indent_defaults(config.insert_spaces, config.tab_width);
+
+    // 最近打开的目录和上次的现场。测量时不读也不写：测量对象只能是命令行给出的样本文件，
+    // 且样本目录不能进入用户的最近列表。
+    let state_path = (!bench.silent()).then(winc_config::state_path).flatten();
+    let state = state_path
+        .as_deref()
+        .map(State::load_from)
+        .unwrap_or_default();
+    // 记下的显示方式要在打开任何文件之前设好。
+    editor.preview_defaults =
+        app::preview::images::preview_defaults(&state, config.markdown_default_view);
+
+    // 未保存内容的备份目录位于状态文件所在目录下；测量时不读也不写。
+    let backup_root = state_path
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|dir| dir.join("backups"));
+
+    // 现场不再记着的终端输出在后台删掉；设置中关闭了保存时全部删掉。
+    if !one_off
+        && let Some(dir) = state_path
+            .as_deref()
+            .and_then(winc_config::terminal_outputs_dir)
+    {
+        let keep = (state.terminal_outputs())
+            .filter(|_| {
+                config.terminal_restore_session != Some(false)
+                    && config.terminal_restore_output != Some(false)
+            })
+            .map(str::to_owned)
+            .collect();
+        app::terminal::output::prune_in_background(dir, keep);
+    }
 
     let other_folders = if !one_off && !args.add && args.targets.len() > 1 {
         Winc::split_folders(&mut args.targets).1
@@ -320,6 +323,9 @@ pub fn run() {
             config.plugins_enabled == Some(true),
         )
     };
+    // 现场、编码与备份已恢复。本机文件与建立事件循环并行，未读完的继续在后台读取。
+    let initial_read = App::start_launch_read(&editor, &bench);
+    let startup_trace = bench.startup_trace();
     let silent = bench.silent();
     // 上次退出时其他窗口开着的目录：没有命令行目标时与恢复上次的现场一样全部打开，各占一个窗口。
     let others = if args.targets.is_empty() && !one_off {
@@ -330,6 +336,7 @@ pub fn run() {
 
     let mut builder = EventLoop::<Envelope>::with_user_event();
 
+    startup_trace("before_event_loop");
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(e) => {
@@ -341,6 +348,7 @@ pub fn run() {
         }
     };
 
+    startup_trace("event_loop_ready");
     let (themes, theme_problems) = match theme_loader {
         Ok(worker) => worker
             .join()
@@ -362,6 +370,7 @@ pub fn run() {
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
     winc.watch_themes(themes_dir);
     let (key, proxy) = winc.reserve();
+    startup_trace("before_fonts");
     // 字体在建窗口之前加载，界面状态一开始就按真实的字体度量排版。
     let preloaded = match font_loader {
         Ok(worker) => worker
@@ -376,6 +385,14 @@ pub fn run() {
             std::process::exit(1);
         }
     };
+    startup_trace("fonts_ready");
+    let initial_read = initial_read.and_then(|read| {
+        let initial_read = read.finish_if_ready(&mut editor);
+        if initial_read.is_none() {
+            startup_trace("accepted");
+        }
+        initial_read
+    });
     let mut app = App::new(editor, proxy, bench, config, fonts, themes);
     // 第一个窗口出示启动本进程时给出的激活令牌，合成器随之结束启动通知。
     app.set_activation(tokens.for_window(is_wayland(&event_loop)));
@@ -405,7 +422,7 @@ pub fn run() {
     }
     app.restore_text_places();
     app.restore_panel_sizes();
-    app.load_at_launch(opened.jumps);
+    app.load_at_launch(opened.jumps, initial_read);
     if !args.targets.is_empty() {
         app.announce_new_file();
     }
@@ -431,10 +448,7 @@ pub fn run() {
         }
         // 从命令行打开的目录和文件同样记入「最近打开」。
         app.remember_workspace();
-        // 启动后显示第一个文件，最后记入使它排在最前。
-        for file in opened.files.iter().rev() {
-            app.note_opened_file(file);
-        }
+        app.note_launch_files(&opened.files);
         // 远端的目录启动时没有连接，无法像本机目录那样直接打开，在后台连接：命令行上的
         // `ssh://` 参数，或者上次开着的远端目录。
         match cli::remote_open(&args.targets) {
@@ -458,6 +472,7 @@ pub fn run() {
     // 指定了 `--new-instance` 的进程不接收之后启动的 winc 交来的目录和文件，这些仍交给原来
     // 运行着的 winc。
     winc.listen_for_launches(!args.new_instance, app_lock);
+    startup_trace("before_run");
     let run_error = event_loop.run_app(&mut winc).err();
     let failed = run_error.is_some() || winc.fails_on_exit();
     if let Some(e) = run_error {
@@ -772,28 +787,33 @@ pub(crate) fn standalone_at_launch<'a>(
 /// 启动时打开它而不是单独打开文件，与已在运行时把文件交给开着所在目录的窗口一致。
 pub(crate) fn launch_home(state: &State, args: &cli::Args) -> Option<PathBuf> {
     use app::workspace::project::{is_project, project_folders};
-    if args.one_off() || args.add {
+    let (first, rest) = args.targets.split_first()?;
+    let has_windows = state.last.is_some() || !state.others.is_empty();
+    // 没有可恢复的窗口时不用再探测命令行文件。单独打开目录还可以恢复较早的现场。
+    if args.one_off()
+        || args.add
+        || (!has_windows && (!rest.is_empty() || state.sessions.is_empty()))
+        || winc_backend::is_remote(&first.path)
+    {
         return None;
     }
-    if let [target] = args.targets.as_slice()
-        && !winc_backend::is_remote(&target.path)
-        && winc_backend::fs::is_dir(&target.path)
-    {
-        if !args.diffs.is_empty() || !args.merges.is_empty() {
+    if winc_backend::fs::is_dir(&first.path) {
+        if !rest.is_empty() || !args.diffs.is_empty() || !args.merges.is_empty() {
             return None;
         }
-        let folder = winc_editor::given_path(&target.path);
+        let folder = winc_editor::given_path(&first.path);
         return state.session_for(&folder).map(|_| folder);
     }
-    let first = args.targets.first()?;
-    if args
-        .targets
-        .iter()
-        .any(|t| winc_backend::is_remote(&t.path) || t.opens_folder())
+    if !has_windows
+        || is_project(&first.path)
+        || rest
+            .iter()
+            .any(|t| winc_backend::is_remote(&t.path) || t.opens_folder())
     {
         return None;
     }
-    let real = winc::real_path(&first.path);
+    // 只有按给出的路径无法判断归属时才解析符号链接，多个候选共用同一次解析。
+    let real = std::cell::LazyCell::new(|| winc::real_path(&first.path));
     let folders = |home: &Path| -> Vec<PathBuf> {
         if is_project(home) {
             let project = project_folders(home).ok();
@@ -822,7 +842,7 @@ pub(crate) fn launch_home(state: &State, args: &cli::Args) -> Option<PathBuf> {
 
 /// 打开上次退出时的项目目录，返回是否打开成功。
 ///
-/// 目录已不存在时不做任何事，开始页的最近列表仍保留该条目。标签由 `app::restore_at_launch`
+/// 目录已不存在时不做任何事，开始页的最近列表仍保留该条目。标签由 `app::restore_launch`
 /// 按现场恢复。
 pub(crate) fn open_session_folder(editor: &mut Editor, session: &Session) -> bool {
     winc_backend::fs::is_dir(&session.folder) && editor.open_folder(&session.folder).is_ok()

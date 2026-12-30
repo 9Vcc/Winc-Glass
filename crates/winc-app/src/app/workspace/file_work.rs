@@ -28,14 +28,21 @@ type Then = Box<dyn FnOnce(&mut App, Outcome)>;
 /// 尚未完成的操作：它改动的路径（为 `None` 时可能是本机的任何路径），以及完成后的处理。
 type Pending = (Option<Vec<PathBuf>>, Then);
 
+/// 推迟的保存：文档、是否静默、是否原样写出，以及已核对另存目标的远端会话。
+type DeferredSave = (
+    DocumentId,
+    bool,
+    bool,
+    Option<winc_backend::remote::Session>,
+);
+
 /// 正在后台执行的文件操作。
 pub(in crate::app) struct FileWork {
     /// 下一个操作的编号。
     next: u64,
     /// 尚未完成的操作，按编号取用。
     pending: HashMap<u64, Pending>,
-    /// 操作完成之前被推迟的后台保存：文档、保存后是否不提示，以及是否原样写出。
-    pub(in crate::app) deferred: Vec<(DocumentId, bool, bool)>,
+    pub(in crate::app) deferred: Vec<DeferredSave>,
     results: (mpsc::Sender<Done>, mpsc::Receiver<Done>),
 }
 
@@ -102,11 +109,11 @@ impl App {
             }
         }
         if self.disk.file_work.pending.is_empty() {
-            for (id, quiet, as_is) in std::mem::take(&mut self.disk.file_work.deferred) {
+            for (id, quiet, as_is, session) in std::mem::take(&mut self.disk.file_work.deferred) {
                 if quiet {
                     self.resume_auto_save(id);
                 } else {
-                    self.write_document_as(id, None, false, true, as_is);
+                    self.write_document_in(id, None, false, true, as_is, session);
                 }
             }
         }

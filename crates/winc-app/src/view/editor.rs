@@ -321,8 +321,12 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
         hex::draw_hex(app, frame, index);
         return None;
     }
-    // 文件仍在读取（仅读取耗时较长时执行到此处）：提示正在读取的文件名和读了多少。
+    // 先显示已索引的开头。保持标签待载入，不让选区、查找和编辑命令把它当成全文。
     if app.editor.documents[index].is_pending() {
+        if draw_reading_lines(app, frame, index) {
+            app.drew_reading_lines(app.editor.documents[index].id);
+            return None;
+        }
         let name = app.editor.documents[index].name().into_owned();
         match app.reading_bar(app.editor.documents[index].id) {
             Some(fraction) => draw_reading(app, frame, &name, fraction),
@@ -340,8 +344,21 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
                 (Reveal, system::reveal_label()),
                 (SearchMarketplace, t!("editor-search-marketplace")),
             ],
+            Unsupported::TooLarge(_)
+                if app.editor.documents[index]
+                    .path
+                    .as_deref()
+                    .is_some_and(winc_backend::is_remote) =>
+            {
+                &[
+                    (BrowseText, t!("hex-page-open")),
+                    (ShowHex, t!("editor-browse-hex")),
+                    (OpenWithDefaultApp, t!("common-open-with-default-app")),
+                    (Reveal, system::reveal_label()),
+                ]
+            }
             Unsupported::TooLarge(_) => &[
-                (ShowHex, t!("editor-show-hex")),
+                (ShowHex, t!("editor-browse-hex")),
                 (OpenWithDefaultApp, t!("common-open-with-default-app")),
                 (Reveal, system::reveal_label()),
             ],

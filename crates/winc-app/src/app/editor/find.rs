@@ -3,9 +3,12 @@
 //! 查找条的状态由 [`Search`] 保存；本模块负责打开、更新和关闭它，并把当前匹配滚动到可见
 //! 区域。跳转条只解析行号和列号。
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+
 use winc_config::SearchStyle;
 use winc_editor::goto::{self, TargetPos};
-use winc_editor::literal_query;
+use winc_editor::{PreparedReplacement, ReplaceAll, ReplaceConfirmation, literal_query};
 use winc_i18n::t;
 
 use super::*;
@@ -77,7 +80,21 @@ impl RevealedMatch {
 #[derive(Default)]
 pub(in crate::app) struct FindSessions {
     owner: Option<DocumentId>,
+    replacing: Option<PendingReplace>,
     parked: std::collections::HashMap<DocumentId, (FindBar, Search)>,
+}
+
+/// 一个窗口至多准备一次替换。查找条关闭、文档关闭或窗口销毁时停止后台准备。
+struct PendingReplace {
+    doc: DocumentId,
+    cancel: Arc<AtomicBool>,
+    result: mpsc::Receiver<Result<PreparedReplacement, &'static str>>,
+}
+
+impl Drop for PendingReplace {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 impl App {
@@ -115,6 +132,15 @@ impl App {
             self.sync_document_find();
         }
         self.bars.sessions.parked.remove(&id);
+        if self
+            .bars
+            .sessions
+            .replacing
+            .as_ref()
+            .is_some_and(|p| p.doc == id)
+        {
+            self.bars.sessions.replacing = None;
+        }
     }
 
     fn restore_find_options(&mut self) {
@@ -298,6 +324,11 @@ impl App {
         true
     }
 
+    /// 正文尚未交付时，不沿用上一标签的命中数和查找按钮状态。
+    pub(crate) fn find_pending(&self) -> bool {
+        self.editor.active().is_some_and(|doc| doc.is_pending())
+    }
+
     /// 执行编辑区中的「查找下一个」（`F3`、`⌘G`），`backwards` 为 `true` 时反向查找。
     ///
     /// 还没有查找内容时，先用光标所在的词（`search_seed`）作为查找内容。
@@ -422,6 +453,16 @@ impl App {
 
     /// 关闭查找条，并把焦点还给编辑区。Vim 等着的查找在下一次同步时放弃（见 `App::vim_sync`）。
     pub(in crate::app) fn close_search(&mut self) {
+        let active = self.editor.active().map(|doc| doc.id);
+        if self
+            .bars
+            .sessions
+            .replacing
+            .take_if(|p| Some(p.doc) == active)
+            .is_some()
+        {
+            self.flash(t!("editor-replace-all-cancelled"));
+        }
         self.bars.find.vim = None;
         self.remember_search();
         self.stop_line_filter();
@@ -640,32 +681,120 @@ impl App {
 
     /// 替换全部匹配，并在状态栏提示替换的处数。
     pub(in crate::app) fn replace_all(&mut self) {
+        self.replace_find_confirmed(None);
+    }
+
+    pub(in crate::app) fn replace_find_confirmed(
+        &mut self,
+        confirmed: Option<&ReplaceConfirmation>,
+    ) {
         // 表格只读，不能替换。
-        if self.table_find_active() {
+        if self.table_find_active() || (confirmed.is_some() && !self.bars.find.open) {
+            return;
+        }
+        if self.bars.sessions.replacing.is_some() {
+            self.flash(t!("editor-replace-all-running"));
             return;
         }
         if self.diff_active() || self.combined_active() {
             if self.editable_diff_active() {
-                self.in_diff_replace(App::replace_all);
+                // 差异只在回调期间切到工作区文件，继续在本次调用内完成。
+                self.in_diff_replace(|app| app.replace_in_document(false, confirmed));
             }
             return;
         }
+        self.replace_in_document(true, confirmed);
+    }
+
+    fn replace_in_document(&mut self, background: bool, confirmed: Option<&ReplaceConfirmation>) {
         if self.markdown_focused() || !self.can_replace() {
             return;
         }
         self.remember_search();
-
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        let search = &mut self.bars.search;
+        let started = if let Some(prior) = confirmed {
+            search.confirm_replace_all(doc, prior)
+        } else {
+            search.start_replace_all(doc)
+        };
+        match started {
+            Ok(ReplaceAll::Done(n)) => self.finish_find_replace(Ok(n)),
+            Err(reason) => self.flash(reason),
+            Ok(ReplaceAll::Confirm(prior)) => {
+                use crate::app::AlertButton;
+                let size = winc_editor::size_text(prior.bytes() as u64);
+                let message = t!("editor-replace-all-confirm-size", size = size);
+                let buttons = vec![
+                    AlertButton::cancel(t!("common-cancel")),
+                    AlertButton::new(t!("workspace-replace-all-button")),
+                ];
+                self.show_alert(
+                    &message,
+                    t!("editor-replace-all-confirm-required"),
+                    buttons,
+                    None,
+                    move |index, _| {
+                        (index == 1).then(|| UserEvent::FindReplaceConfirmed(Arc::clone(&prior)))
+                    },
+                );
+            }
+            Ok(ReplaceAll::Background(job)) if !background => {
+                let result = job
+                    .prepare(&AtomicBool::new(false))
+                    .and_then(|ready| ready.apply(search, doc));
+                self.finish_find_replace(result);
+            }
+            Ok(ReplaceAll::Background(job)) => {
+                let (send, result) = mpsc::channel();
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.bars.sessions.replacing = Some(PendingReplace {
+                    doc: doc.id,
+                    cancel: Arc::clone(&cancel),
+                    result,
+                });
+                self.flash(t!("editor-replace-all-running"));
+                self.spawn_then(UserEvent::FindReplaced, move || {
+                    let _ = send.send(job.prepare(&cancel));
+                });
+            }
+        }
+    }
 
-        match self.bars.search.replace_all(doc) {
+    /// 旧任务的唤醒可能在新任务开始后才到达，仅取当前接收端已经就绪的结果。
+    pub(in crate::app) fn poll_find_replace(&mut self) {
+        let Some(pending) = &self.bars.sessions.replacing else {
+            return;
+        };
+        let ready = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(t!("editor-replace-all-incomplete")),
+        };
+        self.bars.sessions.replacing = None;
+        let result = ready.and_then(|prepared| {
+            if self.can_replace()
+                && !self.markdown_focused()
+                && let Some(doc) = self.editor.active_mut()
+            {
+                return prepared.apply(&self.bars.search, doc);
+            }
+            Err(t!("editor-replace-all-changed"))
+        });
+        self.finish_find_replace(result);
+    }
+
+    fn finish_find_replace(&mut self, result: Result<usize, &'static str>) {
+        match result {
             Ok(0) => self.flash(t!("editor-replace-none")),
-            Ok(count) => self.flash(t!("editor-replaced", count = count)),
+            Ok(count) => {
+                self.flash(t!("editor-replaced", count = count));
+                self.after_replace();
+            }
             Err(reason) => self.flash(reason),
         }
-
-        self.after_replace();
     }
 
     /// 替换后重新布局并修正滚动位置：行数可能改变，行号栏宽度随之变化；光标需保持在可见范围内。
@@ -716,6 +845,17 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return;
         };
+        if doc.is_pending() {
+            if opening {
+                // 首段没有全文匹配。预填历史词时只重置旧命中，不能在交接后抢走恢复的视口。
+                self.select_find_seed(None);
+            } else {
+                self.bars.find.pending_jump =
+                    (!self.bars.search.query.is_empty()).then_some((doc.id, 0, false));
+            }
+            self.request_redraw();
+            return;
+        }
         self.bars.search.update(doc);
         if opening {
             self.select_find_seed(seed);
@@ -906,6 +1046,10 @@ impl App {
             return;
         }
 
+        if doc.is_pending() {
+            self.bars.find.pending_jump = Some((doc.id, 0, backwards));
+            return;
+        }
         self.bars.search.update(doc);
         let pos = self.bars.search.navigation_start(doc.selection, backwards);
         self.jump_to_match(pos, backwards);
@@ -965,7 +1109,7 @@ impl App {
     /// 第一次预览时记下当前的滚动位置（[`InputBars::goto_origin`]），由 [`App::end_goto_preview`]
     /// 清除。
     pub(in crate::app) fn preview_goto(&mut self, target: Option<TargetPos>) {
-        let Some(doc) = self.editor.active() else {
+        let Some(doc) = self.editor.active().filter(|doc| !doc.is_pending()) else {
             return;
         };
         let origin = (doc.id, doc.scroll_line, doc.scroll_x);
@@ -1065,7 +1209,7 @@ impl App {
         let target = goto::parse_position(input);
         self.end_goto_preview(target.is_some());
         if let Some(target) = target {
-            self.go_to_target(target);
+            self.jump_to_target(target);
         }
     }
 
@@ -1230,5 +1374,80 @@ impl App {
             state.search_regex = regex;
         });
         self.apply_saved_search_options();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prepared_app() -> App {
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        app.new_file_with_text("a".repeat(12_000), None);
+        app.bars.find.open = true;
+        let search = &mut app.bars.search;
+        search.query = "a".into();
+        search.replacement = "替".into();
+        let doc = app.editor.active().unwrap();
+        search.update(doc);
+        while !search.is_complete() {
+            search.update(doc);
+        }
+        app
+    }
+
+    fn pause_replace(app: &mut App) -> (Arc<AtomicBool>, impl FnOnce() -> bool + use<>) {
+        let doc = app.editor.active_mut().unwrap();
+        let ReplaceAll::Background(job) = app.bars.search.start_replace_all(doc).unwrap() else {
+            panic!("应在后台准备替换");
+        };
+        let (send, result) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        app.bars.sessions.replacing = Some(PendingReplace {
+            doc: doc.id,
+            cancel: Arc::clone(&cancel),
+            result,
+        });
+        let ready = job.prepare(&cancel);
+        assert!(ready.is_ok());
+        (cancel, move || send.send(ready).is_ok())
+    }
+
+    #[test]
+    fn closing_find_cancels_replace_and_a_late_wakeup_cannot_finish_another_job() {
+        let mut app = prepared_app();
+        let (first, finish) = pause_replace(&mut app);
+        app.close_search();
+        assert!(first.load(Ordering::Relaxed));
+        assert!(!finish());
+        let (second, finish) = pause_replace(&mut app);
+        app.poll_find_replace();
+        assert!(!second.load(Ordering::Relaxed));
+        app.forget_document_find(app.editor.active().unwrap().id);
+        assert!(second.load(Ordering::Relaxed));
+        assert!(!finish());
+        assert_eq!(app.editor.active().unwrap().text_range(0, 1).unwrap(), "a");
+    }
+
+    #[test]
+    fn replacement_never_lands_in_another_tab() {
+        let mut app = prepared_app();
+        let (_, finish) = pause_replace(&mut app);
+        app.replace_all();
+        app.new_file_with_text("keep".into(), None);
+        assert!(finish());
+        app.poll_find_replace();
+        assert!(app.bars.sessions.replacing.is_none());
+        assert_eq!(
+            app.editor
+                .active()
+                .unwrap()
+                .text_range(0, usize::MAX)
+                .unwrap(),
+            "keep"
+        );
     }
 }

@@ -9,6 +9,20 @@ use super::*;
 
 use crate::app::scroll::editor::TopRow;
 
+/// 同文件内全部替换的确认量级。只对内存中的排版结果提示，不影响磁盘流式格式化。
+const CONFIRM_JSON_BYTES: u64 = 256 << 20;
+
+/// 确认的是这些选区按发起时的缩进和换行展开后的总量，不能移用于另一次编辑。
+#[derive(Debug)]
+pub struct JsonConfirmation {
+    id: DocumentId,
+    revision: u64,
+    layout: JsonLayout,
+    selections: (Vec<Selection>, usize),
+    indent: winc_core::Indent,
+    ending: winc_core::LineEnding,
+}
+
 /// 调整窗口大小时仍逐帧重新自动换行的最大字符数，超过时宽度稳定后再换行。
 ///
 /// 取 1 Mi：整篇断行约 4 ms，不影响逐帧绘制。
@@ -746,6 +760,11 @@ impl App {
         let Some(doc) = self.editor.active() else {
             return;
         };
+        // 尚未换入正文时，复制当前行会把剪贴板覆盖成空文档的一行。
+        if doc.is_pending() {
+            self.flash(t!("editor-readonly-pending"));
+            return;
+        }
         if doc.has_cursors() {
             self.copy_each(cut);
             return;
@@ -942,6 +961,9 @@ impl App {
         if self.lsp_renaming() && self.lsp_rename_command(&command) {
             return;
         }
+        if self.editor.active().is_some_and(|d| d.is_pending()) && self.prefix_command(&command) {
+            return;
+        }
         let page = self.page_lines();
         let tab_width = self.editor.active_tab_width();
         let lines_before = self.line_count();
@@ -1036,16 +1058,66 @@ impl App {
             return;
         }
         // 文档不可编辑时由 [`App::run`] 说明原因。
-        if doc.edits_text()
-            && doc.edit_blocked(&command).is_none()
-            && let Some(problem) = doc.json_problem(layout)
-        {
-            let message = json_problem_message(doc, layout, problem);
-            self.flash(message);
-            return;
+        if doc.edits_text() && doc.edit_blocked(&command).is_none() {
+            match doc.json_output_bytes(layout) {
+                Err(problem) => {
+                    self.flash(json_problem_message(doc, layout, problem));
+                    return;
+                }
+                Ok(bytes) if bytes > CONFIRM_JSON_BYTES => {
+                    let request = Arc::new(JsonConfirmation {
+                        id: doc.id,
+                        revision: doc.revision,
+                        layout,
+                        selections: doc.selections(),
+                        indent: doc.indent(),
+                        ending: doc.line_ending,
+                    });
+                    let message = t!(
+                        "editor-json-confirm-size",
+                        size = winc_editor::size_text(bytes)
+                    );
+                    let proceed = match layout {
+                        JsonLayout::Pretty => t!("cmd-pretty-print-json"),
+                        JsonLayout::Compact => t!("cmd-minify-json"),
+                    };
+                    self.show_alert(
+                        &message,
+                        t!("editor-json-confirm-detail"),
+                        vec![
+                            AlertButton::cancel(t!("common-cancel")),
+                            AlertButton::new(proceed),
+                        ],
+                        None,
+                        move |choice, _| {
+                            (choice == 1).then(|| UserEvent::JsonConfirmed(Arc::clone(&request)))
+                        },
+                    );
+                    return;
+                }
+                Ok(_) => {}
+            }
         }
         self.set_focus(Focus::Editor);
         self.run(command);
+    }
+
+    pub(in crate::app) fn json_confirmed(&mut self, request: &JsonConfirmation) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        if doc.id != request.id
+            || doc.revision != request.revision
+            || doc.indent() != request.indent
+            || doc.line_ending != request.ending
+            || doc.selections() != request.selections
+            || !doc.edits_text()
+        {
+            self.flash(t!("editor-json-confirm-changed"));
+            return;
+        }
+        self.set_focus(Focus::Editor);
+        self.run(Command::ReformatJson(request.layout));
     }
 
     /// 把当前文档的选区设为从 `from` 到 `to`（字符偏移），并滚动到光标。
@@ -1089,6 +1161,7 @@ fn json_problem_message(
             )
         }
         JsonError::Incomplete => t!("editor-json-incomplete", action = action),
+        JsonError::OutputTooLarge => t!("editor-json-output-too-large").to_owned(),
         JsonError::TooDeep => t!(
             "editor-json-too-deep",
             action = action,
@@ -1123,3 +1196,35 @@ const LINE_WIDTHS_MAX: usize = 8192;
 
 /// 各行的定点宽度以行号为键，文档、版本、制表位或虚拟宽度变化时更新。
 pub(crate) type LineWidths = ((DocumentId, u64, usize, u64), HashMap<usize, usize>);
+
+#[cfg(test)]
+mod json_budget_tests {
+    use super::*;
+    use winit::keyboard::{Key, NamedKey};
+
+    #[test]
+    fn expanded_selection_requires_confirmation_and_a_late_answer_cannot_edit_another_range() {
+        let mut app = App::for_test(Editor::default(), winc_config::Config::default());
+        // 大段公共缩进因排版而重复。只计量，不在测试中分配数百 MiB。
+        let indent = 16_384;
+        let text = format!("{}[{}0]", " ".repeat(indent), "1,".repeat(16_384));
+        let end = text.len();
+        app.new_file_with_text(text.clone(), None);
+        app.select(indent, end);
+        let original = app.editor.active().unwrap().revision;
+        app.reformat_json(JsonLayout::Pretty);
+        assert!(app.overlays.alert.is_some());
+        assert!(app.alert_key(&Key::Named(NamedKey::Enter), false));
+        assert!(app.overlays.alert.is_none());
+        assert_eq!(app.editor.active().unwrap().revision, original);
+
+        app.reformat_json(JsonLayout::Pretty);
+        app.select(indent + 1, indent + 2);
+        assert!(app.alert_key(&Key::Named(NamedKey::ArrowRight), false));
+        assert!(app.alert_key(&Key::Named(NamedKey::Enter), false));
+        let doc = app.editor.active().unwrap();
+        assert_eq!(doc.revision, original);
+        assert_eq!(doc.text_range(0, end).unwrap(), text);
+        assert!(app.overlays.alert.is_none());
+    }
+}

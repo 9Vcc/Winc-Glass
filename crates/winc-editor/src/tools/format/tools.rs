@@ -394,6 +394,13 @@ impl PartialEq for Preset {
     }
 }
 
+/// 从 `path` 起向上查找，远端路径在连接的虚拟根处停止。
+pub(super) fn same_host_ancestors(path: &Path) -> impl Iterator<Item = &Path> {
+    let remote = winc_backend::is_remote(path);
+    path.ancestors()
+        .take_while(move |level| !remote || winc_backend::is_remote(level))
+}
+
 /// 一轮选择工具期间对项目文件的查询结果：同一路径只向文件系统询问一次。
 ///
 /// 为多种语言、多个文件选择工具时共用一个实例，各级目录中相同的迹象只询问一次。
@@ -441,9 +448,7 @@ impl Survey {
         if !winc_backend::is_remote(dir) {
             return dir.ancestors().collect();
         }
-        let levels: Vec<&Path> = (dir.ancestors())
-            .take_while(|level| winc_backend::is_remote(level))
-            .collect();
+        let levels: Vec<&Path> = same_host_ancestors(dir).collect();
         let unlisted: Vec<&Path> = (levels.iter().copied())
             .filter(|level| !self.listings.contains_key(*level))
             .collect();
@@ -787,7 +792,7 @@ fn search_project(
     // 远端的目录：各级的候选位置一次问完（一次往返），只看那台主机上的各级。
     if winc_backend::is_remote(dir) {
         let mut candidates: Vec<(PathBuf, &Path)> = Vec::new();
-        for level in (dir.ancestors()).take_while(|level| winc_backend::is_remote(level)) {
+        for level in same_host_ancestors(dir) {
             for bin in &bins {
                 let found = names.iter().map(|name| (level.join(bin).join(name), level));
                 candidates.extend(found);
@@ -871,7 +876,7 @@ pub(super) fn rust_edition(dir: &Path) -> Option<String> {
             .clone()
     };
 
-    for level in dir.ancestors() {
+    for level in same_host_ancestors(dir) {
         let Some(text) = read(level.join("Cargo.toml")) else {
             continue;
         };
@@ -881,7 +886,7 @@ pub(super) fn rust_edition(dir: &Path) -> Option<String> {
             Some(Edition::Workspace) => {
                 // 继承工作区的设置：从当前目录向上找含 `[workspace.package]` 的清单（工作区的根
                 // 本身也可以是一个 crate）。
-                let from_workspace = level.ancestors().find_map(|up| {
+                let from_workspace = same_host_ancestors(level).find_map(|up| {
                     match edition_in(&read(up.join("Cargo.toml"))?, "workspace.package")? {
                         Edition::Value(edition) => Some(edition),
                         _ => None,
@@ -894,7 +899,7 @@ pub(super) fn rust_edition(dir: &Path) -> Option<String> {
         }
     }
 
-    dir.ancestors().find_map(|level| {
+    same_host_ancestors(dir).find_map(|level| {
         [".rustfmt.toml", "rustfmt.toml"].iter().find_map(|name| {
             match edition_in(&read(level.join(name))?, "")? {
                 Edition::Value(edition) => Some(edition),

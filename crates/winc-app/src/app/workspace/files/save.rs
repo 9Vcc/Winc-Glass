@@ -1,10 +1,32 @@
 //! 保存当前文档：`⌘S` 和「保存但不格式化」。
 
+use winc_backend::remote::Session as RemoteSession;
 use winc_editor::editorconfig::FileConfig;
 
 use super::*;
 
 impl App {
+    /// 另存或写副本前同时保护已载入的修改和仍依赖目标底稿的编辑。
+    pub(in crate::app) fn other_save_target(
+        &self,
+        id: DocumentId,
+        path: Option<&Path>,
+    ) -> Result<Option<DocumentId>, String> {
+        let Some(path) = path else { return Ok(None) };
+        let mut other = None;
+        for doc in &self.editor.documents {
+            if doc.id == id || doc.path.as_deref() != Some(path) {
+                continue;
+            }
+            if doc.is_dirty() || self.pending_edits(doc) {
+                let name = winc_editor::display_name(path);
+                return Err(t!("workspace-save-as-dirty-elsewhere", name = name));
+            }
+            other = Some(doc.id);
+        }
+        Ok(other)
+    }
+
     /// 保存当前文档（`⌘S`）。
     ///
     /// 未命名的文档和仍在读取的标准输入标签弹出「另存为」面板；开启了「保存时格式化」时先格式化
@@ -32,7 +54,9 @@ impl App {
             return;
         };
 
-        if self.editable_page(id) {
+        if doc.is_pending() && self.disk.loads.progress.contains_key(&id) {
+            self.flash(t!("editor-readonly-pending"));
+        } else if self.editable_page(id) {
             self.save_page(id, None, None);
         } else if self.reading_stdin(id) {
             self.pick(Pick::SaveAs(id));
@@ -111,6 +135,18 @@ impl App {
         background: bool,
         as_is: bool,
     ) -> bool {
+        self.write_document_in(id, to, quiet, background, as_is, None)
+    }
+
+    pub(in crate::app::workspace) fn write_document_in(
+        &mut self,
+        id: DocumentId,
+        to: Option<PathBuf>,
+        quiet: bool,
+        background: bool,
+        as_is: bool,
+        session: Option<RemoteSession>,
+    ) -> bool {
         // 就地重命名尚未结束：文本中是临时修改，结束时撤回或由服务器的编辑替换。
         if self.editor.document(id).is_some_and(|d| d.in_provisional()) {
             if !quiet {
@@ -137,8 +173,8 @@ impl App {
             if self.path_changing(id) {
                 let deferred = &mut self.disk.file_work.deferred;
                 match deferred.iter_mut().find(|(known, ..)| *known == id) {
-                    Some(entry) => *entry = (id, quiet, as_is),
-                    None => deferred.push((id, quiet, as_is)),
+                    Some(entry) => *entry = (id, quiet, as_is, session.or_else(|| entry.3.take())),
+                    None => deferred.push((id, quiet, as_is, session)),
                 }
                 return true;
             }
@@ -149,24 +185,13 @@ impl App {
         let destination = to.as_deref();
         let to = destination.map(|path| self.editor.document_path(path));
         let saved_as = to.is_some();
-        let other = to.as_ref().and_then(|path| {
-            self.editor
-                .documents
-                .iter()
-                .find(|d| d.id != id && d.path.as_ref() == Some(path))
-                .map(|d| (d.id, d.is_dirty()))
-        });
-        if let Some((_, true)) = other {
-            let name = to
-                .as_deref()
-                .map(winc_editor::display_name)
-                .unwrap_or_default();
-            self.notify(
-                NoticeKind::Error,
-                t!("workspace-save-as-dirty-elsewhere", name = name),
-            );
-            return false;
-        }
+        let other = match self.other_save_target(id, to.as_deref()) {
+            Ok(other) => other,
+            Err(message) => {
+                self.notify(NoticeKind::Error, message);
+                return false;
+            }
+        };
 
         let Some(doc) = self.editor.document(id) else {
             return false;
@@ -192,13 +217,16 @@ impl App {
         // 切到该标签，由冲突卡片决定。关闭时选「保存」、保存时格式化期间才发现冲突，都在这里拦下。
         if !saved_as && doc.check_overwrite() {
             let name = doc.name().into_owned();
+            let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);
             if let Some(index) = self.editor.index_of(id) {
                 self.activate_tab(index);
             }
-            self.notify(
-                NoticeKind::Error,
-                t!("workspace-save-conflict", name = name),
-            );
+            let message = if remote {
+                t!("git-disk-conflict-choose-first", name = name)
+            } else {
+                t!("workspace-save-conflict", name = name)
+            };
+            self.notify(NoticeKind::Error, message);
             return false;
         }
         // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置；原样写出时不整理。
@@ -222,7 +250,7 @@ impl App {
         // 等待后台完成。
         let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);
         if (background || remote) && to.is_none() {
-            match doc.begin_save() {
+            match doc.begin_save_in(session) {
                 Ok(Some(mut job)) => {
                     if user_config {
                         job.require_private_permissions();
@@ -272,7 +300,7 @@ impl App {
                 {
                     self.clear_session_breakpoints(old);
                 }
-                self.document_written(id, saved_as, other.map(|(id, _)| id));
+                self.document_written(id, saved_as, other);
                 true
             }
             // 另存为的新位置不以管理员身份重试：那是用户刚选的地方，可以换一个。
@@ -298,24 +326,34 @@ impl App {
         &mut self,
         id: DocumentId,
         path: PathBuf,
+        session: RemoteSession,
         found: Option<&winc_backend::fs::Metadata>,
         config: FileConfig,
     ) -> bool {
+        // 远端元数据返回前源文档可能已关闭或另存。Vim 也能对仍在接收的只读输出执行
+        // :w，不能在保存失败后给它留下一个会被后续保存覆盖的路径。
+        let Some(doc) = self.editor.document(id).filter(|d| d.path.is_none()) else {
+            return false;
+        };
+        if let Some(reason) = doc.unwritable_reason() {
+            self.flash(reason);
+            return false;
+        }
+        if !session.current() {
+            let error = std::io::Error::from(std::io::ErrorKind::NotConnected);
+            self.save_failed(id, &winc_editor::display_name(&path), &error);
+            return false;
+        }
         // 同一个文件已在其他标签中打开时，规则与另存为相同。
-        let other = (self.editor.documents.iter())
-            .find(|doc| doc.id != id && doc.path.as_ref() == Some(&path))
-            .map(|doc| (doc.id, doc.is_dirty()));
-        match other {
-            Some((_, true)) => {
-                let name = winc_editor::display_name(&path);
-                let message = t!("workspace-save-as-dirty-elsewhere", name = name);
+        match self.other_save_target(id, Some(&path)) {
+            Ok(Some(other)) => self.close_documents(&[other]),
+            Ok(None) => {}
+            Err(message) => {
                 self.notify(NoticeKind::Error, message);
                 return false;
             }
-            Some((other, false)) => self.close_documents(&[other]),
-            None => {}
         }
-        let Some(doc) = self.editor.document_mut(id).filter(|d| d.path.is_none()) else {
+        let Some(doc) = self.editor.document_mut(id) else {
             return false;
         };
         doc.assign_path(path, found, config);
@@ -323,7 +361,7 @@ impl App {
             self.disk.saves.creating.insert(id);
         }
         self.watch_document_dirs();
-        self.write_document_with(id, None, false, true)
+        self.write_document_in(id, None, false, true, false, Some(session))
     }
 
     /// 同步保存和插件事务写入成功后，统一通知文档订阅者和工作区。

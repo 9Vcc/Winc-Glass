@@ -50,7 +50,7 @@ pub(crate) struct FrameState {
     pub(in crate::app) dirty: bool,
     /// 上一帧画出的插件页面中是否有未结束的过渡，绘制每一帧之前清除。
     pub(in crate::app) page_moving: bool,
-    /// 上一帧画出的插件页面中是否有加载图标或加载条，绘制每一帧之前清除。
+    /// 上一帧绘制的页面或对话框中是否有加载图标或加载条，绘制每一帧之前清除。
     pub(in crate::app) page_spinning: bool,
     /// 增量重绘状态（局部脏区与滚动位块搬移）。
     pub(crate) incremental: damage::IncrementalRedraw,

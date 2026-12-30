@@ -326,7 +326,7 @@ impl App {
                     return;
                 };
                 if let Some(view) = doc.hex.as_deref() {
-                    break 'editor hex_menu(view.size() > 0);
+                    break 'editor hex_menu(view.size() > 0, view.paged());
                 }
                 // 三栏合并/审阅的左右只读栏：只给「复制」和该栏的「逐行追溯」，不混入编辑区命令。
                 if let Some(part) = self
@@ -741,21 +741,7 @@ impl App {
                 let Some(doc) = self.editor.document(*id) else {
                     return;
                 };
-                // 十六进制视图没有文本，按文件的大小判断是不是大文件。
-                let large = doc.is_large()
-                    || (doc.hex.as_deref()).is_some_and(|v| v.size() > winc_editor::LARGE_FILE);
-                // 「Unicode 转义」只用于 `.properties` 文件。
-                let properties = (doc.path.as_deref())
-                    .and_then(std::path::Path::extension)
-                    .is_some_and(|e| e.eq_ignore_ascii_case("properties"));
-                let reopen = |encoding| {
-                    doc.path.is_some()
-                        && (!large || winc_editor::encoding::large_reopen_encoding(encoding))
-                };
-                let hex = doc.path.is_some() && doc.hex.is_none();
-                encoding_menu(properties, reopen, hex, |encoding| {
-                    doc.hex.is_none() && doc.encoding.writable() && doc.can_save_with(encoding)
-                })
+                encoding_menu(doc)
             }
             MenuTarget::Language(id) => {
                 let Some(doc) = self.editor.document(*id) else {

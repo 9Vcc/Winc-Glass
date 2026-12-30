@@ -18,7 +18,7 @@ use crate::walk::Probe;
 /// 服务进程搜索时的参数：`winc-server search`。
 pub const SEARCH: &str = "search";
 /// 服务进程列出文件时的参数：`winc-server files`。
-pub const FILES: &str = "files";
+pub const FILES: &str = winc_backend::remote::FILES;
 /// 服务进程找出递归展开的目录时的参数：`winc-server dirs`。
 pub const DIRS: &str = "dirs";
 /// 服务进程找出工作区全部根目录下要展开的目录时的参数。
@@ -140,9 +140,9 @@ pub enum Record {
     },
     /// 遍历到了 [`Request::skip`] 中的第几个文件。
     Skipped(usize),
-    /// 搜索结束；`truncated` 表示达到了上限，`gave_up` 表示有行因正则回溯过多而放弃。
+    /// 搜索结束，报告上限和正则回溯造成的遗漏。
     End {
-        /// 是否因达到上限而停止。
+        /// 是否有匹配超出上限，或因文件大小限制而未能搜完。
         truncated: bool,
         /// 是否有行因正则回溯过多而放弃查找。
         gave_up: bool,
@@ -570,7 +570,7 @@ pub fn serve(request: &Request, output: impl Write + Send) -> io::Result<()> {
         return Err(error);
     }
     let end = Record::End {
-        truncated: budget.truncated(),
+        truncated: budget.truncated() || budget.skipped(),
         gave_up: matcher.gave_up(),
     };
     send(&end).map_err(|()| io::Error::from(io::ErrorKind::BrokenPipe))

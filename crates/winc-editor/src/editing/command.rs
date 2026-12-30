@@ -190,7 +190,7 @@ pub enum Command {
     /// 按排版方式美化或压缩 JSON。
     ///
     /// 转换各个选区；没有选区时转换整个文件（文件是一个 JSON 值时），
-    /// 否则转换光标所在行中包住光标的 JSON。无法转换的选区不变，原因见 [`Document::json_problem`]。
+    /// 否则转换光标所在行中包住光标的 JSON。无法转换的选区不变，原因见 [`Document::json_output_bytes`]。
     ReformatJson(JsonLayout),
     /// 跳到配对的括号（`⇧⌘\`）。
     JumpToBracket,

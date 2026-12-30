@@ -551,7 +551,7 @@ impl App {
         self.frame.page_moving = true;
     }
 
-    /// 绘制插件页面时调用：页面中有加载图标或加载条，每隔 [`SPIN_INTERVAL`] 绘制一帧。
+    /// 正在绘制的页面或对话框中有加载图标或加载条，每隔 [`SPIN_INTERVAL`] 绘制一帧。
     pub(crate) fn keep_page_spinning(&mut self) {
         self.frame.page_spinning = true;
     }

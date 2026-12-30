@@ -117,7 +117,7 @@ impl Transaction {
     }
 
     /// 是整体替换（[`EditKind::Replaced`]）时返回版本号。
-    fn replaced_version(&self) -> Option<u64> {
+    pub fn replaced_version(&self) -> Option<u64> {
         (self.kind == EditKind::Replaced).then_some(self.version)
     }
 

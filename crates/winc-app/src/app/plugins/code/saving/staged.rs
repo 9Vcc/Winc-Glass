@@ -8,7 +8,7 @@ use views::{Barrier, FILE, wire::Lease};
 enum Phase {
     Waiting,
     Preparing(Receiver<Option<Lease>>),
-    Sent(Lease),
+    Sent(Box<Lease>),
     Publishing(Receiver<Result<(), String>>),
     Failed,
 }
@@ -169,7 +169,7 @@ impl Pending {
             return Some(false);
         }
         output.sent = true;
-        output.phase = Phase::Sent(lease);
+        output.phase = Phase::Sent(Box::new(lease));
         None
     }
 }

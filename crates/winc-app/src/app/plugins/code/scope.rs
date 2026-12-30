@@ -179,7 +179,7 @@ impl Identity {
     pub(super) fn from_file((path, metadata): (PathBuf, fs::Metadata)) -> Self {
         Self {
             path,
-            inode: metadata.unix.map(|u| (u.dev, u.ino)),
+            inode: metadata.identity,
         }
     }
 

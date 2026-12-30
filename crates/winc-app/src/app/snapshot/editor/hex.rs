@@ -18,3 +18,22 @@ fn a_dirty_document_is_not_switched_to_hex_silently() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 选区的一部分已经读不到时，不能用空字符串或残缺内容替换剪贴板。
+#[test]
+fn truncated_hex_selection_keeps_clipboard() {
+    let dir = sample_folder("hex-truncate");
+    let path = dir.join("short.rs");
+    let mut app = app_with(&path, false);
+    app.show_hex();
+    assert!(app.hex_active());
+    app.select_all_hex();
+    app.clipboard.set_text("previous".into(), false);
+    std::fs::write(&path, b"x").unwrap();
+    app.copy_hex(true);
+    assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+
+

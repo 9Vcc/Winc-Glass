@@ -667,33 +667,36 @@ impl App {
         if doc.path.is_none() {
             if remote {
                 let at = to.clone();
+                let session = winc_backend::remote::Session::for_path(&at);
                 let find = move || {
-                    (
-                        winc_backend::fs::metadata(&at).ok(),
-                        editorconfig::lookup(&at),
-                    )
+                    let session = session?;
+                    let found = session.metadata_if_exists(&at)?;
+                    Ok((session, found, editorconfig::lookup(&at)))
                 };
-                self.file_work(&to.clone(), find, move |app, (found, config)| {
-                    app.save_to_remote(id, to, found.as_ref(), config);
+                self.file_work(&to.clone(), find, move |app, result| match result {
+                    Ok((session, found, config)) => {
+                        app.save_to_remote(id, to, session, found.as_ref(), config);
+                    }
+                    Err(error) => app.save_failed(id, &winc_editor::display_name(&to), &error),
                 });
             } else {
                 self.save_document(id, Some(to));
             }
             return;
         }
+        // 有路径的文档直接写副本，也不能绕过另存为对其他标签未保存内容的保护。
+        if let Err(message) = self.other_save_target(id, Some(&to)) {
+            self.notify(NoticeKind::Error, message);
+            return;
+        }
         if remote {
-            let write = match doc.copy_job() {
+            let write = match doc.copy_job(to.clone()) {
                 Ok(write) => write,
                 Err(error) => return self.vim_copy_written(to, Err(error)),
             };
-            let at = to.clone();
-            self.file_work(
-                &to.clone(),
-                move || write(&at),
-                move |app, written| {
-                    app.vim_copy_written(to, written);
-                },
-            );
+            self.file_work(&to.clone(), write, move |app, written| {
+                app.vim_copy_written(to, written);
+            });
             return;
         }
         let private = self.is_user_config(&to);

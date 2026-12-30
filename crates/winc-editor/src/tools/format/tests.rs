@@ -57,6 +57,49 @@ fn format(
 }
 
 #[test]
+fn a_remote_formatter_never_falls_back_to_a_local_working_directory() {
+    let target = crate::test_util::loopback("formatter-cwd");
+    let local = scratch("formatter-cwd");
+    let root = winc_backend::virtual_path(&target, &winc_backend::host_path::wire(&local));
+    let file = root.join("missing").join("a.py");
+    let plan = Plan::new(language("python"), &file, Some(&root), Some("./fmt")).unwrap();
+    let formatter = formatter(&local);
+    let build = || formatter.build_command(&plan, Path::new("fmt"), None, None, &[]);
+    // 文件目录不存在时，可以使用同一主机上的上级目录。
+    let (command, _) = build().unwrap();
+    assert_eq!(command.get_current_dir(), Some(root.as_path()));
+
+    // 已定位程序、尚未启动时断连，不能用本机目录运行远端命令。
+    winc_backend::remote::disconnect(&target);
+    assert!(matches!(build(), Err(FormatError::Failed(_))));
+}
+
+#[test]
+fn rust_edition_inherits_from_the_remote_workspace_only() {
+    let target = crate::test_util::loopback("formatter-edition");
+    let root = scratch("formatter-edition");
+    let member = root.join("member");
+    std::fs::create_dir(&member).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace.package]\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        member.join("Cargo.toml"),
+        "[package]\nedition.workspace = true\n",
+    )
+    .unwrap();
+    let dir = winc_backend::virtual_path(&target, &winc_backend::host_path::wire(&member));
+    assert_eq!(tools::rust_edition(&dir).as_deref(), Some("2024"));
+    assert_eq!(
+        tools::same_host_ancestors(&dir).last(),
+        Some(winc_backend::virtual_path(&target, b"/").as_path())
+    );
+    winc_backend::remote::disconnect(&target);
+}
+
+#[test]
 fn only_prettier_presets_use_document_language_and_indentation() {
     let root = scratch("prettier");
     std::fs::write(
@@ -68,7 +111,9 @@ fn only_prettier_presets_use_document_language_and_indentation() {
     let args = |file: &Path, command| {
         let mut plan = Plan::new(language("json"), file, Some(&root), command).unwrap();
         plan.set_indent(Indent::Spaces(4), 2);
-        let (_, args) = formatter.build_command(&plan, Path::new("prettier"), None, None, &[]);
+        let (_, args) = formatter
+            .build_command(&plan, Path::new("prettier"), None, None, &[])
+            .unwrap();
         args
     };
     let file = root.join("jsontext");
@@ -201,5 +246,20 @@ fn fixers_are_only_picked_when_the_project_uses_them() {
     assert_eq!(
         plan.auto,
         Some(("ESLint", Some("eslint.config.mjs".to_owned())))
+    );
+}
+
+#[test]
+fn json_budget_counts_all_selections_and_detects_bad_input() {
+    use crate::DocumentId;
+    use winc_core::transform::{JsonError, JsonLayout};
+
+    let mut doc = Document::from_text(DocumentId(1), "[ 1 ]\n[ \"中\" ]\n[1,]");
+    doc.set_selections(vec![Selection::new(0, 5), Selection::new(6, 13)], 1);
+    assert_eq!(doc.json_output_bytes(JsonLayout::Compact), Ok(10));
+    doc.add_selection(Selection::new(14, 18));
+    assert_eq!(
+        doc.json_output_bytes(JsonLayout::Compact),
+        Err(JsonError::Invalid(17))
     );
 }

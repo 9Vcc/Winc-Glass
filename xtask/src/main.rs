@@ -43,6 +43,9 @@ fn main() -> ExitCode {
         }),
         Some("vim-fixtures") => vim::fixtures(&args[1..]),
         Some("syntax") => syntax::run(&args[1..]),
+        Some("bench") if args.get(1).is_some_and(|s| s == "--startup") => {
+            bench::startup(&args[2..]).map(|()| true)
+        }
         Some("bench") => {
             // 至少测一次，否则没有样本可排序、无法取出中位数。
             let runs = args

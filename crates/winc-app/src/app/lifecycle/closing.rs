@@ -93,7 +93,9 @@ impl App {
 
     /// 逐窗确认后再次核对未备份的修改。
     pub(crate) fn unsaved_on_quit(&self) -> Vec<(DocumentId, (u64, u64))> {
-        self.dirty_revisions(|d| !self.kept_on_quit(d)).collect()
+        self.dirty_revisions(|d| !self.kept_on_quit(d))
+            .chain(self.unsaved_prefixes())
+            .collect()
     }
 
     fn dirty_revisions(
@@ -347,6 +349,7 @@ impl App {
                 return;
             }
             // 与选择「不保存」相同，只放弃此刻的版本。等待插件应答期间的新修改仍须确认。
+            self.preserve_prefixes(None);
             let dirty = self.dirty_revisions(|_| true).collect();
             self.discard_pages(SavePrompt {
                 request: Some(request),
@@ -785,6 +788,7 @@ impl App {
             ids.extend(sources);
         }
 
+        self.preserve_prefixes(closing_tabs.as_deref());
         // 已备份的文档在下次启动或再次打开原目录时恢复。没有打开目录的窗口单独关闭时逐个询问。
         if !self.prepare_page_save(closing) {
             return;
@@ -1282,7 +1286,9 @@ impl App {
         }
         self.http.responses.remove(&doc.id);
         self.panels.global.result_editors.remove(&doc.id);
+        self.stop_stdin(doc.id);
         self.cancel_load(doc.id);
+        self.backup.forget_recovery(doc.id);
         self.forget_git_document(doc.id, doc.path.as_deref());
         self.forget_previews(doc.id);
         self.forget_plugin_page(doc.id);

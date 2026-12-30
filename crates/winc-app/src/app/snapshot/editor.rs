@@ -7,6 +7,7 @@ mod compare;
 pub(super) mod cursors;
 pub(super) mod editing;
 mod hex;
+mod loading;
 pub(super) mod navigation;
 pub(super) mod paste;
 mod snippet;

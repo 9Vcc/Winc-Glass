@@ -71,6 +71,14 @@ pub struct WindowProxy {
 }
 
 impl WindowProxy {
+    /// 窗口登记到应用层之前，后台任务已经可以从代理取得所属窗口的编号。
+    pub(crate) fn window_key(&self) -> Option<WindowKey> {
+        match self.to {
+            Recipient::Window(key) => Some(key),
+            Recipient::Active => None,
+        }
+    }
+
     /// 把 `event` 送回事件循环，交给这个代理的收件窗口。
     ///
     /// 事件循环已经结束时原样还回来。

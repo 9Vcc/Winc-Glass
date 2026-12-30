@@ -200,8 +200,8 @@ impl Order {
         let inode =
             |path: &Path| match session.metadata(path, true, access.deadline, access.cancelled) {
                 Ok(meta) => meta
-                    .unix
-                    .map(|u| Some((u.dev, u.ino)))
+                    .identity
+                    .map(Some)
                     .ok_or_else(|| io::ErrorKind::Unsupported.into()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e),

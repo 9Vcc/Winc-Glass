@@ -848,9 +848,9 @@ git-disk-conflict-took-disk-key = “{ $name }” now uses the version on disk. 
 git-disk-conflict-took-disk = “{ $name }” now uses the version on disk. Undo to restore your unsaved changes
 git-disk-conflict-reloaded = Reloaded “{ $name }”; unsaved changes were discarded
 git-disk-conflict-overwrite = Overwrite
-git-disk-conflict-modified = “{ $name }” was modified by another app
+git-disk-conflict-modified = Check the version of “{ $name }” on disk
 git-disk-conflict-modified-detail = Saving will overwrite the version on disk with the contents of this window. Consider comparing the two first.
-git-disk-conflict-choose-first = “{ $name }” was modified by another app. First choose which version to keep in the conflict notice at the top right
+git-disk-conflict-choose-first = Choose which version of “{ $name }” to keep in the conflict notice at the top right
 
 ## New Branch and New Worktree dialogs
 

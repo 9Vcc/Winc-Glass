@@ -312,10 +312,22 @@ impl History {
             self.undo_bytes -= self.undo[dropped].bytes;
             dropped += 1;
         }
-        if dropped == 0 {
-            return;
+        if dropped > 0 {
+            self.drop_oldest(dropped);
         }
+    }
 
+    /// 丢弃截至 `version`（含）的一段撤销记录，允许调用方释放相应的磁盘快照。
+    /// 指定版本不在撤销栈中时不做改动。
+    pub fn discard_through(&mut self, version: u64) {
+        if let Ok(index) = self.undo.binary_search_by_key(&version, |t| t.version) {
+            self.undo_bytes -= self.undo[..=index].iter().map(|t| t.bytes).sum::<usize>();
+            self.drop_oldest(index + 1);
+        }
+    }
+
+    /// 移除已经从内存用量中扣除的最早 `dropped` 个事务，更新撤到底的版本和保存标记。
+    fn drop_oldest(&mut self, dropped: usize) {
         self.base_version = self.undo[dropped - 1].version;
         self.undo.drain(..dropped);
         // 撤销栈中的版本号自底向上递增：保存时的版本比撤到底时的还早，说明那时的内容已撤回不到。
@@ -518,7 +530,14 @@ impl History {
     /// 版本号为 `version` 的事务是否还在撤销栈或重做栈中：被丢弃、清空或因新的修改不能再重做的
     /// 不在。
     pub fn holds(&self, version: u64) -> bool {
-        (self.undo.iter().chain(&self.redo)).any(|transaction| transaction.version == version)
+        // 每次按键后都可能为磁盘快照核对版本。撤销栈按版本递增，重做栈按版本递减。
+        let in_redo =
+            |stack: &[Transaction]| stack.binary_search_by(|t| version.cmp(&t.version)).is_ok();
+        self.undo
+            .binary_search_by_key(&version, |t| t.version)
+            .is_ok()
+            || in_redo(&self.redo)
+            || self.provisional.as_ref().is_some_and(|p| in_redo(&p.redo))
     }
 
     /// 返回撤销和重做下一步分别处理的事务，没有时为 `None`。

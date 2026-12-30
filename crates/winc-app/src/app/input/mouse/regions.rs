@@ -877,6 +877,16 @@ impl App {
         self.set_focus(Focus::Editor);
         self.ime.preedit.clear();
 
+        // 首段的视口独立于尚未载入的正文。只放置插入点，不对占位标签启动选区拖动。
+        if let Some(doc) = self.editor.active().filter(|doc| doc.is_pending()) {
+            if self.disk.loads.drew_prefix == Some(doc.id)
+                && let Some((line, col)) = self.prefix_caret_at(x, y)
+            {
+                self.place_prefix_caret(line, col);
+            }
+            return;
+        }
+
         // 差异、图片、表格这类不显示文本的标签：点击只拿焦点，表格底部的工作表标签例外，点它会换工
         // 作表。文档中的文本看不见，在它上面放光标、转到定义都没有意义，放了光标还会把视图滚到看不
         // 见的光标那里。
