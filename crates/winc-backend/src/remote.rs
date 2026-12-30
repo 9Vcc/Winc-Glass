@@ -51,7 +51,7 @@ pub use running::{Feed, Running, Stopper, spawn, with_listing};
 pub use schedule::{read_window, with_read_window};
 #[cfg(feature = "test-support")]
 pub use server::{Builtin, register_builtin};
-pub use server::{answer_from_server, serve, set_askpass_display};
+pub use server::{answer_from_server, serve, serve_with_compression, set_askpass_display};
 pub use session::Session;
 #[cfg(unix)]
 pub use terminal::serve_terminal;
@@ -87,6 +87,8 @@ impl std::fmt::Debug for Connection {
 /// 连接中由发出请求的线程和读取应答的线程共用的部分。
 struct Link {
     serial: u64,
+    /// 仅在握手确认后置位，断线重连使用新 Link。
+    compression: AtomicBool,
     /// 写请求的一端；连接中断后为 `None`。
     output: Mutex<Option<BufWriter<Box<dyn Write + Send>>>>,
     waiting: Mutex<Waiting>,
@@ -162,7 +164,7 @@ impl Link {
                 break self.write(kind, id, rest);
             }
             let (part, later) = rest.split_at(wire::MAX_READ as usize);
-            if let Err(error) = self.write(kind::PART, id, part) {
+            if let Err(error) = self.write_frame(kind::PART, id, part, wire::file_write(kind)) {
                 break Err(error);
             }
             rest = later;
@@ -176,17 +178,25 @@ impl Link {
 
     /// 写出一帧；连接已中断时返回 [`io::ErrorKind::BrokenPipe`]。
     fn write(&self, kind: u8, id: u32, payload: &[u8]) -> io::Result<()> {
+        self.write_frame(kind, id, payload, true)
+    }
+
+    fn write_frame(&self, kind: u8, id: u32, payload: &[u8], compress: bool) -> io::Result<()> {
         if self.closed() {
             return Err(unavailable(Unavailable::Lost));
         }
-        let _turn = self
-            .writes
-            .acquire(schedule::bulk_frame(kind, payload.len()));
+        let bulk = schedule::bulk_frame(kind, payload.len());
+        let (kind, payload) = wire::encode(
+            compress && self.compression.load(Ordering::Acquire),
+            kind,
+            payload,
+        );
+        let _turn = self.writes.acquire(bulk);
         let mut output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(output) = output.as_mut() else {
             return Err(unavailable(Unavailable::Lost));
         };
-        self.write_locked(output, kind, id, payload)
+        self.write_locked(output, kind, id, &payload)
     }
 
     fn write_locked(
@@ -233,6 +243,9 @@ impl Link {
     fn receive(&self, mut input: impl io::Read) {
         // 读到不合协议的帧、输入结束、读取出错：都无法继续使用该连接。
         while let Ok(Some(frame)) = wire::read_frame(&mut input) {
+            let Ok(frame) = frame.decode(self.compression.load(Ordering::Acquire)) else {
+                break;
+            };
             *self.lock_heard() = Instant::now();
             if self.stalled.load(Ordering::Relaxed) && !self.write_blocked(Instant::now()) {
                 self.set_stalled(false);
@@ -439,7 +452,7 @@ impl Connection {
         child: Option<Child>,
     ) -> io::Result<Self> {
         let connection = Self::attach(input, output, child);
-        connection.hello(None)?;
+        connection.hello(None, false)?;
         Ok(connection)
     }
 
@@ -452,6 +465,7 @@ impl Connection {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let link = Arc::new(Link {
             serial: NEXT.fetch_add(1, Ordering::Relaxed),
+            compression: AtomicBool::new(false),
             output: Mutex::new(Some(BufWriter::new(Box::new(output)))),
             waiting: Mutex::default(),
             writes: Default::default(),
@@ -510,11 +524,14 @@ impl Connection {
     }
 
     /// 引导脚本报告启动后，在安装时限内核对随包发布的协议版本。
-    fn hello(&self, deadline: Option<Instant>) -> io::Result<()> {
+    fn hello(&self, deadline: Option<Instant>, compression: bool) -> io::Result<()> {
+        // 服务启动时已传入选项。旧版 v7 忽略该参数，只回版本号，双方继续使用普通帧。
         let version = wire::VERSION.to_le_bytes();
         let (_, replies) = self.link.send(kind::HELLO, &version)?;
         let reply = finish(session::wait_reply(&replies, deadline, None)?)?;
-        if reply != version {
+        if compression && reply.strip_prefix(&version) == Some(&[kind::ZLIB][..]) {
+            self.link.compression.store(true, Ordering::Release);
+        } else if reply != version {
             return Err(wire::version_mismatch());
         }
         Ok(())

@@ -26,7 +26,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use winc_backend::Target;
-use winc_backend::remote::{self, ConnectError, Connection, Deploy, Stage};
+use winc_backend::remote::{self, ConnectError, Connection, Stage};
 use winc_editor::git::ASKPASS_ENDPOINT;
 use winc_i18n::t;
 
@@ -502,10 +502,10 @@ fn connect(
     on_progress: programs::Progress,
     on_failure: Arc<Mutex<Option<programs::FailedDownload>>>,
 ) -> Result<(), String> {
-    let deploy = Deploy {
-        dir: hosts::server_dir(target).unwrap_or_default(),
-        programs: programs::programs(source, on_progress, on_failure),
-    };
+    let deploy = hosts::deployment(
+        target,
+        programs::programs(source, on_progress, on_failure),
+    );
     if deploy.programs.is_empty() {
         return Err(t!("workspace-remote-no-server").to_owned());
     }
@@ -513,7 +513,7 @@ fn connect(
     let askpass = target
         .ssh_target()
         .and_then(|_| login.and_then(|(listener, _)| listener.askpass()));
-    // 探测间隔和连接时限只在用户没有为该主机设置时添加，不覆盖用户的设置。本机容器和 WSL 不经 ssh。
+    // 探测间隔和连接时限只在用户没有为该主机设置时添加，不覆盖用户的设置。本机容器不经 ssh。
     let options = match target.ssh_target() {
         Some(ssh_host) => remote::Ssh {
             batch: askpass.is_none(),

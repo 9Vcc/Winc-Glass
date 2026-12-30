@@ -10,6 +10,7 @@ homepage.workspace = true
 
 # 服务进程在 Windows 主机上结束命令及其子进程（作业对象）、列出各个盘；保存时查询桌面目录。
 [dependencies]
+miniz_oxide.workspace = true
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Globalization",
