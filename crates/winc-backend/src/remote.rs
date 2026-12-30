@@ -72,6 +72,8 @@ pub struct Connection {
     reader: Option<thread::JoinHandle<()>>,
     /// 对端主机的系统和登录 shell；建立在其他字节流上的连接（见 [`Connection::over`]）为 Unix。
     host: Host,
+    /// 用户的主目录，按协议中的绝对路径保存。同一目标重新连接后重新取得。
+    home: std::sync::OnceLock<String>,
     /// 对端主机的处理器架构，写法与 `std::env::consts::ARCH` 相同，未识别时为 `None`。
     arch: Option<&'static str>,
 }
@@ -476,6 +478,7 @@ impl Connection {
             link,
             reader: Some(reader),
             host: Host::Unix,
+            home: Default::default(),
             arch: None,
         }
     }
@@ -483,6 +486,27 @@ impl Connection {
     /// 对端主机的系统和登录 shell。
     pub fn host(&self) -> Host {
         self.host
+    }
+
+    /// 返回本连接的主目录，不等待远端应答。尚未查询时为 `None`，查询后没有可用路径时为空串。
+    pub fn home(&self) -> Option<&str> {
+        self.home.get().map(String::as_str)
+    }
+
+    /// 记下解析远端路径时取得的主目录。空字符串表示主机未提供可用的主目录。
+    pub fn remember_home(&self, path: &[u8]) {
+        self.home.get_or_init(|| {
+            let home = std::str::from_utf8(path).unwrap_or_default();
+            if !home.starts_with('/') {
+                return String::new();
+            }
+            let dir = home.trim_end_matches('/');
+            if dir.is_empty() {
+                "/".to_owned()
+            } else {
+                dir.to_owned()
+            }
+        });
     }
 
     /// 引导脚本报告启动后，在安装时限内核对随包发布的协议版本。
@@ -563,8 +587,16 @@ impl Connection {
         if !may_block() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        command.cwd = b"/".to_vec();
+        command.set_directory(self.host, b"/".to_vec());
         self.exec(&command, cancel, &|_| None)
+    }
+
+    /// 在本连接的根目录执行查询。多条命令可共用截止时间，只取成功退出的命令的标准输出。
+    pub fn query_at_root(&self, command: Exec, deadline: Instant) -> Option<Vec<u8>> {
+        let output = self
+            .exec_at_root(command, &|| Instant::now() >= deadline)
+            .ok()?;
+        (output.code == Some(0)).then_some(output.stdout)
     }
 
     /// 在远端运行 `exec` 描述的命令并等待它结束，返回退出码和全部输出。

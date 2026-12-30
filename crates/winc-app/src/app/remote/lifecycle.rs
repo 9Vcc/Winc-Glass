@@ -126,6 +126,7 @@ impl App {
     pub(crate) fn remote_restored(&mut self) {
         self.clear_remote_loss();
         self.check_disk();
+        self.restore_remote_picker();
         if self.plugins.is_some() {
             self.refresh_plugins();
         }
