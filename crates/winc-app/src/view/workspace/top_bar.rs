@@ -731,13 +731,14 @@ fn draw_tab(
     };
     let show_close = app.tab_close_button_visible();
     let close = tab_close(tab);
-    if let Some((_, field)) = rename.as_mut().filter(|(id, _)| *id == doc.id) {
+    let renaming = if let Some((_, field)) = rename.as_mut().filter(|(id, _)| *id == doc.id) {
         let field_rect = Rect::new(cx, tab.y + 2.0, (close.x - 4.0 - cx).max(0.0), tab.h - 4.0);
         *rename_rect = Some(field_rect.intersect(view));
         let focused = app.focus == crate::app::Focus::TabRename;
         *rename_caret = frame.within(view, |frame| {
             draw_bar_field(app, frame, field_rect, field, "", focused)
         });
+        true
     } else {
         let start_x = cx;
         let color = file_name_color(app, doc, plain);
@@ -763,8 +764,14 @@ fn draw_tab(
                 view,
             );
         }
-    }
-    if doc.is_dirty() && (!hovered || (!show_close && !doc.is_pinned())) {
+        false
+    };
+    if !renaming
+        && !app.panes.drawing_background
+        && let Some(digit) = app.tab_number_hint(index)
+    {
+        draw_tab_number(app, frame, tab, close, digit, active, view);
+    } else if doc.is_dirty() && (!hovered || (!show_close && !doc.is_pinned())) {
         let dot = Rect::new(close.x + 5.0, close.y + 5.0, 6.0, 6.0);
         frame.rect_clipped(dot, 3.0, p.modified_dot, view);
     } else if doc.is_pinned() {
@@ -827,6 +834,37 @@ pub(in crate::view) fn draw_tab_fill(
 pub(in crate::view) fn tab_close(tab: Rect) -> Rect {
     let y = tab.y + (tab.h - 16.0) / 2.0;
     Rect::new(tab.right() - 6.0 - 16.0, y, 16.0, 16.0)
+}
+
+/// 绘制标签的快捷键数字角标，复用关闭按钮槽位并与标签图标、文字的视觉中心对齐。
+fn draw_tab_number(
+    app: &App,
+    frame: &mut Frame<'_>,
+    tab: Rect,
+    close: Rect,
+    digit: char,
+    active: bool,
+    clip: Rect,
+) {
+    const SIZE: f32 = 14.0;
+    let p = &*app.palette;
+    let badge = Rect::new(
+        close.x + (close.w - SIZE) / 2.0,
+        (icon_center_y(app, tab, app.fonts.ui) - SIZE / 2.0).round(),
+        SIZE,
+        SIZE,
+    );
+    let fill = p.text.alpha(if p.dark { 0.12 } else { 0.08 });
+    frame.rect_clipped(badge, 3.5, fill, clip);
+    let mut buf = [0u8; 4];
+    let text = digit.encode_utf8(&mut buf);
+    let size = app.fonts.ui_small;
+    let cap = app.metrics.ui.cap_height * (size / app.fonts.ui);
+    let baseline = (badge.y + (badge.h + cap) / 2.0).round();
+    let w = frame.measure(Font::ui(size), text);
+    let x = ((badge.x + (badge.w - w) / 2.0) * 2.0).round() / 2.0;
+    let color = if active { p.text } else { p.text_muted };
+    frame.text(Font::ui(size), (x, baseline), text, color, clip);
 }
 
 /// 绘制关闭按钮；`on` 为真（鼠标在按钮上）时垫一个圆底。

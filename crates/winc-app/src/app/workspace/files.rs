@@ -75,11 +75,50 @@ pub struct TabHit {
     pub elided: bool,
 }
 
+/// 按住标签切换修饰键后等待多久再在关闭按钮位置显示数字序号（避免日常快捷键闪烁）。
+const TAB_NUMBER_DELAY: Duration = Duration::from_millis(150);
+
+/// 按住 `FocusTab1..9` 的修饰键时，在标签关闭按钮位置显示数字序号的状态。
+#[derive(Debug, Default)]
+pub(in crate::app) enum TabNumberHints {
+    #[default]
+    Idle,
+    /// 等待延迟到期的修饰键、显示时刻与第 1–9 个标签对应的字符。
+    Pending(winc_keymap::Mods, Instant, [Option<char>; 9]),
+    /// 正在显示的修饰键与第 1–9 个标签对应的字符。
+    Shown(winc_keymap::Mods, [Option<char>; 9]),
+}
+
+/// 返回按住 `mods` 时，`bindings` 中单段 `FocusTab1..9` 绑定对应的按键字符。
+pub(in crate::app) fn tab_number_hints_in(
+    bindings: &[winc_keymap::Binding],
+    mods: winc_keymap::Mods,
+) -> Option<[Option<char>; 9]> {
+    if mods == winc_keymap::Mods::NONE {
+        return None;
+    }
+    let mut slots = [None; 9];
+    for binding in bindings {
+        if binding.second.is_some() || binding.first.mods != mods {
+            continue;
+        }
+        let Some(index) = binding.action.tab_index() else {
+            continue;
+        };
+        if let winc_keymap::KeyCode::Char(c) = binding.first.key {
+            slots[index].get_or_insert(c.to_ascii_uppercase());
+        }
+    }
+    slots.iter().any(Option::is_some).then_some(slots)
+}
+
 /// 标签栏的滚动位置，以及绘制时记录的几何信息，供点击和滚轮使用。
 #[derive(Debug, Default)]
 pub struct TabBar {
     /// 当前窗格的预览标签，见 [`App::preview_index`]。
     pub(in crate::app) preview: Option<DocumentId>,
+    /// 按住标签切换修饰键时的数字序号提示状态。
+    pub(in crate::app) number_hints: TabNumberHints,
     /// 标签栏最左端的「后退」「前进」按钮；在设置中关闭或标签栏过窄时为 `None`。
     pub nav: Option<[Rect; 2]>,
     /// 标签的可见范围；放不下全部标签时，右侧为新建按钮和「⌄」留出位置。
@@ -1183,6 +1222,95 @@ impl App {
     pub(in crate::app) fn focus_tab_number(&mut self, index: usize) {
         if index < self.editor.tab_count() {
             self.activate_tab(index);
+        }
+    }
+
+    /// 返回第 `index` 个标签（从 0 起）此刻应在关闭按钮位置显示的快捷键字符。
+    pub(crate) fn tab_number_hint(&self, index: usize) -> Option<char> {
+        match self.tabs.number_hints {
+            TabNumberHints::Shown(_, slots) => slots.get(index).copied().flatten(),
+            _ => None,
+        }
+    }
+
+    /// 清除标签数字序号提示（含等待中的延迟）。
+    pub(in crate::app) fn clear_tab_number_hints(&mut self) {
+        if matches!(
+            std::mem::take(&mut self.tabs.number_hints),
+            TabNumberHints::Shown(..)
+        ) {
+            self.request_redraw();
+        }
+    }
+
+    /// 修饰键变化后更新标签数字序号提示状态。
+    pub(in crate::app) fn update_tab_number_hints(&mut self) {
+        self.update_tab_number_hints_with(&winc_keymap::current(), Instant::now());
+    }
+
+    /// 使用给定绑定表 `bindings` 与时刻 `now` 更新标签数字序号提示状态。
+    pub(in crate::app) fn update_tab_number_hints_with(
+        &mut self,
+        bindings: &[winc_keymap::Binding],
+        now: Instant,
+    ) {
+        let mods = winc_keymap::Mods::from_winit(self.pointer.modifiers);
+        if !self.window.focused || self.tab_switch.list.is_some() || self.editor.tab_count() == 0 {
+            self.clear_tab_number_hints();
+            return;
+        }
+        if matches!(
+            self.tabs.number_hints,
+            TabNumberHints::Pending(m, ..) | TabNumberHints::Shown(m, ..) if m == mods
+        ) {
+            return;
+        }
+        let next = tab_number_hints_in(bindings, mods).map_or(TabNumberHints::Idle, |slots| {
+            TabNumberHints::Pending(mods, now + TAB_NUMBER_DELAY, slots)
+        });
+        if matches!(
+            std::mem::replace(&mut self.tabs.number_hints, next),
+            TabNumberHints::Shown(..)
+        ) {
+            self.request_redraw();
+        }
+    }
+
+    /// 事件循环空闲时推进标签数字序号提示的延迟显示。
+    pub(in crate::app) fn tab_number_hints_tick(&mut self, now: Instant) -> Option<Instant> {
+        let TabNumberHints::Pending(mods, due, slots) = self.tabs.number_hints else {
+            return None;
+        };
+        if now < due {
+            return Some(due);
+        }
+        self.tabs.number_hints = TabNumberHints::Shown(mods, slots);
+        self.request_redraw();
+        None
+    }
+
+    /// 按下非修饰键时处理标签数字序号提示：取消尚未显示的延迟；已显示时仅在按下对应字符
+    /// 键（含 Option/输入法改写逻辑键时的物理键）期间保留，其余按键立即隐藏。
+    pub(in crate::app) fn tab_number_hints_key(
+        &mut self,
+        key: &winit::keyboard::Key,
+        physical: winit::keyboard::PhysicalKey,
+    ) {
+        match self.tabs.number_hints {
+            TabNumberHints::Idle => {}
+            TabNumberHints::Pending(..) => self.tabs.number_hints = TabNumberHints::Idle,
+            TabNumberHints::Shown(_, slots) => {
+                let matched = |c: char| slots.contains(&Some(c.to_ascii_uppercase()));
+                let keeps = winc_keymap::us_char(physical).is_some_and(matched)
+                    || matches!(
+                        key,
+                        winit::keyboard::Key::Character(s)
+                            if s.chars().count() == 1 && s.chars().next().is_some_and(matched)
+                    );
+                if !keeps {
+                    self.clear_tab_number_hints();
+                }
+            }
         }
     }
 

@@ -91,8 +91,11 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
-        if self.pointer.drag.pending_selection() && !is_modifier(&event.logical_key) {
-            self.end_pointer_drag();
+        if !is_modifier(&event.logical_key) {
+            self.tab_number_hints_key(&event.logical_key, event.physical_key);
+            if self.pointer.drag.pending_selection() {
+                self.end_pointer_drag();
+            }
         }
         self.clear_ime_empty_wait();
         // 模态提示框先于下层的筛选、取色和拖动处理按键。

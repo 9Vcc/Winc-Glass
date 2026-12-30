@@ -473,7 +473,10 @@ impl App {
                 state: ElementState::Pressed,
                 button,
                 ..
-            } => self.on_mouse_down(button),
+            } => {
+                self.clear_tab_number_hints();
+                self.on_mouse_down(button);
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
                 button,
@@ -554,6 +557,7 @@ impl App {
             self.dismiss_hover_card();
         }
         self.pointer.modifiers = state;
+        self.update_tab_number_hints();
     }
 
     /// 窗口获得或失去焦点时的处理：光标闪烁、检查磁盘上的改动、自动保存等。
@@ -568,6 +572,7 @@ impl App {
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
+            self.clear_tab_number_hints();
             self.cancel_touch();
             self.set_recording(false);
             self.frame.after_paint = None;
@@ -1026,6 +1031,7 @@ impl App {
         earliest(&mut wake, self.terminal_settle_tick(now));
         earliest(&mut wake, self.hold_terminal_preedit(now));
         earliest(&mut wake, self.auto_save_tick(now));
+        earliest(&mut wake, self.tab_number_hints_tick(now));
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
         earliest(&mut wake, self.code_tick(now));
