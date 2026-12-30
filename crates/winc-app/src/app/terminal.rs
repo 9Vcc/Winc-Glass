@@ -269,6 +269,8 @@ pub(crate) struct TerminalPanel {
     /// 延后写入终端的输入：Python 交互式解释器会将与括号粘贴紧邻到达的回车并入粘贴内容，发送
     /// 代码后的回车需延后单独写入。
     held_input: Option<HeldInput>,
+    /// 系统按文件逐条发送的远端终端拖放，在本轮事件结束时合并上传。
+    pending_drop: Option<(upload::UploadTarget, Vec<PathBuf>)>,
     /// 辅助进程意外退出了：标签和最后一屏还留着，等用户重新启动。
     pub crashed: bool,
     /// 正在询问是否加载的 Python 环境目录；回答之前等着建的标签不建。

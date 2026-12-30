@@ -52,14 +52,23 @@ impl App {
         id: u16,
     ) -> Option<(winc_backend::Target, winc_backend::remote::Session)> {
         let target = self.terminal_open_target(id)?;
-        let Some(session) = winc_backend::remote::Session::capture(&target) else {
+        let session = self.terminal_session(&target)?;
+        Some((target, session))
+    }
+
+    /// 打开文件和上传附件都固定在请求时的连接上。
+    pub(super) fn terminal_session(
+        &mut self,
+        target: &winc_backend::Target,
+    ) -> Option<winc_backend::remote::Session> {
+        let Some(session) = winc_backend::remote::Session::capture(target) else {
             self.notify(
                 NoticeKind::Error,
                 t!("workspace-remote-lost", host = target.display_name()),
             );
             return None;
         };
-        Some((target, session))
+        Some(session)
     }
 
     /// 终端报告的绝对路径属于启动时连接的主机。独立远端终端用自己的目录解析相对路径。

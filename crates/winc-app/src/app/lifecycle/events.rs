@@ -214,6 +214,11 @@ impl ApplicationHandler<UserEvent> for App {
         let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
+        // 独立设置窗口在创建系统窗口前已列出设置，此时才能确定实际的显示后端。
+        if self.settings.open && self.waits_for_callback() {
+            self.settings.listed.frame_callback = true;
+            self.settings.cache = None;
+        }
         startup_trace("renderer_ready");
         self.sync_acrylic();
         // 同步快捷方式的 `System.AppUserModel.ID`，并清理旧版自定义图标残留。
@@ -803,7 +808,7 @@ impl App {
                 self.request_redraw();
             }
             UserEvent::TerminalPaste(id, text) => self.confirmed_terminal_paste(id, text),
-            UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
+            UserEvent::TerminalUploaded(result) => self.terminal_uploaded(result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),
@@ -1186,6 +1191,7 @@ impl App {
 
         earliest(&mut wake, self.file_hover_tick(now));
         self.flush_page_drop();
+        self.flush_terminal_drop();
 
         earliest(&mut wake, self.window_frame_tick(now));
         earliest(&mut wake, self.window_resize_tick(now));

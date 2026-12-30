@@ -83,6 +83,8 @@ pub enum RowX {
     },
     /// 每个字符之前的定点位置及行尾位置。
     Table(Vec<usize>),
+    /// 编辑器中的双向文字。
+    Visual(Box<super::BidiRow>),
 }
 
 impl RowX {
@@ -118,10 +120,25 @@ impl RowX {
         Self::Table(positions)
     }
 
+    /// 未折行的双向文字。在命中测试与选区绘制中，其他行保留按需测量的路径。
+    pub fn visual_line(line: RopeSlice<'_>, rule: CellRule, gaps: Gaps<'_>) -> Option<Self> {
+        if !gaps.is_empty()
+            || line.len_chars() > super::MAX_LINE_CHARS
+            || line.len_chars() == line.len_bytes()
+            || !line.chars().any(super::bidi::directional)
+        {
+            return None;
+        }
+        let chars: Vec<_> = line.chars().collect();
+        let para = super::BidiParagraph::analyze(&chars);
+        Some(para.row(&chars, 0..chars.len(), 0, rule))
+    }
+
     /// 返回指定字符之前的定点位置，超出范围时取行尾。
     pub fn x_of(&self, col: usize) -> usize {
         match self {
             Self::Grid { base, len } => base + col.min(*len) * SUB,
+            Self::Visual(row) => row.caret(col),
             Self::Table(xs) => xs.get(col).copied().unwrap_or_else(|| self.end()),
         }
     }
@@ -130,6 +147,7 @@ impl RowX {
     pub fn end(&self) -> usize {
         match self {
             Self::Grid { base, len } => base + len * SUB,
+            Self::Visual(row) => row.end(),
             Self::Table(xs) => xs.last().copied().unwrap_or_default(),
         }
     }
@@ -138,6 +156,7 @@ impl RowX {
     pub fn col_under(&self, x: usize) -> usize {
         match self {
             Self::Grid { base, len } => (x.saturating_sub(*base) / SUB).min(*len),
+            Self::Visual(row) => row.hit(x, true),
             Self::Table(xs) => xs.partition_point(|&at| at <= x).saturating_sub(1),
         }
     }
@@ -154,6 +173,9 @@ impl RowX {
 
     /// 在从行内指定列开始的段内查找最近边界，返回相对段首的列号。
     pub fn segment_col(&self, x: usize, gaps: Gaps<'_>, offset: usize) -> usize {
+        if let Self::Visual(row) = self {
+            return row.hit(x, false);
+        }
         let col = self.col_under(x);
         let left = self.x_of(col) + gaps.at(offset + col) * SUB;
         let right = self.x_of(col + 1);
@@ -238,6 +260,48 @@ mod tests {
         crate::wrap::each_break(text, 4, rule, |start| starts.push(start));
         assert_eq!(starts, [3, 6]);
         assert_eq!(crate::wrap::breaks(&chars, 4, rule).starts, starts);
+    }
+
+    #[test]
+    fn wrapped_bidi_selection_tracks_source_columns_across_numbers() {
+        use crate::text::BidiParagraph;
+
+        let chars = "prefix: علي 12 عمر".chars().collect::<Vec<_>>();
+        let para = BidiParagraph::new(&chars).unwrap();
+        let mut layout = para.row(&chars, 8..chars.len(), SUB, CellRule::plain(4));
+        // 视觉次序为「ر م ع 空格 1 2 空格 ي ل ع」，数字保留从左到右的顺序。
+        let cols = [9, 8, 7, 6, 4, 5, 3, 2, 1, 0];
+        for (i, col) in cols.into_iter().enumerate() {
+            assert_eq!(layout.col_under((i + 1) * SUB + SUB / 2), col);
+        }
+        assert_eq!(layout.x_of(0), 11 * SUB);
+        assert_eq!(layout.x_of(10), SUB);
+        let RowX::Visual(visual) = &mut layout else {
+            panic!("expected bidi mapping")
+        };
+        let mut spans = Vec::new();
+        visual.spans(0..5, |left, right| spans.push((left, right)));
+        assert_eq!(spans, [(5 * SUB, 6 * SUB), (7 * SUB, 11 * SUB)]);
+
+        // 词内的字形簇不等宽，点击第二个字形时仍应落在对应的源文列。
+        visual.shape_rtl(&chars[8..], |_, widths| {
+            widths.copy_from_slice(&[SUB / 4, SUB, SUB / 2]);
+        });
+        assert_eq!(layout.col_under(SUB + SUB / 2), 8);
+        assert_eq!(layout.x_of(9), SUB + SUB / 4);
+
+        // 软换行后的中段只有 ASCII，数值内部保持原序，两个数字块按整行方向排列。
+        let chars: Vec<_> = "ع 12 34 ع".chars().collect();
+        let para = BidiParagraph::new(&chars).unwrap();
+        let middle = para.row(&chars, 2..7, 0, CellRule::plain(4));
+        assert_eq!(middle.col_under(SUB / 2), 3);
+        assert_eq!(middle.col_under(3 * SUB + SUB / 2), 0);
+
+        let marked = ['ع', '\u{064e}'];
+        let para = BidiParagraph::new(&marked).unwrap();
+        let row = para.row(&marked, 0..2, 0, CellRule::plain(4));
+        assert_eq!(row.col_under(SUB / 4), 0);
+        assert_eq!(row.col_at(SUB / 4), 2);
     }
 
     #[test]

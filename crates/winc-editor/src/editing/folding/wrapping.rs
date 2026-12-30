@@ -5,7 +5,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use winc_core::text::{CellRule, Gaps, MAX_CONTROL_CELLS, RowX, SUB};
+use winc_core::text::{BidiParagraph, CellRule, Gaps, MAX_CONTROL_CELLS, RowX, SUB};
 
 use crate::LargeText;
 use crate::document::content::Content;
@@ -407,6 +407,22 @@ impl LineWindow {
         let local = part.saturating_sub(self.part).min(self.breaks.rows() - 1);
         let range = self.breaks.range(local, self.chars.len());
         (range, self.breaks.indent_units(local))
+    }
+
+    /// 按逻辑顺序计算段内范围的末尾坐标，计入缩进和内联提示。
+    fn end_units(
+        &self,
+        range: std::ops::Range<usize>,
+        indent: usize,
+        rule: CellRule,
+        gaps: Gaps<'_>,
+    ) -> usize {
+        let offset = self.col + range.start;
+        winc_core::text::Units { rule, gaps }.end_units(
+            self.chars[range].iter().copied(),
+            indent,
+            offset,
+        )
     }
 
     /// 是否第 `part` 段为该行的最后一段。
@@ -871,14 +887,7 @@ impl Document {
         let rule = self
             .cell_rule(tab_width)
             .with_advance(winc_core::text::Advance::GRID);
-        let units = RowX::segment(
-            &window.chars[range.start..end],
-            indent,
-            rule,
-            self.inlay_gaps(line),
-            window.col + range.start,
-        )
-        .end();
+        let units = self.wrapped_x(line, &window, range, end, indent, rule);
         let last = self.row_count().saturating_sub(1);
         let row = (self.folds.row_of(line) + part)
             .saturating_add_signed(delta)
@@ -893,13 +902,51 @@ impl Document {
     /// 返回字符在显示行内的定点位置，长行只读取所在窗口。
     pub fn x_in_row_units(&self, line: usize, col: usize, tab_width: usize) -> usize {
         if self.rows_of(line) == 1 {
-            return self.col_to_x(line, col, tab_width);
+            return self
+                .visual_row(line, tab_width)
+                .map_or_else(|| self.col_to_x(line, col, tab_width), |row| row.x_of(col));
         }
         let part = self.part_of(line, col);
         let window = self.window_at(line, part);
         let (range, indent) = window.row(part);
         let end = col.saturating_sub(window.col).clamp(range.start, range.end);
-        self.row_units(line, &window, range.start..end, indent, tab_width)
+        self.wrapped_x(line, &window, range, end, indent, self.cell_rule(tab_width))
+    }
+
+    /// 普通行窗口在显示上限处截断时 `ends` 仍为真。此时和绘制一样使用逻辑顺序。
+    fn bidi_paragraph(
+        &self,
+        line: usize,
+        window: &LineWindow,
+        gaps: Gaps<'_>,
+    ) -> Option<BidiParagraph> {
+        if !self.may_have_bidi()
+            || !gaps.is_empty()
+            || window.col != 0
+            || !window.ends
+            || (window.chars.len() >= MAX_LINE_CHARS && self.text.line_len(line) > MAX_LINE_CHARS)
+        {
+            return None;
+        }
+        BidiParagraph::new(&window.chars)
+    }
+
+    /// 双向文本的光标位置取决于整段方向，不能只测量前缀。
+    fn wrapped_x(
+        &self,
+        line: usize,
+        window: &LineWindow,
+        range: std::ops::Range<usize>,
+        end: usize,
+        indent: usize,
+        rule: CellRule,
+    ) -> usize {
+        let gaps = self.inlay_gaps(line);
+        if let Some(para) = self.bidi_paragraph(line, window, gaps) {
+            let col = end - range.start;
+            return para.row(&window.chars, range, indent, rule).x_of(col);
+        }
+        window.end_units(range.start..end, indent, rule, gaps)
     }
 
     /// 返回位置 `pos`（字符偏移）所在的显示行号（从 0 起）。
@@ -947,7 +994,11 @@ impl Document {
         let last = window.is_last(part);
         let gaps = self.inlay_gaps(line);
         let offset = window.col + range.start;
-        let layout = RowX::segment(&window.chars[range.clone()], indent, rule, gaps, offset);
+        let layout = if let Some(para) = self.bidi_paragraph(line, &window, gaps) {
+            para.row(&window.chars, range.clone(), indent, rule)
+        } else {
+            RowX::segment(&window.chars[range.clone()], indent, rule, gaps, offset)
+        };
         let mut col = range.start
             + if under {
                 layout.col_under(x)
@@ -975,7 +1026,12 @@ impl Document {
             return (line, at);
         }
         let (range, indent) = window.row(part);
-        let end = self.row_units(line, &window, range, indent, tab_width);
+        let end = window.end_units(
+            range,
+            indent,
+            self.cell_rule(tab_width),
+            self.inlay_gaps(line),
+        );
         (line, at + x.saturating_sub(end))
     }
 
@@ -1001,23 +1057,6 @@ impl Document {
             return Some((self.text.end_pos(), goal));
         }
         Some((self.pos_in_row_x(row as usize, goal, tab_width), goal))
-    }
-
-    /// 返回段内指定范围的末尾定点位置，包含缩进和内联提示。
-    fn row_units(
-        &self,
-        line: usize,
-        window: &LineWindow,
-        chars: std::ops::Range<usize>,
-        indent: usize,
-        tab_width: usize,
-    ) -> usize {
-        let offset = window.col + chars.start;
-        let layout = winc_core::text::Units {
-            rule: self.cell_rule(tab_width),
-            gaps: self.inlay_gaps(line),
-        };
-        layout.end_units(window.chars[chars].iter().copied(), indent, offset)
     }
 
     /// 返回自动换行时「行首」「行尾」命令（`end` 为 `true` 时是行尾）的目标位置（字符偏移）。
@@ -1068,6 +1107,21 @@ mod tests {
         let mut doc = Document::empty(DocumentId(1));
         doc.text = Content::Large(Box::new(large));
         (doc, dir)
+    }
+
+    #[test]
+    fn truncated_bidi_line_keeps_logical_hit_targets_with_and_without_wrap() {
+        let body = "س".repeat(MAX_LINE_CHARS + 1);
+        let mut doc = Document::from_text(DocumentId(1), &body);
+        doc.ensure_wrap(Some(40), 4);
+        // 被截断的行按原文顺序显示，点第一格不能把光标放到本段末尾。
+        assert_eq!(doc.pos_under_x(0, SUB / 2, 4), 0);
+        assert_eq!(doc.x_in_row_units(0, 1, 4), SUB);
+        doc.ensure_wrap(None, 4);
+        doc.show_whole_line(0);
+        assert!(doc.visual_row(0, 4).is_none());
+        assert_eq!(doc.col_under(0, SUB / 2, 4), 0);
+        assert_eq!(doc.col_to_x(0, MAX_LINE_CHARS, 4), MAX_LINE_CHARS * SUB);
     }
 
     #[test]

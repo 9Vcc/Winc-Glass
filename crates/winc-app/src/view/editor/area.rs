@@ -378,6 +378,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         app.hits.merge = merge_hits;
         app.hits.lsp_diagnostics.extend(scratch.lsp_hits);
         app.hits.inlays.extend(scratch.inlay_hits);
+        app.hits.bidi.extend(scratch.bidi_hits);
         if scratch.lsp_actions.is_some() {
             app.hits.lsp_actions = scratch.lsp_actions;
         }
@@ -572,6 +573,7 @@ struct Scratch {
     lsp_hits: Vec<crate::app::hits::DiagnosticHit>,
     /// 本帧绘制的内联提示各部分的命中范围。
     inlay_hits: Vec<crate::app::hits::InlayHit>,
+    bidi_hits: Vec<crate::app::hits::BidiHit>,
     /// 逐行复用：本行需淡化的列（相对 `Row::chars`），升序且互不重叠。
     faded: Vec<Range<usize>>,
     /// 逐行复用：本行彩虹括号的列（相对 `Row::chars`）与颜色，按列升序。
@@ -616,6 +618,7 @@ impl Scratch {
             note_hits: Vec::new(),
             lsp_hits: Vec::new(),
             inlay_hits: Vec::new(),
+            bidi_hits: Vec::new(),
             faded: Vec::new(),
             bracket_colors: Vec::new(),
             lsp_actions: None,
@@ -996,7 +999,15 @@ impl Screen<'_> {
             if self.doc.is_wrapping() {
                 draw_wrapped_selection(app, frame, marked, segments, origin_x, &line_y, held);
             } else {
-                draw_selection(app, frame, marked, segments, columns, origin_x, &row_y);
+                draw_selection(
+                    app,
+                    frame,
+                    marked,
+                    segments,
+                    (columns, origin_x),
+                    &row_y,
+                    held,
+                );
             }
         };
         if let Some(selection) = primary {
@@ -1033,6 +1044,10 @@ impl Screen<'_> {
                 .map_or(0..usize::MAX, WrappedLine::shown);
         }
         let axis = self.app.metrics.text_x(self.origin_x);
+        // 双向文字两端的逻辑列并不包围中间的所有可见字符。
+        if self.doc.visual_row(line, self.tab_width).is_some() {
+            return 0..usize::MAX;
+        }
         let col_at = |x: f32| self.doc.col_under(line, axis.units(x), self.tab_width);
         let start = self.doc.text().line_start(line);
         let first = col_at(self.text_rect.x).saturating_sub(1);

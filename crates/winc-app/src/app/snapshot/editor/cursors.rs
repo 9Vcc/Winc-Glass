@@ -64,6 +64,24 @@ fn copy_and_paste_with_several_cursors() {
 }
 
 #[test]
+fn arabic_click_edits_the_displayed_character() {
+    let mut app = blank_app(false);
+    let sample = "Farmer      : علي حسين السيدان";
+    app.editor.open_untitled_with("bidi", sample);
+    app.focus = Focus::Editor;
+    app.window.focused = true;
+    paint(&mut app);
+
+    // 阿拉伯文字的第一个显示格是源文最后一个字母，点其左半边应在全文末尾插入。
+    let x = app.layout.text.x + app.text_pad() + (14.25 * app.metrics.cell);
+    let y = app.layout.text.y + app.fonts.line_height / 2.0;
+    assert_eq!(app.pos_under(x, y), Some(sample.chars().count() - 1));
+    click(&mut app, (x, y));
+    app.run(Command::Insert("!".into()));
+    assert_eq!(text(&app), format!("{sample}!"));
+}
+
+#[test]
 fn wide_click_and_block_caret_use_the_same_boundaries() {
     use winc_core::text::{Advance, Gaps, RowX};
     let mut app = blank_app(false);

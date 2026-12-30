@@ -11,6 +11,20 @@ pub(crate) struct ResetLink {
     pub(crate) area: Rect,
 }
 
+/// 正文双向显示行的实际字形簇边界。只保留当前帧可见的行。
+pub(crate) struct BidiHit {
+    pub(crate) doc: DocumentId,
+    pub(crate) revision: u64,
+    /// 同一文档在并排窗格中可使用不同断行宽度。
+    pub(crate) wrap: Option<(usize, usize)>,
+    pub(crate) line: usize,
+    pub(crate) part: usize,
+    /// 当前段可放置光标的字符偏移，软换行处的行尾属于下一段。
+    pub(crate) start: usize,
+    pub(crate) last: usize,
+    pub(crate) layout: winc_core::text::RowX,
+}
+
 /// 内联提示中一部分文字的命中范围。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InlayHit {
@@ -91,6 +105,7 @@ pub struct Hits {
     pub(crate) lsp_diagnostics: Vec<DiagnosticHit>,
     /// 可见内联提示各部分的命中范围。
     pub(crate) inlays: Vec<InlayHit>,
+    pub(crate) bidi: Vec<BidiHit>,
     /// 快速修复灯泡的点击区域。
     pub(crate) lsp_actions: Option<Rect>,
     /// 语言提示卡片（签名、悬停说明或诊断说明）的位置。
@@ -281,6 +296,22 @@ pub struct Hits {
 }
 
 impl Hits {
+    /// 只使用当前文档版本和断行宽度下实际绘制过的布局。
+    pub(crate) fn bidi_hit(
+        &self,
+        doc: &winc_editor::Document,
+        line: usize,
+        part: usize,
+    ) -> Option<&BidiHit> {
+        self.bidi.iter().find(|hit| {
+            hit.line == line
+                && hit.part == part
+                && hit.doc == doc.id
+                && hit.revision == doc.revision
+                && hit.wrap == doc.wrap_width()
+        })
+    }
+
     /// 返回覆盖窗口坐标 (`x`, `y`) 的最顶层插件悬浮弹层及其命中区间。
     pub(crate) fn page_popover_at(&self, x: f32, y: f32) -> Option<(Rect, std::ops::Range<usize>)> {
         self.page_popovers
@@ -297,6 +328,7 @@ impl Hits {
         let Hits {
             lsp_diagnostics,
             inlays,
+            bidi,
             lsp_actions,
             lsp_card,
             lsp_diagnostic_card,
@@ -386,6 +418,7 @@ impl Hits {
         } = self;
         lsp_diagnostics.clear();
         inlays.clear();
+        bidi.clear();
         *lsp_actions = None;
         *lsp_card = None;
         *lsp_diagnostic_card = None;

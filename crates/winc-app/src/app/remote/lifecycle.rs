@@ -240,10 +240,7 @@ impl App {
     /// 关闭远程模块时调用：断开全部连接。
     pub(in crate::app) fn stop_remote(&mut self) {
         self.clear_remote_loss();
-        if self
-            .connecting_host()
-            .is_some_and(|target| target.distro().is_none())
-        {
+        if self.connecting_host().is_some() {
             self.cancel_remote();
         }
         self.link.shared.stop_recovery(None);

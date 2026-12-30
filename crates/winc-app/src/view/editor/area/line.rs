@@ -113,6 +113,7 @@ impl Screen<'_> {
             note_hits,
             lsp_hits,
             inlay_hits,
+            bidi_hits,
             faded,
             bracket_colors,
             lsp_actions,
@@ -313,6 +314,14 @@ impl Screen<'_> {
             prefix: std::cell::OnceCell::new(),
         };
 
+        let reordered = !self.doc.is_large()
+            && !row.truncated
+            && window.is_none()
+            && span.is_none()
+            && row.aligned.is_none()
+            && row.gaps.is_empty()
+            && !content.is_ascii()
+            && self.prepare_bidi(frame, &row);
         self.draw_gutter(frame, &row, number, (lsp_actions, http_hits, note_hits));
         self.draw_guides(
             frame,
@@ -357,7 +366,7 @@ impl Screen<'_> {
         if let Some((col, ghost)) = ghost {
             self.draw_ghost(frame, &row, (col, gaps.at(col), ghost));
         }
-        self.draw_line_ending(frame, &row);
+        self.draw_line_ending(frame, &row, units);
         let worst = (self.doc.has_diagnostics())
             .then(|| self.draw_diagnostics(frame, (&row, tokens), lsp_hits))
             .flatten();
@@ -370,6 +379,9 @@ impl Screen<'_> {
             (folded_hits, long_hits, inline_blame_hit),
         );
         self.draw_carets(frame, &row, ime_cursor, caret);
+        if reordered && !self.app.frame.incremental.partial {
+            row.record_bidi(self.doc, bidi_hits);
+        }
     }
 
     /// 在行号栏中绘制行 `row` 的行号、改动标记、作者、书签或快速修复灯泡或插件图标、HTTP 请求
@@ -579,8 +591,7 @@ impl Screen<'_> {
             .flat_map(|(a, b)| [a, b])
             .filter(|p| (line_start..line_end).contains(p))
         {
-            let (part, x) = self.place(row, pos);
-            let width = self.char_width(row, part, pos - line_start);
+            let (part, x, width) = self.char_box(row, pos - line_start);
             let rect = Rect::new(x, row.y + part as f32 * lh + 1.0, width, lh - 2.0);
             frame.rect_clipped(rect, 3.0, p.match_brace, text_rect);
         }
@@ -820,13 +831,13 @@ impl Screen<'_> {
             if !whitespace_shown(mode, row.chars, col, boundary, outside, in_selection) {
                 continue;
             }
-            let (part, x) = self.place(row, pos);
-            // 字符绘制在其前的内联提示之后。
-            let x = x + row.gaps.at(col) as f32 * self.cell;
-            if x > self.text_rect.right() && row.breaks.rows() == 1 {
+            let (part, x, width) = self.char_box(row, col);
+            if x > self.text_rect.right()
+                && row.breaks.rows() == 1
+                && !matches!(self.row_x(row, part), text::RowX::Visual(_))
+            {
                 break;
             }
-            let width = self.char_width(row, part, col);
             let y = row.y + part as f32 * self.lh;
             draw_whitespace_mark(self.app, frame, c, (x, y), width, self.text_rect);
         }
@@ -856,7 +867,7 @@ impl Screen<'_> {
     /// 按 `editor.renderLineEndings` 在行尾绘制本行的换行符：↓ 为 LF，↵ 为 CRLF，← 为 CR。
     ///
     /// 最后一行没有换行符；截断、折叠的行和按列对齐的表格中行尾另有内容，不绘制。
-    fn draw_line_ending(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
+    fn draw_line_ending(&self, frame: &mut Frame<'_>, row: &Row<'_>, units: usize) {
         let shown = self.app.config.render_line_endings == Some(true);
         if !shown || !row.ends || row.truncated || row.collapsed || row.aligned.is_some() {
             return;
@@ -869,9 +880,9 @@ impl Screen<'_> {
             "\r" => "←",
             _ => return,
         };
-        let (part, x) = self.place(row, row.line_end);
-        // 换行符绘制在行尾的内联提示之后。
-        let x = x + row.gaps.at(row.chars.len()) as f32 * self.cell;
+        // 换行标记在显示行最右侧。逻辑行尾的光标可能位于右向左文字左侧。
+        let part = row.breaks.rows() - 1;
+        let x = self.app.metrics.text_x(row.x0).x(units);
         let baseline = row.baseline + part as f32 * self.lh;
         let color = self.app.palette.indent_guide_active;
         let size = self.app.fonts.code;
@@ -1085,11 +1096,8 @@ impl Screen<'_> {
         shape: CaretShape,
     ) {
         let (app, lh, clip) = (self.app, self.lh, self.text_rect);
-        let (part, x) = self.place(row, pos);
+        let (part, x, width) = self.char_box(row, pos - row.line_start);
         let y = row.y + part as f32 * lh;
-        let col = pos - row.line_start;
-        let x = x + row.gaps.at(col) as f32 * self.cell;
-        let width = self.char_width(row, part, col);
         let baseline = row.baseline + part as f32 * lh;
         let under = Some((row.chars, pos - row.line_start));
         draw_modal_caret(app, frame, (x, y, width), under, baseline, shape, clip);

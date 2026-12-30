@@ -490,6 +490,18 @@ impl App {
             .text_x(t.x + self.text_pad() - doc.scroll_x)
             .units(x);
         let tab = self.editor.active_tab_width();
+        if !self.hits.bidi.is_empty() {
+            let (line, part) = doc.line_and_part(row);
+            if let Some(hit) = self.hits.bidi_hit(doc, line, part) {
+                let col = if under {
+                    hit.layout.col_under(units)
+                } else {
+                    hit.layout.col_at(units)
+                };
+                let pos = (hit.start + col).min(hit.last);
+                return Some(winc_core::movement::snap_to_grapheme(doc.text(), pos));
+            }
+        }
         if doc.is_wrapping() {
             return Some(if under {
                 doc.pos_under_x(row, units, tab)

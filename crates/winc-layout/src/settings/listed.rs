@@ -5,6 +5,8 @@ use super::*;
 /// 设置页中随状态列出的行：格式化页的各语言，Vim 分组下与快捷键冲突的键。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Listed {
+    /// 窗口可由合成器的帧回调驱动平滑滚动。
+    pub frame_callback: bool,
     /// 决定各组是否展开的设置值，搜索时也列出收起的子项。
     pub details: SettingDetails,
     /// 「格式化工具」一组列出的语言 id。

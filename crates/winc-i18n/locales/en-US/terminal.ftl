@@ -108,8 +108,9 @@ terminal-paste-confirm = { $count ->
        *[other] Paste { $count } lines into the terminal?
     }
 terminal-paste-confirm-detail = The program in the terminal hasn’t enabled bracketed paste, so each line will run as a separate command right away.
-terminal-upload-started = Sending the clipboard to { $host }…
-terminal-upload-failed = Couldn’t send the clipboard to the remote host: { $error }
+terminal-upload-started = Sending files to { $host }…
+terminal-upload-failed = Couldn’t send files to the remote host: { $error }
+terminal-upload-other-host = Files on another host can’t be sent to this terminal
 terminal-upload-folder = Folders can’t be pasted into a remote terminal: { $name }
 terminal-upload-too-large = { $size } is too large to send to the remote host ({ $limit } at most)
 terminal-upload-no-image = Couldn’t read the image on the clipboard
