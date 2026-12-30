@@ -243,6 +243,11 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             }
         }
         let renamed = (!show_matches).then(|| app.lsp_rename_marks(doc)).flatten();
+        let lsp_highlights = (!show_matches && renamed.is_none())
+            .then(|| app.lsp_document_highlights(doc))
+            .flatten()
+            .map(|cache| cache.marks.as_slice());
+        let suppress_textual = lsp_highlights.is_some() || app.lsp_highlights_suppress_textual(doc);
         let screen = Screen {
             app,
             doc,
@@ -272,7 +277,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             // 光标所在的词在屏幕上其他位置的出现。查找条打开时只标注查找结果，重命名时只标注
             // 服务器给出的出现，避免两种底色混杂。文件中只有该词本身时不标注。
             renamed,
-            occurrences: occurrences.filter(|_| !show_matches && renamed.is_none()),
+            lsp_highlights,
+            occurrences: occurrences
+                .filter(|_| !show_matches && renamed.is_none() && !suppress_textual),
             brace,
             active_pairs: &active_pairs,
             foldable: &foldable,
@@ -460,6 +467,8 @@ struct Screen<'a> {
     show_matches: bool,
     /// 就地重命名时该符号在文档中的各处出现；未在重命名时为 `None`。
     renamed: Option<&'a crate::app::lsp::RenameMarks>,
+    /// 语言服务器返回的当前光标处符号的语义引用高亮。
+    lsp_highlights: Option<&'a [crate::app::lsp::HighlightMark]>,
     occurrences: Option<Occurrences>,
     /// 光标旁的括号和与之配对的括号（字符偏移）。
     brace: Option<(usize, usize)>,

@@ -58,7 +58,27 @@ struct Cache {
 }
 
 /// 一次换算的结果，键为标记的版本和文档的版本。
-type ShiftMemo = ((u64, u64), Option<Shift>);
+type ShiftMemo = ((u64, u64), Option<LineShift>);
+
+/// 单行未换行修改的字符级信息，供当前行在等待新语义标记期间就地调整范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InlineShift {
+    /// 编辑在行内的起始字符列。
+    start: usize,
+    /// 编辑前在行内的结束字符列。
+    old_end: usize,
+    /// 编辑后在行内的结束字符列。
+    new_end: usize,
+    /// 新插入的字符是否全部为标识符字符（字母、数字或下划线）。
+    word_insert: bool,
+}
+
+/// 语义缓存换算结果：在通用行级 [`Shift`] 之外保留单行行内编辑信息。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LineShift {
+    shift: Shift,
+    inline: Option<InlineShift>,
+}
 
 /// 文档上独立保存的全文和可见范围结果。
 #[derive(Default)]
@@ -98,16 +118,22 @@ impl DocumentTokens {
 
     /// 返回 `cache` 的版本之后文档经过的修改，多处修改取覆盖各处的范围；改动日志不足以换算时
     /// 返回 `None`。
-    fn shift(&self, cache: &Cache, doc: &Document) -> Option<Shift> {
+    fn shift(&self, cache: &Cache, doc: &Document) -> Option<LineShift> {
         let key = (cache.revision, doc.revision);
         if let Some((seen, shift)) = self.shift.get()
             && seen == key
         {
             return shift;
         }
-        let shift = doc
-            .byte_span_since(cache.revision)
-            .and_then(|edit| Shift::new(doc.text().rope()?, &edit, cache.lines));
+        let shift = (|| {
+            let rope = doc.text().rope()?;
+            let edit = doc.byte_span_since(cache.revision)?;
+            let shift = Shift::new(rope, &edit, cache.lines)?;
+            let inline = (shift.first == shift.last && shift.delta == 0)
+                .then(|| inline_shift(rope, shift.first, doc.char_span_since(cache.revision)?))
+                .flatten();
+            Some(LineShift { shift, inline })
+        })();
         self.shift.set(Some((key, shift)));
         shift
     }
@@ -607,20 +633,39 @@ impl App {
         let Some(cache) = entry.latest(doc.revision) else {
             return;
         };
-        // 新结果到达之前，旧标记按其后的修改平移，修改所在的行使用词法颜色。
-        let (line, limit) = if cache.revision == doc.revision {
-            (line, usize::MAX)
+        // 新结果到达之前，旧标记按其后的修改平移；单行修改按字符调整当前行标记。
+        let (mapped_line, limit, inline) = if cache.revision == doc.revision {
+            (line, usize::MAX, None)
         } else {
-            match entry.shift(cache, doc).and_then(|shift| shift.map(line)) {
-                Some(mapped) => mapped,
-                None => return,
+            let Some(shifted) = entry.shift(cache, doc) else {
+                return;
+            };
+            if line == shifted.shift.first
+                && let Some(inline) = shifted.inline
+            {
+                (line, usize::MAX, Some(inline))
+            } else {
+                let Some((mapped_line, limit)) = shifted.shift.map(line) else {
+                    return;
+                };
+                (mapped_line, limit, None)
             }
         };
-        let start = cache.tokens.partition_point(|token| token.line < line);
-        let end = cache.tokens.partition_point(|token| token.line <= line);
+        let start = cache
+            .tokens
+            .partition_point(|token| token.line < mapped_line);
+        let end = cache
+            .tokens
+            .partition_point(|token| token.line <= mapped_line);
         let row = &cache.tokens[start..end];
-        let row = &row[..row.partition_point(|token| token.token.end <= limit)];
-        overlay(tokens, merged, row, from, len);
+        if let Some(inline) = inline {
+            let mut adjusted = Vec::with_capacity(row.len());
+            adjust_inline_tokens(row, inline, &mut adjusted);
+            overlay(tokens, merged, &adjusted, from, len);
+        } else {
+            let row = &row[..row.partition_point(|token| token.token.end <= limit)];
+            overlay(tokens, merged, row, from, len);
+        }
     }
 
     /// 文档分离时丢弃该文档的标记和增量标识。
@@ -663,6 +708,76 @@ fn diff_visible_lines(view: &DiffView, side: usize, pos: f64, visible_rows: f64)
     match &rows[start] {
         SideRow::Fold { lines, .. } => lines.start..lines.start + 1,
         SideRow::Line { line, .. } => *line..*line + 1,
+    }
+}
+
+/// 由单行字符级修改范围构造 [`InlineShift`]。
+fn inline_shift(rope: &Rope, line: usize, chars: ByteEdit) -> Option<InlineShift> {
+    let base = rope.try_line_to_char(line).ok()?;
+    let start = chars.old.start.checked_sub(base)?;
+    let old_end = chars.old.end.checked_sub(base)?;
+    let new_end = chars.new.end.checked_sub(base)?;
+    let word_insert = chars.new.start < chars.new.end
+        && chars.new.end <= rope.len_chars()
+        && rope
+            .slice(chars.new.start..chars.new.end)
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_');
+    Some(InlineShift {
+        start,
+        old_end,
+        new_end,
+        word_insert,
+    })
+}
+
+/// 按单行行内编辑 `inline` 调整该行已有的语义标记：受影响标识符就地伸缩，后续未改动标记
+/// 按字符差值平移，非标识符字符插入时不向其染出语义颜色。
+fn adjust_inline_tokens(row: &[LineToken], inline: InlineShift, out: &mut Vec<LineToken>) {
+    out.clear();
+    let col_delta = inline.new_end as isize - inline.old_end as isize;
+    let pure_insert = inline.old_end == inline.start && inline.new_end > inline.start;
+    let pure_delete = inline.new_end == inline.start;
+    for &item in row {
+        let mut t = item.token;
+        if t.end <= inline.start {
+            if t.end == inline.start && pure_insert && inline.word_insert {
+                t.end = inline.new_end;
+            }
+            out.push(LineToken { token: t, ..item });
+        } else if t.start >= inline.old_end {
+            let (Some(start), Some(end)) = (
+                t.start.checked_add_signed(col_delta),
+                t.end.checked_add_signed(col_delta),
+            ) else {
+                continue;
+            };
+            t.start = start;
+            t.end = end;
+            out.push(LineToken { token: t, ..item });
+        } else if pure_delete || inline.word_insert {
+            let new_start = if inline.start <= t.start {
+                inline.new_end
+            } else {
+                t.start
+            };
+            let new_end = if inline.old_end <= t.end {
+                let Some(end) = t.end.checked_add_signed(col_delta) else {
+                    continue;
+                };
+                end
+            } else {
+                inline.start
+            };
+            if new_start < new_end {
+                t.start = new_start;
+                t.end = new_end;
+                out.push(LineToken { token: t, ..item });
+            }
+        } else if t.start < inline.start {
+            t.end = inline.start;
+            out.push(LineToken { token: t, ..item });
+        }
     }
 }
 
@@ -1083,4 +1198,90 @@ fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
         )
         .is_none()
     );
+}
+
+#[cfg(test)]
+#[test]
+fn inline_semantic_shift_preserves_and_translates_same_line_tokens() {
+    let tok = |start, end, kind| LineToken {
+        line: 0,
+        token: Token { start, end, kind },
+    };
+    // `<AppEmptyState v-if="loadError" />`
+    let row = [
+        tok(1, 14, TokenKind::Type),      // AppEmptyState
+        tok(21, 30, TokenKind::Variable), // loadError
+    ];
+    let mut out = Vec::new();
+
+    // 在标识符末尾输入两个标识符字符 `11`：组件名延伸，后续 loadError 右移 2 列。
+    adjust_inline_tokens(
+        &row,
+        InlineShift {
+            start: 14,
+            old_end: 14,
+            new_end: 16,
+            word_insert: true,
+        },
+        &mut out,
+    );
+    assert_eq!(
+        out,
+        [
+            tok(1, 16, TokenKind::Type),
+            tok(23, 32, TokenKind::Variable)
+        ]
+    );
+
+    // 删除标识符末尾 1 个字符：组件名缩短，后续 loadError 左移 1 列且保持语义色。
+    adjust_inline_tokens(
+        &row,
+        InlineShift {
+            start: 13,
+            old_end: 14,
+            new_end: 13,
+            word_insert: false,
+        },
+        &mut out,
+    );
+    assert_eq!(
+        out,
+        [
+            tok(1, 13, TokenKind::Type),
+            tok(20, 29, TokenKind::Variable)
+        ]
+    );
+
+    // 在标识符末尾插入非标识符字符（空格）：不向空格染出组件名颜色，后续标记右移 1 列。
+    adjust_inline_tokens(
+        &row,
+        InlineShift {
+            start: 14,
+            old_end: 14,
+            new_end: 15,
+            word_insert: false,
+        },
+        &mut out,
+    );
+    assert_eq!(
+        out,
+        [
+            tok(1, 14, TokenKind::Type),
+            tok(22, 31, TokenKind::Variable)
+        ]
+    );
+
+    // 删除前置中文字符（1 字符）后，按字符列左移后续语义标记。
+    let cjk_row = [tok(3, 12, TokenKind::Variable)];
+    adjust_inline_tokens(
+        &cjk_row,
+        InlineShift {
+            start: 0,
+            old_end: 1,
+            new_end: 0,
+            word_insert: false,
+        },
+        &mut out,
+    );
+    assert_eq!(out, [tok(2, 11, TokenKind::Variable)]);
 }

@@ -503,7 +503,25 @@ impl Screen<'_> {
             }
         }
 
-        if let Some(occurrences) = &self.occurrences {
+        if let Some(marks) = self.lsp_highlights {
+            let from = marks.partition_point(|mark| mark.range.end <= line_start);
+            for mark in &marks[from..] {
+                if mark.range.start >= line_end {
+                    break;
+                }
+                let start = mark.range.start.max(line_start);
+                let end = mark.range.end.min(line_end);
+                let color = if mark.kind == winc_lsp::HighlightKind::Write {
+                    p.occurrence_write
+                } else {
+                    p.occurrence
+                };
+                self.spans(row, start, end, &mut |top, x0, x1| {
+                    let rect = Rect::new(x0, top + 1.0, x1 - x0, lh - 2.0);
+                    frame.rect_clipped(rect, 3.0, color, text_rect);
+                });
+            }
+        } else if let Some(occurrences) = &self.occurrences {
             // 前后各多检查 `OCCURRENCE_MARGIN` 个字符，使跨越屏幕边缘的词按完整的词判断。
             let from = shown.start.saturating_sub(OCCURRENCE_MARGIN);
             let to = (shown.end + OCCURRENCE_MARGIN).min(row.chars.len());

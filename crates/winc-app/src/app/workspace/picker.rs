@@ -885,7 +885,7 @@ impl App {
         }
     }
 
-    /// 上下移动选中项，`down` 为 `true` 时向下。命令面板的首尾两项可以互相跳转。
+    /// 上下移动选中项，`down` 为 `true` 时向下，首尾循环。
     pub(in crate::app) fn picker_move(&mut self, down: bool) {
         let len = self.overlays.picker.hits.len();
         if len == 0 {
@@ -894,17 +894,33 @@ impl App {
 
         let selected = self.overlays.picker.selected;
         self.overlays.picker.default = None;
-        self.overlays.picker.selected = if self.picker_lists_branches() {
-            self.branch_picker_step(down)
-        } else if self.picker_lists_commands() {
-            let step = if down { 1 } else { len - 1 };
-            (selected + step) % len
-        } else if down {
-            (selected + 1).min(len - 1)
+        let step = if down { 1 } else { len - 1 };
+        self.overlays.picker.selected = (selected + step) % len;
+
+        self.finish_picker_selection();
+    }
+
+    /// 按可见行数上下翻页移动选中项，`down` 为 `true` 时向下；停在首尾行，不循环。
+    pub(in crate::app) fn picker_page(&mut self, down: bool) {
+        let len = self.overlays.picker.hits.len();
+        if len == 0 {
+            return;
+        }
+
+        let selected = self.overlays.picker.selected;
+        let page = ((picker_span(self) / PICKER_ROW).floor() as usize).max(1);
+        self.overlays.picker.default = None;
+        self.overlays.picker.selected = if down {
+            (selected + page).min(len - 1)
         } else {
-            selected.saturating_sub(1)
+            selected.saturating_sub(page)
         };
 
+        self.finish_picker_selection();
+    }
+
+    /// 选中项变化后滚动到可见区、更新符号预览、预读远端目录并请求重绘。
+    fn finish_picker_selection(&mut self) {
         self.picker_reveal();
         if self.picker_lists_symbols() {
             self.symbols_preview();
@@ -1451,5 +1467,37 @@ mod tests {
             Some("router:/etc/dropbear/dropbear.conf")
         );
         assert_eq!(index.absolute(pos), Some(resolved));
+    }
+
+    #[test]
+    fn picker_wraps_on_step_and_clamps_on_page() {
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        app.overlays.picker.open = true;
+        app.overlays.picker.mode = PickerMode::Text;
+        app.layout.picker = cpui_render::Rect::new(0.0, 0.0, 560.0, 320.0);
+        app.overlays.picker.hits = (0..25).collect();
+        app.overlays.picker.selected = 0;
+
+        app.picker_move(false);
+        assert_eq!(app.overlays.picker.selected, 24);
+        app.picker_move(true);
+        assert_eq!(app.overlays.picker.selected, 0);
+
+        let page = ((picker_span(&app) / PICKER_ROW).floor() as usize).max(1);
+        app.picker_page(true);
+        assert_eq!(app.overlays.picker.selected, page.min(24));
+        app.overlays.picker.selected = 23;
+        app.picker_page(true);
+        assert_eq!(app.overlays.picker.selected, 24);
+        app.overlays.picker.selected = 1;
+        app.picker_page(false);
+        assert_eq!(app.overlays.picker.selected, 0);
+
+        app.overlays.picker.hits = vec![0];
+        app.picker_move(true);
+        assert_eq!(app.overlays.picker.selected, 0);
     }
 }

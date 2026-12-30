@@ -564,6 +564,9 @@ impl App {
             }
         };
         self.overlays.picker.hits = (0..rows.len()).collect();
+        self.overlays.picker.selected = usize::from(
+            rows.len() > 1 && matches!(rows.first().map(|r| &r.action), Some(RowAction::Local)),
+        );
         if let Some(list) = self.overlays.picker.remote_mut() {
             list.rows = rows;
         }
@@ -782,14 +785,13 @@ impl App {
         place.1 = dir.to_owned();
     }
 
-    /// 目录阶段的各行：没有输入时是「打开此目录」、上级目录、各个子目录和项目文件，有输入时是
-    /// 匹配的子目录和项目文件。目录尚未读好或读取失败时只有前两行，原因见
-    /// [`App::remote_picker_message`]。
+    /// 目录阶段的各行：没有输入且浏览远端主机时第一行是「从本机打开…」，其后是「打开此目录」
+    /// （选文件时省略）、上级目录、各个子目录和项目文件；有输入时隐藏本机入口，只列匹配的子目录
+    /// 和项目文件。目录尚未读好或读取失败时只有前面的固定行，原因见 [`App::remote_picker_message`]。
     ///
-    /// 第一行按 `purpose` 写作「打开此目录」「添加此目录」或「选择此目录」，选目录时只有打开
-    /// 远端目录才列出项目文件。打开远端目录且没有输入时，最后一行是「打开本机目录…」。
-    ///
-    /// 选本机的文件时没有第一行，打开文件时列出全部文件，打开项目时只列出项目文件。
+    /// 选目录时按 `purpose` 写作「打开此目录」「添加此目录」或「选择此目录」，只有打开远端目录
+    /// 才列出项目文件。选本机的文件时没有「选择此目录」行，打开文件时列出全部文件，打开项目时只
+    /// 列出项目文件。
     fn folder_rows(
         &self,
         target: Option<&Target>,
@@ -824,7 +826,18 @@ impl App {
             action,
         };
         let picks_file = purpose.picks_file();
+        let opening = matches!(purpose, Purpose::Open);
         let mut rows = Vec::new();
+        // 打开远端目录或文件且未输入筛选条件时，首行提供从本机打开的入口。
+        if (opening || picks_file) && target.is_some() && typed.is_empty() {
+            let title = t!("workspace-picker-remote-local");
+            let icon = if picks_file {
+                RowIcon::File
+            } else {
+                RowIcon::Folder
+            };
+            rows.push(row(title, icon, None, RowAction::Local));
+        }
         if typed.is_empty() {
             // 输入框里就是这个目录，不再重复写出。
             if !picks_file {
@@ -839,7 +852,6 @@ impl App {
         }
         let key = (target.cloned(), dir.to_owned());
         let listing = (self.overlays.picker.remote()).and_then(|list| list.listings.get(&key));
-        let opening = matches!(purpose, Purpose::Open);
         if let Some(Listing::Ready(entries)) = listing {
             let folders = matching(&entries.folders, typed).into_iter();
             let enter = |name: &str| {
@@ -865,16 +877,6 @@ impl App {
                     rows.insert(at, row(name, RowIcon::File, Some(here_hint), action));
                 }
             }
-        }
-        // 打开远端目录或文件时最后一行改从本机选：远端的窗口同样可以打开本机的目录或文件。
-        if (opening || picks_file) && target.is_some() && typed.is_empty() {
-            let title = t!("workspace-picker-remote-local");
-            let icon = if picks_file {
-                RowIcon::File
-            } else {
-                RowIcon::Folder
-            };
-            rows.push(row(title, icon, None, RowAction::Local));
         }
         rows
     }

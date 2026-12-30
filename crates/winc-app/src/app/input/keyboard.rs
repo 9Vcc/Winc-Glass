@@ -1155,6 +1155,14 @@ impl App {
                 self.picker_move(false);
                 return;
             }
+            Key::Named(NamedKey::PageDown) => {
+                self.picker_page(true);
+                return;
+            }
+            Key::Named(NamedKey::PageUp) => {
+                self.picker_page(false);
+                return;
+            }
             // 分支、位置选择器没有输入查询时，左右键展开、收起目录，右键打开操作菜单。片段选择器
             // 的光标在输入框末尾时，右键打开选中片段的菜单。
             Key::Named(NamedKey::ArrowRight) if self.picker_side(true) => return,
