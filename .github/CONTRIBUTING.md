@@ -97,8 +97,10 @@ understand, test, and take full responsibility for every change you submit.
 
 - Do not add AI models, assistants, or bots as Git commit co-authors (for example, `Co-Authored-By:`
   trailers pointing to AI tools or models).
-- If you used AI assistance, you must fill in the **AI Model** and **AI Harness** fields in the pull
-  request template.
+- If you used AI assistance, you must fill in both **AI Model** and **AI Harness** in the pull
+  request template. Give the specific model name/version and thinking or reasoning effort (for
+  example, `Gemini 4 Carbon (High)`, `Claude Opus 5.6 Max`, or `GPT Astra 6.3 Ultra`), along with
+  the harness or tool used (for example, `Antigravity`, `Claude Code`, `Cursor`, or `Codex`).
 
 ## Commit Messages
 
