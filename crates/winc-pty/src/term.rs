@@ -14,6 +14,7 @@ mod perform;
 mod record;
 mod reflow;
 mod row;
+mod snapshot;
 mod status;
 pub mod width;
 
@@ -444,6 +445,16 @@ impl Terminal {
     /// Windows 路径。
     pub fn set_msys(&mut self, msys: Option<Msys>) {
         self.emu.msys = msys;
+    }
+
+    /// 尺寸。
+    pub fn size(&self) -> Size {
+        Size {
+            cols: self.emu.cols as u16,
+            rows: self.emu.rows as u16,
+            width: self.emu.pixels.0,
+            height: self.emu.pixels.1,
+        }
     }
 
     /// 列数。

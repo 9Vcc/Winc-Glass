@@ -408,6 +408,9 @@ pub struct TerminalSession {
     /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
     /// 保存，比 `tabs` 短时后面的都没有。
     pub outputs: Vec<String>,
+    /// 各标签在关闭工作区后保持运行时，其地址的文件名（在同一目录中），和 `tabs` 一一对应。空的是
+    /// 随窗口结束，比 `tabs` 短时后面的都是。
+    pub kept: Vec<String>,
     /// 正在看的标签在 `tabs` 中的下标（从 0 起）。
     pub active: usize,
     /// 面板是否展开。
@@ -801,6 +804,14 @@ impl State {
         (self.sessions.iter().chain(&self.standalone))
             .filter_map(|session| session.terminal.as_ref())
             .flat_map(|terminal| terminal.outputs.iter().map(String::as_str))
+            .filter(|name| !name.is_empty())
+    }
+
+    /// 返回各现场中保持运行的终端的地址的文件名，不在其中的不会再被接回。
+    pub fn kept_terminals(&self) -> impl Iterator<Item = &str> {
+        (self.sessions.iter())
+            .filter_map(|session| session.terminal.as_ref())
+            .flat_map(|terminal| terminal.kept.iter().map(String::as_str))
             .filter(|name| !name.is_empty())
     }
 

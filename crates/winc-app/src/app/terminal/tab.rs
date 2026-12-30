@@ -189,8 +189,11 @@ pub(crate) struct TermTab {
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
     pub output: Option<String>,
-    /// 启动终端时连接的远端目标（SSH 主机或容器）。
-    pub(crate) remote_target: Option<winc_backend::Target>,
+    /// 保持运行时的地址的文件名（见 [`super::keep`]），没有设置过时为 `None`。
+    pub(super) endpoint: Option<String>,
+    /// 关闭工作区后是否保持运行。
+    pub(super) keep: bool,
+    /// 启动终端时连接的远端目标（SSH 主机或容器）。    pub(crate) remote_target: Option<winc_backend::Target>,
     /// 标签上是否显示主机：终端的主机不是打开的目录所在的主机。
     host_shown: bool,
     /// 要显示主机时、没有用户起的名字的标签上的名字，含主机。其余情况为空。
@@ -360,6 +363,8 @@ impl TermTab {
             shell: None,
             typed: false,
             output: None,
+            endpoint: None,
+            keep: false,
             remote_target: None,
             host_shown: false,
             remote_label: String::new(),

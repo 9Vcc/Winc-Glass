@@ -307,6 +307,7 @@ impl App {
                 };
                 match command {
                     MenuCommand::RenameTerminal => self.open_terminal_rename(index),
+                    MenuCommand::KeepTerminal(on) => self.keep_terminal(id, on),
                     MenuCommand::SplitTerminal(axis) => {
                         self.activate_terminal_tab(index);
                         self.split_terminal(axis);

@@ -13,6 +13,9 @@ terminal-tab-remote = { $name } ({ $host })
 terminal-new = New Terminal
 terminal-more = More Actions
 terminal-switch = Switch Terminal
+terminal-keep-running = Keep Running After Window Closes
+terminal-stop-keeping = Don’t Keep Running After Window Closes
+terminal-keep-failed = This terminal can’t keep running after the window closes
 terminal-module-disabled = The terminal module isn’t enabled
 
 ## Terminal helper

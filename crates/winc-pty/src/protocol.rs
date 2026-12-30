@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 8] = *b"winc-pty";
 /// 协议版本号。
 ///
 /// 消息的格式每变化一次加一。
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 /// 一条消息的长度上限（字节，64 MiB）。
 ///
 /// 超过上限的消息视为对方出错并断开连接，避免一个错误的长度使对端分配数 GB 内存。
@@ -768,6 +768,9 @@ pub enum ToHelper {
         replay: Vec<u8>,
         /// 保存最近输出的文件：收到 [`ToHelper::Record`] 或主程序退出时写入；为 `None` 时不保存。
         record: Option<Vec<u8>>,
+        /// 保留的终端的地址，见 [`ToHelper::Keep`]：该地址上有保留的终端时接回它，不启动程序，
+        /// 否则照常启动并以该地址保留。为 `None` 时照常启动，不保留。
+        keep: Option<Vec<u8>>,
     },
     /// 写进伪终端的字节（按键已经编码好）。
     Input {
@@ -863,6 +866,15 @@ pub enum ToHelper {
         /// 保存最近输出的文件。
         record: Option<Vec<u8>>,
     },
+    /// 主程序退出后是否保留终端：保留时其中的程序继续运行，下一个辅助进程以同一地址接回它
+    /// （[`ToHelper::Spawn`] 的 `keep`）。以 [`FromHelper::Kept`] 回答。
+    Keep {
+        /// 标签号。
+        tab: u16,
+        /// 地址，是一个还不存在的文件的路径。终端保留期间该文件存在，删掉它时没有接回的终端随之
+        /// 关闭。为 `None` 时不再保留。
+        endpoint: Option<Vec<u8>>,
+    },
     /// 远端的终端有了变化。终端已经关闭时忽略。
     Remote {
         /// 标签号。
@@ -873,6 +885,9 @@ pub enum ToHelper {
 }
 
 /// 主程序转告的远端终端的变化。
+///
+/// 接回保留的终端时，保留它的辅助进程也以这些消息告知变化，标签号没有意义。两个辅助进程的版本
+/// 可能不同：它和 [`RemoteRequest`] 已有的编码不随 [`VERSION`] 变化。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteEvent {
     /// 输出。处理完以后以 [`RemoteRequest::Read`] 回答。
@@ -881,6 +896,21 @@ pub enum RemoteEvent {
     Written(u32),
     /// 命令以这个退出码结束，或与远端的连接已断开（`None`）。此前的输出都已发出。
     End(Option<i32>),
+    /// 已接回保留的终端，是保留的一方发出的第一条消息。
+    Attached {
+        /// 终端现在的尺寸，`screen` 按它写成。
+        size: Size,
+        /// shell 集成、`$BROWSER` 助手和 `GIT_EDITOR` 助手的随机数。
+        nonces: [Option<String>; 3],
+        /// 伪终端改完尺寸后是否自己重画整个视口。
+        repaints: bool,
+        /// 启动的程序的路径。
+        program: Vec<u8>,
+        /// 还原屏幕、回滚缓冲和模式的字节，见 [`crate::Terminal::snapshot`]。
+        screen: Vec<u8>,
+    },
+    /// 保留的终端的前台进程变化。
+    Process(String),
 }
 
 /// 辅助进程请主程序对远端的终端做的事。
@@ -901,6 +931,8 @@ pub enum RemoteRequest {
     Read(u32),
     /// 结束命令，是每个终端的最后一个请求。命令已经结束时没有效果。
     Close,
+    /// 清空屏幕和回滚缓冲，只发给保留终端的辅助进程。
+    Clear,
 }
 
 /// 辅助进程发给主程序的消息。
@@ -1001,6 +1033,13 @@ pub enum FromHelper {
         tab: u16,
         /// 请求。
         request: RemoteRequest,
+    },
+    /// 对 [`ToHelper::Keep`] 和 [`ToHelper::Spawn`] 的 `keep` 的回答。
+    Kept {
+        /// 标签号。
+        tab: u16,
+        /// 主程序退出后是否保留终端。无法使用给出的地址时为假。
+        on: bool,
     },
 }
 

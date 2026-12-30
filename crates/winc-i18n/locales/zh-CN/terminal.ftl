@@ -13,6 +13,9 @@ terminal-tab-remote = { $name } ({ $host })
 terminal-new = 新建终端
 terminal-more = 更多操作
 terminal-switch = 切换终端
+terminal-keep-running = 关闭窗口后保持运行
+terminal-stop-keeping = 关闭窗口后不再保持运行
+terminal-keep-failed = 无法让此终端在关闭窗口后保持运行
 terminal-module-disabled = 终端模块未启用
 
 ## 终端组件

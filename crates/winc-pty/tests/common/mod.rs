@@ -242,6 +242,7 @@ impl Client {
             banner: Vec::new(),
             replay: Vec::new(),
             record: None,
+            keep: None,
         });
     }
 

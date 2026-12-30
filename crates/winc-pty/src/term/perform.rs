@@ -538,7 +538,7 @@ impl Emulator {
     }
 
     /// 返回光标位置（行、列，均从 1 起）；原点模式下行号从滚动区域顶边算起。
-    fn report_position(&self) -> (usize, usize) {
+    pub(super) fn report_position(&self) -> (usize, usize) {
         let cursor = self.cursor();
         let row = if self.origin {
             cursor.row.saturating_sub(self.top)
@@ -602,7 +602,7 @@ impl Emulator {
     }
 
     /// DECRQM 的回答：1 开着，2 关着，0 不认识。
-    fn private_mode_state(&self, mode: u16) -> u8 {
+    pub(super) fn private_mode_state(&self, mode: u16) -> u8 {
         let modes = self.modes;
         match mode {
             1 => on_off(modes.has(Modes::APP_CURSOR)),
