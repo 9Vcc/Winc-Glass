@@ -33,6 +33,68 @@ fn sent_messages(app: &mut App) -> Vec<Json> {
         .collect()
 }
 
+/// 容器滚到顶部后加载历史并移除首行，保留下一条消息的位置，回到底部后继续跟随。
+#[test]
+fn follow_end_keeps_the_first_retained_message_when_history_is_prepended() {
+    let (mut app, dir) = page_app("plugin-page-history");
+    let doc = app.editor.active().unwrap().id;
+    let id: Arc<str> = "chat".into();
+    let messages = |rows: std::ops::Range<usize>| {
+        rows.map(|i| {
+            let fields = [("id", text(&i.to_string())), ("text", text("message"))];
+            node("text", &fields)
+        })
+    };
+    let render = |app: &mut App, children, at_end: bool| {
+        let chat = node(
+            "box",
+            &[
+                ("id", text(&id)),
+                ("anchor", text("end")),
+                ("maxHeight", Json::Number(100.0)),
+                ("children", Json::Array(children)),
+            ],
+        );
+        render_nodes(app, vec![chat]);
+        paint(app);
+        let messages = sent_messages(app);
+        let event = messages
+            .iter()
+            .find(|m| m.get("method").and_then(Json::as_str) == Some("winc/scrolled"))
+            .unwrap();
+        let params = event.get("params").unwrap();
+        assert_eq!(params.get("nearEnd"), Some(&Json::Bool(true)));
+        let inner = &params.get("containers").unwrap().as_array().unwrap()[0];
+        assert_eq!(inner.get("id"), Some(&text(&id)));
+        assert_eq!(inner.get("nearEnd"), Some(&Json::Bool(at_end)));
+        assert_eq!(inner.get("atEnd"), Some(&Json::Bool(at_end)));
+        let (revision, view, ..) = app.page_hit_stamp(doc);
+        app.preview
+            .pages
+            .bars(doc, revision, view)
+            .find(|b| b.end)
+            .unwrap()
+            .max
+    };
+
+    let old = render(&mut app, messages(10..30).collect(), true);
+    app.plugin_page_mut(doc)
+        .unwrap()
+        .view
+        .set_offset(&id, 0.0, old, true);
+    let history = messages(0..10).chain(messages(11..30));
+    let max = render(&mut app, history.collect(), false);
+    let view = &mut app.plugin_page_mut(doc).unwrap().view;
+    assert!((max - view.offset(&id, max, true) - old).abs() < 1.0);
+    view.set_offset(&id, max, max, true);
+    render(
+        &mut app,
+        messages(0..10).chain(messages(11..40)).collect(),
+        true,
+    );
+    delete_for_test(&dir).unwrap();
+}
+
 /// 超出输入框数或节点数的替换保留原树及尚未送出的文字。
 #[test]
 fn page_update_rejects_truncated_children_atomically() {

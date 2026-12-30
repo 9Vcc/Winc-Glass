@@ -343,6 +343,7 @@ impl App {
         // 全屏查看的图自行缩放，浮层下面的内容不缩放：都交给滚动处理。
         let zoomed = match self.target_at(x, y) {
             _ if self.on_diagram_view(x, y) || self.overlay_covers(x, y) => None,
+            _ if self.on_document_view(x, y) => Some(Zoomed::Document),
             Target::Editor if self.on_pdf_body() => Some(Zoomed::Pdf),
             Target::Picture => Some(Zoomed::Picture),
             Target::MarkdownText(_) => Some(Zoomed::Markdown),
@@ -385,12 +386,6 @@ impl App {
             let up = self.scroll.wheel.zoom > 0.0;
             self.scroll.wheel.zoom = 0.0;
             self.dismiss_hint();
-            if zoomed == Zoomed::Editor
-                && self.plugins.is_some()
-                && self.document_zoom(None, Some(if up { 0.25 } else { -0.2 }))
-            {
-                return true;
-            }
             self.zoom_target(zoomed, up);
         }
         true
@@ -460,13 +455,14 @@ impl App {
         match zoomed {
             Zoomed::Pdf => drop(self.zoom_pdf(Some(up), Some(self.pointer.mouse))),
             Zoomed::Picture => drop(self.zoom_picture(Some(up), Some(self.pointer.mouse))),
+            Zoomed::Document => drop(self.document_zoom(None, Some(if up { 0.25 } else { -0.2 }))),
             Zoomed::Editor | Zoomed::Terminal | Zoomed::Markdown => {}
         }
         if zoomed == Zoomed::Markdown {
             self.settings_adjust(winc_layout::Setting::MarkdownSize, up);
             return;
         }
-        if matches!(zoomed, Zoomed::Pdf | Zoomed::Picture) {
+        if matches!(zoomed, Zoomed::Pdf | Zoomed::Picture | Zoomed::Document) {
             return;
         }
         // 调整字号会把光标滚入视野；这里保持编辑区顶部的行不变。
@@ -499,4 +495,6 @@ enum Zoomed {
     Markdown,
     Pdf,
     Picture,
+    /// 插件页面中的文档视图。
+    Document,
 }

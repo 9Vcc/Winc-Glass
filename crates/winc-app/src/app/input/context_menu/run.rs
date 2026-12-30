@@ -1226,11 +1226,11 @@ impl App {
                 (MenuCommand::CopyLinkUrl, Target::Url(url)) => {
                     return self.set_clipboard(url, false);
                 }
-                (_, Target::File { path, .. } | Target::Problem { path, .. })
-                    if command.acts_on_link_path() =>
-                {
-                    let path = self.editor.document_path(&path);
-                    return self.run_link_file_command(command, &path);
+                (_, target) if command.acts_on_link_path() => {
+                    if let Some(path) = self.terminal_link_path(&target) {
+                        self.run_link_file_command(command, &path);
+                    }
+                    return;
                 }
                 _ => {}
             }

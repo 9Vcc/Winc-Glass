@@ -103,18 +103,37 @@ impl App {
         }
         if self.disk.file_work.pending.is_empty() {
             for (id, quiet, as_is) in std::mem::take(&mut self.disk.file_work.deferred) {
-                // 自动保存不写回期间已从磁盘上删除的文档。
-                let deleted = (self.editor.document(id)).is_some_and(|d| d.deleted_on_disk());
-                if !(quiet && deleted) {
-                    self.write_document_as(id, None, quiet, true, as_is);
+                if quiet {
+                    self.resume_auto_save(id);
+                } else {
+                    self.write_document_as(id, None, false, true, as_is);
                 }
             }
         }
     }
 
+    /// 文档的保存是否在等待文件操作更新路径。
+    pub(in crate::app) fn save_deferred(&self, id: DocumentId) -> bool {
+        self.disk
+            .file_work
+            .deferred
+            .iter()
+            .any(|&(doc, ..)| doc == id)
+    }
+
     /// 是否有尚未完成的后台文件操作。
     pub(in crate::app) fn file_work_pending(&self) -> bool {
         !self.disk.file_work.pending.is_empty()
+    }
+
+    /// 等待改名、移动或删除结果期间，文档的路径还没有更新。
+    pub(in crate::app) fn path_changing(&self, id: DocumentId) -> bool {
+        self.file_work_pending()
+            && self
+                .editor
+                .document(id)
+                .and_then(|doc| doc.path.as_deref())
+                .is_some_and(|path| self.file_work_affects(path))
     }
 
     /// 尚未完成的后台文件操作是否可能影响文档的路径 `path`。远端的文档总是受影响。

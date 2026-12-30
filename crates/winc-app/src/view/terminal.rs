@@ -405,6 +405,15 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
     let jumped = tab
         .jump
         .and_then(|id| tab.blocks.iter().find(|b| b.id == id));
+    // 组字期间光标位置取固定的格，不随程序重绘时的光标移动。
+    let mut cursor = tab.cursor;
+    if focused
+        && !app.preedit_at(Focus::Terminal).is_empty()
+        && let Some(held) = app.ime.terminal_cell
+        && usize::from(held.at.0) < tab.rows.len()
+    {
+        (cursor.row, cursor.col) = held.at;
+    }
     let mut cursor_y = None;
     // 色带和文字裁到内容区域：滚动时最上面和最下面的行只露出一部分。
     let view = app.terminal_view();
@@ -428,7 +437,7 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
                 continue;
             }
         };
-        if number == tab.history.1 + u64::from(tab.cursor.row) {
+        if number == tab.history.1 + u64::from(cursor.row) {
             cursor_y = Some(y);
         }
         let Some(line) = tab.line(number) else {
@@ -521,7 +530,6 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
     let Some(y) = cursor_y else {
         return;
     };
-    let cursor = tab.cursor;
     let Some(line) = tab.rows.get(usize::from(cursor.row)) else {
         return;
     };

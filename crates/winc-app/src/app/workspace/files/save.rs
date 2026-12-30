@@ -129,6 +129,20 @@ impl App {
             }
             self.wait_for_save(id);
         }
+        // 路径更新后再检查磁盘和应用保存设置，避免用移动前的文件判断冲突或整理内容。
+        if background && to.is_none() {
+            if quiet && self.save_deferred(id) {
+                return true;
+            }
+            if self.path_changing(id) {
+                let deferred = &mut self.disk.file_work.deferred;
+                match deferred.iter_mut().find(|(known, ..)| *known == id) {
+                    Some(entry) => *entry = (id, quiet, as_is),
+                    None => deferred.push((id, quiet, as_is)),
+                }
+                return true;
+            }
+        }
         // 另存为到已在其他标签中打开的文件时，两个标签对应同一个文件，但内容各自独立，
         // 先保存哪一个都会覆盖另一个的内容。因此对方有未保存的修改时不保存；对方没有修改时
         // 关闭对方的标签，内容以本次保存的为准。
@@ -187,11 +201,6 @@ impl App {
             );
             return false;
         }
-        // 自动保存不改动已推迟的保存，后者写出时取最新的内容。
-        let deferred = &self.disk.file_work.deferred;
-        if quiet && background && !saved_as && deferred.iter().any(|(known, ..)| *known == id) {
-            return true;
-        }
         // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置；原样写出时不整理。
         let defaults = (!as_is).then(|| {
             let project = self.project_format();
@@ -212,22 +221,6 @@ impl App {
         // 远端主机上的文档总是由后台线程写出：界面线程不发出远端的请求。必须等写完的保存在此
         // 等待后台完成。
         let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);
-        // 影响这个文档的改名、移动或删除尚未完成：文档的路径可能即将改变，文件可能正被删除，后台
-        // 保存推迟到它完成之后。
-        let affected = (self.editor.document(id))
-            .and_then(|doc| doc.path.as_deref())
-            .is_some_and(|path| self.file_work_affects(path));
-        if background && to.is_none() && affected {
-            let deferred = &mut self.disk.file_work.deferred;
-            match deferred.iter_mut().find(|(known, ..)| *known == id) {
-                Some(entry) => (entry.1, entry.2) = (entry.1 && quiet, as_is),
-                None => deferred.push((id, quiet, as_is)),
-            }
-            return true;
-        }
-        let Some(doc) = self.editor.document_mut(id) else {
-            return false;
-        };
         if (background || remote) && to.is_none() {
             match doc.begin_save() {
                 Ok(Some(mut job)) => {

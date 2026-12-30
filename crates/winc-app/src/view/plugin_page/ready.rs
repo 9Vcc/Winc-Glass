@@ -182,6 +182,7 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
                 && !app.page_scrolling(&view)
             {
                 old.remember(
+                    &tree,
                     &mut view,
                     previous_scroll,
                     typing.as_deref().or(focus.as_deref()),
@@ -298,9 +299,6 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
         }
         None => 0.0,
     };
-    if primary && !layout.pending {
-        app.page_scroll_state(doc, layout.max_scroll - scroll <= area.h, &mut bars);
-    }
     let thumb = bars.show(app, None, area, area, scroll, layout.max_scroll);
     // 滚动位置取整到物理像素，触控板的小数位移不使文字逐帧模糊。
     let scroll = (scroll * frame.scale()).round() / frame.scale();
@@ -399,6 +397,9 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
         paint.drawing_float = false;
     }
     paint.bars.finish();
+    if paint.save_offsets {
+        app.page_scroll_state(doc, &mut paint.bars);
+    }
     layout.bars = paint.bars;
     layout.resident = paint.resident;
     if let Some(page) = app.plugin_page_mut(doc) {

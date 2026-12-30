@@ -1303,17 +1303,32 @@ impl App {
 
     /// 窗口上是否有提示框、尚未答复的关闭询问，或已同意退出：此时不自动保存。
     fn auto_save_blocked(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        if self
-            .window
-            .handle
-            .as_deref()
-            .is_some_and(crate::macos::has_sheet)
-        {
-            return true;
+        self.save_resume_blocked() || self.closing.quit_requested
+    }
+
+    /// 只撤销尚未写出的自动保存，保留已经开始的写入和手动接管的保存。
+    pub(in crate::app) fn cancel_auto_save(&mut self, id: DocumentId) {
+        if self.disk.saves.again.get(&id) == Some(&true) {
+            self.disk.saves.again.remove(&id);
         }
-        // 窗口内绘制的提示框与系统的提示框同样处理。
-        self.overlays.alert.is_some() || self.close_dialog_pending() || self.closing.quit_requested
+        self.disk
+            .file_work
+            .deferred
+            .retain(|&(doc, quiet, _)| doc != id || !quiet);
+        if self.format.auto_saving(id) {
+            self.cancel_format(id);
+        }
+    }
+
+    /// 代码操作或文件移动结束后只继续写盘。路径仍在变化时由写入队列推迟到新路径确定。
+    pub(in crate::app) fn resume_auto_save(&mut self, id: DocumentId) {
+        if !self.discarding_document(id)
+            && let Some(doc) = self.editor.document(id)
+            && doc.is_dirty()
+            && (self.path_changing(id) || doc.can_save_quietly())
+        {
+            self.write_document_with(id, None, true, true);
+        }
     }
 
     /// 开启「自动保存」时，保存 `ids` 中有修改的文档。

@@ -61,10 +61,15 @@ impl App {
         if input::paste_needs_confirm(&text, modes) {
             let message = t!("terminal-paste-confirm", count = text.lines().count());
             if self.window.handle.is_some() {
-                // 没有弹出时不粘贴，并说明原因。
+                // 换行可能直接执行命令。取消放在首位，回车和空格不能顺带确认粘贴。
+                use crate::app::AlertButton;
+                let buttons = vec![
+                    AlertButton::cancel(t!("common-cancel")),
+                    AlertButton::destructive(t!("cmd-paste")),
+                ];
                 let detail = t!("terminal-paste-confirm-detail");
-                self.show_confirm(&message, detail, t!("cmd-paste"), move |ok| {
-                    ok.then(|| UserEvent::TerminalPaste(id, text.clone()))
+                self.show_alert(&message, detail, buttons, None, move |i, _| {
+                    (i == 1).then(|| UserEvent::TerminalPaste(id, text.clone()))
                 });
                 return;
             }

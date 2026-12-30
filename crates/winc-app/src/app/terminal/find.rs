@@ -199,6 +199,7 @@ impl App {
         if let Some(find) = &mut t.find {
             match seed {
                 Some(seed) => {
+                    let seed = winc_editor::literal_query(seed, find.options.regex);
                     find.near = selected.map(|(from, _)| from);
                     find.field.set_text(&seed);
                 }

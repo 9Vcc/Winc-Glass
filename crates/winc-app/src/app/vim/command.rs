@@ -564,11 +564,11 @@ impl App {
                     _ => {}
                 }
             }
-            AppCommand::QuitAll { write, .. } => {
+            AppCommand::QuitAll { write, force } => {
                 if write {
                     self.vim_save_all();
                 }
-                self.request_close_window();
+                self.close_window(force && !write);
             }
             AppCommand::Edit {
                 path: Some(path), ..

@@ -470,7 +470,10 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/focus", "page tab id at"),
                 ("winc/reveal", "page tab id place"),
                 ("winc/focused", "page tab id"),
-                ("winc/scrolled", "page tab nearEnd"),
+                (
+                    "winc/scrolled",
+                    "page tab nearEnd containers.id containers.nearEnd containers.atEnd",
+                ),
                 ("winc/setTitle", "tab"),
                 ("winc/setInput", "tab insert"),
                 ("winc/notify", "level"),

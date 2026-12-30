@@ -253,7 +253,7 @@ impl App {
             reopen.push(page.doc);
         }
         self.reset_plugin_pages(plugin, |page| {
-            page.view.near_end = None;
+            page.view.scroll_report = None;
             page.view.reveal = None;
             page.size = SentSize::default();
             PageState::Starting

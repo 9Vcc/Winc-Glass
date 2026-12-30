@@ -1,7 +1,7 @@
 //! 页面的定位权限只属于最近操作的页面，正在显示的收缩栏页面另可滚动自身的内容。焦点和滚动通知
 //! 不授予其他操作权限。
 
-use super::super::pages::{NodeKind, PageAction, Reveal, controls::HIGH};
+use super::super::pages::{NodeKind, PageAction, Reveal, URL_KEY, controls::HIGH};
 use super::editor::Failure;
 use super::*;
 use crate::plugin_page::PageBars;
@@ -90,7 +90,7 @@ impl App {
             if let Some(window) = &self.window.handle {
                 crate::macos::publish_page_control(window, None);
             }
-            self.page_notice(doc, "winc/focused", ("id", Json::Null));
+            self.page_notice(doc, "winc/focused", [("id", Json::Null)]);
         }
     }
 
@@ -266,7 +266,12 @@ impl App {
         self.report_page_focus();
     }
 
-    fn page_notice(&mut self, doc: DocumentId, method: &str, field: (&str, Json)) {
+    fn page_notice<const N: usize>(
+        &mut self,
+        doc: DocumentId,
+        method: &str,
+        fields: [(&str, Json); N],
+    ) {
         let Some(plugins) = self.plugins.as_mut() else {
             return;
         };
@@ -291,11 +296,14 @@ impl App {
         else {
             return;
         };
-        let params = Json::object([
-            ("page", Json::String(name)),
-            ("tab", Json::Number(doc.0 as f64)),
-            field,
-        ]);
+        let params = Json::object(
+            [
+                ("page", Json::String(name)),
+                ("tab", Json::Number(doc.0 as f64)),
+            ]
+            .into_iter()
+            .chain(fields),
+        );
         process.send(messages::notification(method, params), Instant::now());
     }
 
@@ -367,29 +375,49 @@ impl App {
         if let Some((doc, _)) = old
             && current.as_ref().is_none_or(|(next, _)| doc != *next)
         {
-            self.page_notice(doc, "winc/focused", ("id", Json::Null));
+            self.page_notice(doc, "winc/focused", [("id", Json::Null)]);
         }
         if let Some((doc, id)) = current {
-            self.page_notice(doc, "winc/focused", ("id", Json::String(id.to_string())));
+            self.page_notice(doc, "winc/focused", [("id", Json::String(id.to_string()))]);
         }
     }
 
     /// 首次完整布局和重新渲染后报告当前位置，滚动期间合并短时间内的变化。
-    pub(crate) fn page_scroll_state(&mut self, doc: DocumentId, near: bool, bars: &mut PageBars) {
+    pub(crate) fn page_scroll_state(&mut self, doc: DocumentId, bars: &mut PageBars) {
         let Some(page) = self.plugin_page_mut(doc) else {
             return;
         };
-        if page.view.near_end.is_some_and(|(last, _)| last == near) {
-            return;
-        }
         let now = Instant::now();
-        if let Some((_, next)) = page.view.near_end
-            && now < next
-        {
-            bars.schedule(next);
-            return;
+        if let Some((last, next)) = &page.view.scroll_report {
+            if last == &bars.scroll {
+                return;
+            }
+            if now < *next {
+                bars.schedule(*next);
+                return;
+            }
         }
-        page.view.near_end = Some((near, now + Duration::from_millis(100)));
-        self.page_notice(doc, "winc/scrolled", ("nearEnd", Json::Bool(near)));
+        let scroll = &bars.scroll;
+        page.view.scroll_report = Some((scroll.clone(), now + Duration::from_millis(100)));
+        let containers = scroll.containers.iter().map(|(id, near, at_end)| {
+            let id = if id.starts_with(URL_KEY) {
+                Json::Null
+            } else {
+                Json::String(id.to_string())
+            };
+            Json::object([
+                ("id", id),
+                ("nearEnd", Json::Bool(*near)),
+                ("atEnd", Json::Bool(*at_end)),
+            ])
+        });
+        self.page_notice(
+            doc,
+            "winc/scrolled",
+            [
+                ("nearEnd", Json::Bool(scroll.near_end)),
+                ("containers", Json::Array(containers.collect())),
+            ],
+        );
     }
 }

@@ -278,7 +278,7 @@ impl App {
         let message = winc_i18n::t!("terminal-restart-confirm");
         let detail = winc_i18n::t!("terminal-restart-confirm-detail");
         let action = winc_i18n::t!("terminal-restart-confirm-action");
-        self.show_confirm(message, detail, action, move |ok| {
+        self.show_question(message, detail, action, move |ok| {
             ok.then_some(UserEvent::TerminalRestart(id))
         });
     }

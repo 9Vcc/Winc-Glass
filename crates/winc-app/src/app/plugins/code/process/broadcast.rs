@@ -618,7 +618,7 @@ impl App {
                     continue;
                 }
                 if delivery.previous.is_none() {
-                    open.view.near_end = None;
+                    open.view.scroll_report = None;
                 }
                 if let Some(previous) = delivery.previous {
                     if matches!(&open.state, PageState::Ready(old) if old.revision != previous) {
@@ -638,7 +638,7 @@ impl App {
                         && matches!(&open.state, PageState::Ready(old) if old.image_bytes() != 0 || old.animated))
                 {
                     if let Some(layout) = self.preview.pages.current(doc) {
-                        layout.remember(&mut open.view, open.scroll, open.focus.as_deref());
+                        layout.remember(tree, &mut open.view, open.scroll, open.focus.as_deref());
                     }
                     self.preview.pages.replace_media(doc, tree);
                 }

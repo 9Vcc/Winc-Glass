@@ -50,6 +50,22 @@ fn replace_all_in_files_ignores_the_search_dialog() {
     }
 }
 
+#[test]
+fn regex_prefill_keeps_the_selected_match_and_uses_the_destination_mode() {
+    let mut app = blank_app(false);
+    app.editor.open_untitled_with("example", "[甲] [甲]");
+    app.state.search_regex = true;
+    app.apply_saved_search_options();
+    app.select(7, 4);
+    app.open_search(false);
+    assert_eq!(app.bars.search.current_match(), Some((4, 7)));
+
+    // 无目录窗口的跨文件查找转入侧栏，按侧栏的选项转义。
+    app.search_dialog.regex = false;
+    app.open_search_dialog();
+    assert_eq!(app.panels.global.query.text(), r"\[甲\]");
+}
+
 /// 当前文件查找（含无工作区的未命名文档）可直接停靠到底部「搜索」面板，并支持复制全部匹配行
 /// 与在编辑器中打开结果。
 #[test]

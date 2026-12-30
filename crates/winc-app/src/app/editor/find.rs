@@ -3,7 +3,9 @@
 //! 查找条的状态由 [`Search`] 保存；本模块负责打开、更新和关闭它，并把当前匹配滚动到可见
 //! 区域。跳转条只解析行号和列号。
 
+use winc_config::SearchStyle;
 use winc_editor::goto::{self, TargetPos};
+use winc_editor::literal_query;
 use winc_i18n::t;
 
 use super::*;
@@ -124,7 +126,7 @@ impl App {
     /// 打开查找条。
     ///
     /// `replace` 为 `true` 时同时展开替换；此时如果已有查找内容，焦点直接放到替换输入框。
-    /// 没有可显示文本的文档时不打开。
+    /// 为 `false` 时已展开的替换保持展开。没有可显示文本的文档时不打开。
     pub(in crate::app) fn open_search(&mut self, replace: bool) {
         self.open_find(replace, true);
     }
@@ -138,7 +140,8 @@ impl App {
         let snapshot = self.diff_active() || self.combined_active();
         // 表格预览中查找单元格的文字；表格只读，不能替换。
         let table = self.table_find_subject();
-        let replace = replace && self.can_replace();
+        let can_replace = self.can_replace();
+        let replace = replace && can_replace;
         let preview = self.markdown_focused() || self.document_findable();
         if !snapshot && !preview && !table && !self.editor.active().is_some_and(|d| d.edits_text())
         {
@@ -154,12 +157,13 @@ impl App {
             self.restore_find_options();
         }
 
-        let mut start = None;
+        let mut range = None;
         if !seed {
             self.bars.find.input.set_text("");
             self.bars.search.query.clear();
-        } else if let Some((seed, from)) = self.find_seed() {
-            start = from;
+        } else if let Some((seed, original)) = self.find_seed() {
+            range = original;
+            let seed = literal_query(seed, self.bars.search.regex);
             // 被替换的旧查找内容记入历史，按 `↑` 可以恢复。
             self.bars.find.input.remember();
             self.bars.find.input.set_text(&seed);
@@ -175,11 +179,12 @@ impl App {
             self.bars.find.input.select_all();
         }
 
-        self.bars.find.open = true;
+        let find = &mut self.bars.find;
+        let expanded = find.open && find.replace_open && can_replace;
+        find.open = true;
         self.bars.search.set_include_empty_matches(true);
         // 预览只读，不能替换。
-        let find = &mut self.bars.find;
-        find.replace_open = replace && !preview;
+        find.replace_open = (replace || expanded) && !preview;
         find.replace_fx = Default::default();
         find.replace_fx.track(find.replace_open, None);
         let focus = if replace && !self.bars.search.query.is_empty() {
@@ -189,17 +194,24 @@ impl App {
         };
         self.set_focus(focus);
         self.relayout();
-        self.search_changed_from(start, true);
+        self.search_changed_from(range, true);
         self.reset_blink();
     }
 
     /// 返回在文件中查找（侧栏或对话框）时预填的内容：焦点在编辑区或它的查找条上时同
     /// [`Self::search_seed`]；焦点在文件树、终端等别处时为 `None`，编辑区里的光标与这次查找
-    /// 无关，查询沿用上一次的。
-    pub(in crate::app) fn files_search_seed(&self) -> Option<String> {
-        matches!(self.focus, Focus::Editor | Focus::Search | Focus::Replace)
-            .then(|| self.search_seed())
-            .flatten()
+    /// 无关，查询沿用上一次的。没有打开目录时对话框转到侧栏，按侧栏将使用的正则选项转义。
+    pub(in crate::app) fn files_search_seed(&self, style: SearchStyle) -> Option<String> {
+        if !matches!(self.focus, Focus::Editor | Focus::Search | Focus::Replace) {
+            return None;
+        }
+        let regex = if style == SearchStyle::Dialog && self.editor.workspace.is_some() {
+            self.search_dialog.regex
+        } else {
+            let g = &self.panels.global;
+            g.saved_options.map_or(g.regex, |(_, _, regex)| regex)
+        };
+        self.search_seed().map(|seed| literal_query(seed, regex))
     }
 
     /// 返回打开查找时预填的内容：选区的文字，没有选区时取光标所在的词；不适合预填时返回 `None`。
@@ -210,8 +222,8 @@ impl App {
         self.find_seed().map(|(text, _)| text)
     }
 
-    /// 编辑器和差异视图同时返回预填范围的起点，使首次查找从光标所在的词首开始。
-    fn find_seed(&self) -> Option<(String, Option<usize>)> {
+    /// 编辑器和差异视图同时返回原文范围，正则转义后的查询长度可能与原文不同。
+    fn find_seed(&self) -> Option<(String, Option<(usize, usize)>)> {
         if self.table_find_subject() {
             return self.table_search_seed().map(|text| (text, None));
         }
@@ -237,7 +249,7 @@ impl App {
                     return usable_seed(range, selection, |from, to| {
                         Some(text.slice(from..to).to_string())
                     })
-                    .map(|text| (text, Some(range.0)));
+                    .map(|text| (text, Some(range)));
                 }
             },
             None => active,
@@ -245,7 +257,7 @@ impl App {
         let selection = doc.selection;
         let range = seed_range(doc.text(), selection);
         usable_seed(range, selection, |from, to| doc.text_range(from, to))
-            .map(|text| (text, Some(range.0)))
+            .map(|text| (text, Some(range)))
     }
 
     /// 固定或取消光标下的词；查找条、选区和滚动位置保持原样。
@@ -293,6 +305,7 @@ impl App {
         if self.bars.search.query.is_empty()
             && let Some(seed) = self.search_seed()
         {
+            let seed = literal_query(seed, self.bars.search.regex);
             self.bars.find.input.set_text(&seed);
             self.bars.search.query = seed;
         }
@@ -668,13 +681,14 @@ impl App {
         self.search_changed_from(None, false);
     }
 
-    fn search_changed_from(&mut self, start: Option<usize>, opening: bool) {
+    fn search_changed_from(&mut self, seed: Option<(usize, usize)>, opening: bool) {
         // 不同的查找内容可能匹配相同数量的行，筛选不沿用之前的结果。
         self.bars.find.filter_key = None;
         if self.document_find(None) {
             return;
         }
         if let Some((_, selection)) = self.update_diff_find() {
+            let start = seed.map(|(from, _)| from);
             let from = if self.combined_active() {
                 start.and_then(|pos| self.combined_find_caret(Some(pos)).map(|(from, _)| from))
             } else {
@@ -704,7 +718,7 @@ impl App {
         };
         self.bars.search.update(doc);
         if opening {
-            self.select_find_seed(start);
+            self.select_find_seed(seed);
         } else {
             self.jump_to_match(doc.selection.from(), false);
         }
@@ -712,19 +726,17 @@ impl App {
     }
 
     /// 预填时只选中视口内光标下的原词。历史查询和异步结果都不应把视口拉回光标处。
-    fn select_find_seed(&mut self, start: Option<usize>) {
+    fn select_find_seed(&mut self, seed: Option<(usize, usize)>) {
         self.bars.find.pending_jump = None;
         self.bars.search.current = None;
-        let Some(from) = start else { return };
+        let Some((from, to)) = seed else { return };
         let Some(doc) = self.editor.active() else {
             return;
         };
         if !self.find_start_visible(doc, from) {
             return;
         }
-        let search = &mut self.bars.search;
-        let to = from + search.query.chars().count();
-        if search.select_cached_match((from, to)) && doc.selection.is_empty() {
+        if self.bars.search.select_cached_match((from, to)) && doc.selection.is_empty() {
             let range = Selection::new(from, to);
             self.place_selection(range);
             self.bars.find.selected_match = self

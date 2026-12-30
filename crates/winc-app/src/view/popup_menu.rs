@@ -487,7 +487,11 @@ fn draw_level(
         let hovered = level.hover == Some(i);
         if hovered {
             let band = rect.inset(ROW_INSET, 1.0);
-            let fill = if danger { p.error } else { p.accent_fill };
+            let fill = if danger {
+                p.danger_fill(false)
+            } else {
+                p.accent_fill
+            };
             frame.rect_clipped(band, RADIUS_ROW, fill, clip);
         }
         let (ink, dim, icon_tint) = if hovered {

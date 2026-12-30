@@ -582,7 +582,7 @@ impl App {
     /// [`Self::files_search_seed`]）。`replace` 为 `true` 时同时展开替换行；此时如果已有查找内容，
     /// 焦点放进替换输入框。没有打开目录时只在打开的文件中搜索。
     pub(in crate::app) fn open_global_search(&mut self, replace: bool) {
-        let seed = self.files_search_seed();
+        let seed = self.files_search_seed(winc_config::SearchStyle::Sidebar);
         self.show_global_search(replace, seed);
     }
 

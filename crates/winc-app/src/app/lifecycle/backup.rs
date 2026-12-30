@@ -684,7 +684,14 @@ impl App {
         for index in 0..self.editor.documents.len() {
             let doc = &self.editor.documents[index];
             let id = doc.id;
-            if !Backups::wanted(doc) {
+            // 退出收尾只补写确认后又修改的版本，不能重新备份用户已放弃的内容。
+            if !Backups::wanted(doc)
+                || self.closing.quit_requested
+                    && self
+                        .closing
+                        .approved
+                        .contains(&(id, self.close_revision(doc)))
+            {
                 if let Some(old) = self.backup.written.remove(&id) {
                     removes.push((id, old.file));
                 }
@@ -923,6 +930,8 @@ impl App {
     ///
     /// `kept` 中的备份留到下次启动时恢复。
     pub(super) fn quit_backups(&mut self) {
+        // 放弃修改时没有经过退出备份，须等正在写入的备份落盘再删除。
+        self.collect_backups(true);
         let kept = self.backup.kept.take().unwrap_or_default();
         let gone: Vec<DocumentId> = self
             .backup

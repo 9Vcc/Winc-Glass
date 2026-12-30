@@ -808,7 +808,7 @@ impl App {
                 t!("cmd-close-folder"),
             ),
             CloseRequest::Tabs(..) => (t!("terminal-close-confirm-detail"), t!("common-close")),
-            CloseRequest::CloseWindow => (
+            CloseRequest::CloseWindow { .. } => (
                 t!("terminal-close-window-confirm-detail"),
                 t!("cmd-close-window"),
             ),
@@ -816,7 +816,7 @@ impl App {
         if self.window.handle.is_some() {
             // macOS 上关闭最后一个窗口时窗口只是隐藏，终端继续运行：先显示窗口，确认框才可见。
             self.show_window();
-            let shown = self.show_confirm(&message, detail, button, move |ok| {
+            let shown = self.show_question(&message, detail, button, move |ok| {
                 Some(UserEvent::TerminalQuit(ok))
             });
             // 没有弹出时不记「正在确认」：否则退出、关窗口一直等一个不会来的回答。这次关闭
@@ -949,7 +949,7 @@ impl App {
         {
             let message = t!("terminal-close-confirm", name = busy);
             let detail = t!("terminal-close-confirm-detail");
-            self.show_confirm(&message, detail, t!("common-close"), move |ok| {
+            self.show_question(&message, detail, t!("common-close"), move |ok| {
                 ok.then_some(UserEvent::TerminalClose(id, whole))
             });
             return;

@@ -1300,6 +1300,31 @@ impl App {
         menu
     }
 
+    /// 菜单显示和执行时都按编辑器的工作区解析终端中的文件链接。
+    fn terminal_link_path(&self, link: &crate::app::terminal::link::Target) -> Option<PathBuf> {
+        use crate::app::terminal::link::Target;
+        match link {
+            Target::Url(_) => None,
+            Target::File { path, .. } | Target::Problem { path, .. } => {
+                Some(self.editor.document_path(path))
+            }
+        }
+    }
+
+    /// 编辑器和终端的链接操作置于菜单顶部。仅终端中的网址提供复制地址。
+    fn open_link_menu(&self, path: Option<&Path>, copy_url: bool) -> Vec<MenuEntry> {
+        use MenuEntry::{Item, Separator};
+
+        let mut entries = vec![Item(MenuCommand::OpenLink, true)];
+        if let Some(path) = path {
+            entries.extend(self.local_file_link_menu(path));
+        } else if copy_url {
+            entries.push(Item(MenuCommand::CopyLinkUrl, true));
+        }
+        entries.push(Separator);
+        entries
+    }
+
     /// 返回预览/所见即所得 Markdown 菜单顶部的链接复制项与本地文件快捷项。
     fn markdown_link_menu_for(&self, link: Option<&MarkdownMenuLink>) -> Vec<MenuEntry> {
         let file_entries = link

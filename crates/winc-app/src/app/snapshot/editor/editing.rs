@@ -148,13 +148,16 @@ fn auto_save_waits_while_the_close_prompt_is_open() {
     let a = dir.join("a.txt");
     let before = std::fs::read_to_string(&a).unwrap();
     app.config.auto_save = Some(AutoSave::OnFocusChange);
+    app.new_file();
+    app.run(Command::Insert("draft".into()));
     app.open_path(&a);
     app.focus = Focus::Editor;
     app.run(Command::Insert("x".into()));
     let now = Instant::now();
     app.auto_save_tick(now);
+    // 关闭后台的未命名草稿，保存询问使前台文件失去焦点。
     app.close_tab(0);
-    assert!(app.closing_pending());
+    assert!(app.closing.prompt.is_some());
     app.focus = Focus::Terminal;
     app.auto_save_tick(now);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), before);

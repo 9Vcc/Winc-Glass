@@ -723,6 +723,9 @@ impl App {
 
     /// 放弃只需本地确认，进程可以在短暂的等待期内恢复自己的状态。
     pub(in crate::app) fn discard_pages(&mut self, mut prompt: SavePrompt) {
+        for &(id, _) in &prompt.dirty {
+            self.cancel_auto_save(id);
+        }
         let remaining = prompt.dirty.len();
         prompt.dirty.append(&mut prompt.confirmed);
         self.continue_discard(Discard {

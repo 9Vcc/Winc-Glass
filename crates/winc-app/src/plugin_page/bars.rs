@@ -28,9 +28,20 @@ pub(crate) struct PageBar {
     reveal: Reveal,
 }
 
+/// 页面及可见的末尾跟随容器在同一帧的滚动状态。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PageScroll {
+    /// 页面距底部不超过一屏。
+    pub near_end: bool,
+    /// 按绘制顺序记录容器标识、是否距底部不超过一屏、是否仍在跟随末尾。
+    pub containers: Vec<(Arc<str>, bool, bool)>,
+}
+
 /// 一份布局按可见容器数复用滚动条，轨道随页面移动。
 #[derive(Default, Debug)]
 pub(crate) struct PageBars {
+    /// 内容未溢出时也要报告滚动状态。
+    pub scroll: PageScroll,
     items: Vec<PageBar>,
     used: usize,
     active: Option<(Arc<str>, Scrollbar, Reveal)>,
@@ -48,6 +59,16 @@ impl PageBars {
         scroll: f32,
         max: f32,
     ) -> Option<(Rect, ThumbLook)> {
+        let near = max - scroll <= track.h;
+        match container {
+            None => self.scroll.near_end = near,
+            Some((id, true)) if clip.w > 0.0 && clip.h > 0.0 => {
+                self.scroll
+                    .containers
+                    .push((id.clone(), near, scroll == max));
+            }
+            _ => {}
+        }
         let thumb = scrollbar_thumb(track, scroll, track.h + max)?;
         let end = container.is_some_and(|(_, end)| end);
         let key = container.map(|(id, _)| id);
@@ -136,6 +157,7 @@ impl PageBars {
                 .then(|| (id.clone(), item.bar, item.reveal))
         });
         self.used = 0;
+        self.scroll.containers.clear();
         self.wake = None;
     }
 

@@ -45,6 +45,11 @@ const CLOCK_INTERVAL: usize = 256;
 /// 只按行数计时，大文件中每行几 MB 时 256 行就是数百 MB，一次调用会阻塞界面数秒。取自调参。
 const CLOCK_BYTES: usize = 256 << 10;
 
+/// 返回按原文匹配 `text` 的查询：`regex` 为真时转义正则表达式的特殊字符。
+pub fn literal_query(text: String, regex: bool) -> String {
+    if regex { regex::escape(&text) } else { text }
+}
+
 /// 不依赖文档的查找：使用与 [`Search`] 相同的查找条件，忽略空匹配。
 #[derive(Debug)]
 pub struct TextSearch(Matcher);

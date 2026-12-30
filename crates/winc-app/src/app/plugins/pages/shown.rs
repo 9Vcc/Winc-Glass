@@ -256,7 +256,7 @@ pub(crate) struct PageView {
     /// 等待新布局完成后定位的节点。
     pub reveal: Option<Reveal>,
     /// 最近报告的页尾状态和下次允许发送的时刻。
-    pub(in crate::app::plugins) near_end: Option<(bool, Instant)>,
+    pub(in crate::app::plugins) scroll_report: Option<(crate::plugin_page::PageScroll, Instant)>,
 }
 
 /// 页面中的一个标签组。
@@ -494,7 +494,8 @@ impl PageView {
             .clamp(0.0, max)
     }
 
-    fn store_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
+    /// 绘制同步视口时保存偏移，不使当前帧已登记的命中范围失效。
+    pub(crate) fn sync_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
         if end && offset == max {
             self.offsets.remove(id);
         } else if let Some(old) = self.offsets.get_mut(id) {
@@ -509,12 +510,7 @@ impl PageView {
         if self.offset(id, max, end) != offset {
             self.geometry += 1;
         }
-        self.store_offset(id, offset, max, end);
-    }
-
-    /// 绘制同步视口时保存偏移，不使当前帧已登记的命中范围失效。
-    pub(crate) fn sync_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
-        self.store_offset(id, offset, max, end);
+        self.sync_offset(id, offset, max, end);
     }
 
     /// 焦点键为 `key` 的标签组打开的子节点：用户的选择仍有效时按选择，否则按插件给出的取值

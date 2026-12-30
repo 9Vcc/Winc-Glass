@@ -330,7 +330,7 @@ impl App {
     /// 沿用上次的查询（见 [`Self::files_search_seed`]）；查询全选，焦点放进输入框。没有打开目录时
     /// 改为在侧栏中只搜打开的文件（见 [`Self::show_global_search`]）。
     pub(in crate::app) fn open_search_dialog(&mut self) {
-        let seed = self.files_search_seed();
+        let seed = self.files_search_seed(winc_config::SearchStyle::Dialog);
         self.open_search_dialog_with(seed);
     }
 
@@ -408,7 +408,7 @@ impl App {
 
     /// 打开对话框并限定在指定目录 `dir` 中搜索（如文件树右键「在文件夹中查找」）。
     pub(in crate::app) fn open_search_dialog_in_dir(&mut self, dir: PathBuf) {
-        let seed = self.files_search_seed();
+        let seed = self.files_search_seed(winc_config::SearchStyle::Dialog);
         let d = &mut self.search_dialog;
         let scoped = d.engine.scoped_mask(d.mask.text()).is_some();
         d.engine.mask_root = None;

@@ -635,19 +635,14 @@ fn draw_row(
             let offset = key
                 .as_ref()
                 .and_then(|key| {
-                    let offsets = &mut app.plugin_page_mut(doc)?.view.offsets;
-                    let saved = offsets.get_mut(key)?;
-                    let offset = saved.clamp(0.0, max);
-                    if paint.save_offsets {
-                        if *end && offset == max {
-                            offsets.remove(key);
-                        } else {
-                            *saved = offset;
-                        }
+                    let view = &mut app.plugin_page_mut(doc)?.view;
+                    let offset = view.offset(key, max, *end);
+                    if paint.save_offsets && offset == max {
+                        view.sync_offset(key, offset, max, *end);
                     }
                     Some(offset)
                 })
-                .unwrap_or(if *end { max } else { 0.0 });
+                .unwrap_or_default();
             let top = track.y - (offset * frame.scale()).round() / frame.scale();
             let clip = track.intersect(area);
             let animating = *reveal < 1.0;
