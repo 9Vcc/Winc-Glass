@@ -83,7 +83,7 @@ impl App {
         {
             return Err(failed(Failure::PageDenied));
         }
-        if !self.ime.preedit.is_empty() || !self.ime.field_preedit.is_empty() {
+        if self.ime_awaiting_commit() {
             return Err(failed(Failure::Composing));
         }
         self.code_require_interaction(plugin, SHOW_PAGE, received)?;

@@ -124,6 +124,8 @@ pub struct Editor {
     pub bookmarks: BookmarkMap,
     /// 未打开文件中折叠的块，键为文件的规范路径；打开文件时移入文档，关闭标签时取回。
     pub folds: FoldMap,
+    /// 已关闭文件的撤销历史，同一个文件再次打开时交还给文档。
+    closed: document::closed::ClosedHistories,
     /// 各类文档打开或新建时采用的显示方式（[`Editor::apply_default_preview`]），按
     /// [`PreviewKind::ALL`] 的顺序；默认为源代码。
     pub preview_defaults: [PreviewMode; PreviewKind::ALL.len()],
@@ -160,6 +162,7 @@ impl Default for Editor {
             diff_indent_heuristic: true,
             bookmarks: BookmarkMap::new(),
             folds: FoldMap::new(),
+            closed: Default::default(),
             preview_defaults: [PreviewMode::Source; PreviewKind::ALL.len()],
             plugin_events: None,
             retiring_plugins: None,
@@ -369,9 +372,11 @@ impl Editor {
     /// 标签已读取或 `index` 越界时返回 `None`。
     pub fn begin_load(&self, index: usize) -> Option<LoadJob> {
         let doc = self.documents.get(index).filter(|d| d.is_pending())?;
+        let path = doc.path.as_ref()?;
         Some(LoadJob {
             id: doc.id,
-            path: doc.path.clone()?,
+            path: path.clone(),
+            closed: self.closed.snapshot(path),
             as_text: doc.reads_as_text(),
             hex: doc.reads_as_hex(),
             encoding: doc.chosen_encoding(),
@@ -399,11 +404,13 @@ impl Editor {
             false => Document::from_opened(loaded.id, loaded.path, loaded.opened),
         };
         fresh.keep_chosen(loaded.encoding);
+        let read_encoding = fresh.encoding;
         if let Some(types) = &self.file_associations {
             fresh.update_language(Some(types));
         }
         adopt_bookmarks(&mut self.bookmarks, &mut fresh);
         adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
+        self.closed.restore(&mut fresh, read_encoding);
         replace_document(doc, fresh, self.file_associations.as_deref());
         // 先还原文件的语言，再按最终识别的文档类型选取视图。
         self.apply_default_preview(index);
@@ -1100,6 +1107,11 @@ impl Editor {
         Some(self.forget(index))
     }
 
+    /// 留下已关闭的 `document` 的撤销历史：同一个文件再次打开且内容没有变化时接着使用。
+    pub fn keep_history(&mut self, document: &mut Document) {
+        self.closed.keep(document);
+    }
+
     /// 从 `documents` 去掉第 `index` 个文档，书签存入 [`Self::bookmarks`]，折叠的块存入
     /// [`Self::folds`]。
     fn forget(&mut self, index: usize) -> Document {
@@ -1188,6 +1200,7 @@ impl Editor {
                 self.folds.insert(new, folds);
             }
         }
+        self.closed.rename(&from, &to);
     }
 
     /// 返回所有文件的书签（键为路径）：未打开文件的书签加上已打开文档的书签。
@@ -1312,6 +1325,8 @@ fn stash_annotations(bookmarks: &mut BookmarkMap, folds: &mut FoldMap, document:
 pub struct LoadJob {
     id: DocumentId,
     path: PathBuf,
+    /// 上次关闭时随撤销历史保留的原文，读取后核对。
+    closed: Option<ropey::Rope>,
     /// 是否把图片和二进制文件也按文本读入（「以文本方式打开」）。
     as_text: bool,
     /// 是否打开成十六进制视图。
@@ -1350,7 +1365,10 @@ impl LoadJob {
     }
 
     /// 将已读取的文件交给读取任务对应的标签。
-    pub fn with_opened(self, opened: Opened) -> LoadedFile {
+    pub fn with_opened(self, mut opened: Opened) -> LoadedFile {
+        if let Some(text) = self.closed {
+            opened.reuse_text(text);
+        }
         LoadedFile {
             opened,
             id: self.id,

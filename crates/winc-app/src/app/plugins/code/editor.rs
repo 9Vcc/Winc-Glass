@@ -310,6 +310,13 @@ impl App {
                 let result = self.code_show_page(plugin, &page, focus, received);
                 return self.code_answer(plugin, id, method, result);
             }
+            Ok(Request::PageSelection { page, tab }) => {
+                Ok(self.code_page_selection(plugin, &page, tab))
+            }
+            Ok(Request::CommitMessage(message)) => {
+                let result = self.code_commit_message(plugin, message, received);
+                return self.code_answer(plugin, id, method, result);
+            }
             Ok(Request::Projects(watch)) => {
                 let result = self.code_get_projects(plugin, watch);
                 return self.code_answer(plugin, id, method, result);

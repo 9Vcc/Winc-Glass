@@ -163,7 +163,7 @@ impl App {
             return;
         };
         let (id, history) = (tab.id, tab.history);
-        let selected = tab.selection_range();
+        let selected = tab.selection_range().map(|range| (range.from, range.to));
         let matched = (t.find.as_ref().filter(|f| f.tab == id))
             .and_then(|f| f.matches.get(f.current?).copied());
         let seed = selected

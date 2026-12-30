@@ -103,6 +103,39 @@ impl App {
             || (self.window.handle.is_some() && !self.window.focused)
     }
 
+    /// 显式指定的标签须属于请求页面。省略标签时优先取键盘所在页，否则只接受唯一可见的页面。
+    fn selection_page(&self, plugin: &str, name: &str, tab: Option<u64>) -> Option<DocumentId> {
+        let tabs = self.plugins.as_ref()?.pages.tabs(plugin, name)?;
+        if let Some(tab) = tab {
+            return tabs.get(&tab).copied().map(DocumentId);
+        }
+        if let Some(doc) = self.keyboard_page().filter(|doc| tabs.contains(&doc.0)) {
+            return Some(doc);
+        }
+        let mut visible = tabs
+            .iter()
+            .copied()
+            .map(DocumentId)
+            .filter(|&doc| self.page_visible(doc));
+        let doc = visible.next()?;
+        visible.next().is_none().then_some(doc)
+    }
+
+    /// 应答插件 `plugin` 的 `winc/getPageSelection`。先确定页面，没有选区时不借用其他标签的选区。
+    pub(super) fn code_page_selection(&self, plugin: &str, name: &str, tab: Option<u64>) -> Json {
+        let found = self
+            .selection_page(plugin, name, tab)
+            .and_then(|doc| Some((doc, self.page_selection(doc)?)));
+        let Some((doc, (text, node))) = found else {
+            return Json::object([("text", Json::Null)]);
+        };
+        Json::object([
+            ("text", Json::String(text)),
+            ("tab", Json::Number(doc.0 as f64)),
+            ("node", node.map_or(Json::Null, Json::String)),
+        ])
+    }
+
     /// 插件 `plugin` 的收缩栏页面 `name` 正在显示时返回它的标识，给出的标签编号 `tab` 须相符。
     fn shown_section_page(&self, plugin: &str, name: &str, tab: Option<u64>) -> Option<DocumentId> {
         let doc = self.plugins.as_ref()?.pages.docked(plugin, name)?;
@@ -152,9 +185,7 @@ impl App {
                 field: "id",
             }));
         }
-        if (section.is_none() || self.keyboard_page() == Some(doc))
-            && (!self.ime.preedit.is_empty() || !self.ime.field_preedit.is_empty())
-        {
+        if (section.is_none() || self.keyboard_page() == Some(doc)) && self.ime_awaiting_commit() {
             return Err(Failure::Composing);
         }
         if section.is_none() && self.page_with_keyboard() != Some(doc)
@@ -245,8 +276,7 @@ impl App {
                 .is_some_and(|(id, pane, _)| {
                     id == doc && pane.is_none_or(|p| p == self.editor.panes.focused)
                 })
-            || !self.ime.preedit.is_empty()
-            || !self.ime.field_preedit.is_empty()
+            || self.ime_awaiting_commit()
             || !self.plugin_page(doc).is_some_and(|page| {
                 (end.is_none() || !page.detached())
                     && page.action_of(&id) == Some(PageAction::Field)

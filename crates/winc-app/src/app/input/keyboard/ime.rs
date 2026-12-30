@@ -293,7 +293,8 @@ impl App {
         }
     }
 
-    fn ime_awaiting_commit(&self) -> bool {
+    /// 正文或输入框仍在组字，或正在等待紧随空组字事件的提交。
+    pub(in crate::app) fn ime_awaiting_commit(&self) -> bool {
         !self.ime.preedit.is_empty()
             || !self.ime.field_preedit.is_empty()
             || self

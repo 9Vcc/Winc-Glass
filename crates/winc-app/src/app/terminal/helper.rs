@@ -572,8 +572,12 @@ impl App {
                 .any(|group| group.editor.is_some())
                 || self.terminal.want_editor.iter().any(Option::is_some))
             || rerun_in_editor;
-        // 不抢占面板的插件终端在面板收起时也要建标签。
-        let hidden_waiting = self.terminal.run_queue.iter().any(|start| start.quiet);
+        // 后台和受管终端可以先在面板收起时建好标签。
+        let hidden_waiting = self
+            .terminal
+            .run_queue
+            .iter()
+            .any(|start| !start.needs_panel());
         if !shown && !editor_waiting && !hidden_waiting {
             return;
         }
@@ -797,6 +801,8 @@ impl App {
             t.drop_empty_groups();
         }
         let mut replaced = Vec::new();
+        // 切到新标签的受管终端：建在后台，客户端放回后换到标签栏上。
+        let mut to_show = Vec::new();
         if t.error.is_none() {
             let group = t.last_dock_group(Dock::Primary).unwrap_or(0);
             let (size, slack) = geometry
@@ -849,6 +855,12 @@ impl App {
                         t.replace_terminal(at, old, tab);
                         replaced.push(old);
                     }
+                    None if tab.manager().is_some() => {
+                        t.park(tab);
+                        if !start.quiet {
+                            to_show.push((id, instance));
+                        }
+                    }
                     None if start.quiet => t.place_tab_quietly(group, tab),
                     None => t.place_tab(group, tab, None),
                 }
@@ -861,6 +873,9 @@ impl App {
         self.ensure_open_aux_dock_groups();
         for (id, drop) in to_editor {
             self.move_terminal_tab_to_editor(id, drop);
+        }
+        for handle in to_show {
+            self.show_plugin_terminal(handle);
         }
         self.retire_run_tabs(replaced);
         self.size_terminal_groups();
@@ -929,14 +944,24 @@ impl App {
 
     /// 处理辅助进程发来的一条消息。
     pub(in crate::app) fn terminal_message(&mut self, message: FromHelper) {
-        // 不在用的一栏的标签：把那一栏临时换进来处理，处理完它可能空了。
         if let Some(at) = message_tab(&message).and_then(|id| self.terminal.group_of(id))
             && at != self.terminal.group_at
         {
-            self.with_terminal_group(at, |app| app.terminal_message(message));
-            self.tidy_terminal_groups();
-            return;
+            // 借用期间不能整理分栏。进程退出或启动失败移走最后一个标签时，换回后再整理。
+            let empty = self.with_terminal_group(at, |app| {
+                app.apply_terminal_message(message);
+                app.terminal.tabs.is_empty()
+            });
+            if empty {
+                self.tidy_terminal_groups();
+            }
+        } else {
+            self.apply_terminal_message(message);
         }
+    }
+
+    /// 处理窗口消息或已经切到目标栏的终端消息。
+    fn apply_terminal_message(&mut self, message: FromHelper) {
         let t = &mut self.terminal;
         match message {
             FromHelper::Hello { magic, version, .. } => {

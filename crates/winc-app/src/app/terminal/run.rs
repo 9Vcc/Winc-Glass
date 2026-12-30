@@ -66,10 +66,14 @@ pub(crate) struct RunEntry {
     pub install: Option<Arc<winc_config::plugin::Server>>,
     /// 插件命令的完整标识，项目配置没有该标识。
     pub plugin: Option<Box<crate::app::plugins::PluginCommand>>,
+    /// 插件编译或监视的 LaTeX 主文件，命令展开后仍按文件区分不同预览。
+    pub(in crate::app) latex_root: Option<Arc<Path>>,
     /// 由调试模块启动，与同名的项目配置区分。
     pub debug: bool,
     /// 由代码插件经 `winc/openTerminal` 打开，不是任何运行配置，也不能再次运行。
     pub code: bool,
+    /// 由代码插件管理的终端，值为插件的标识，见 `terminal/managed.rs`。
+    pub managed: Option<String>,
     /// 本次运行确认的环境文件快照。交给终端后不随标签保留。
     pub(in crate::app) file_env: Option<Arc<env::FileEnv>>,
 }
@@ -82,8 +86,10 @@ impl RunEntry {
             detected: false,
             install: None,
             plugin: None,
+            latex_root: None,
             debug: false,
             code: false,
+            managed: None,
             file_env: None,
         }
     }
@@ -641,7 +647,7 @@ fn run_launch_mode(
     (launch, env)
 }
 
-fn run_working_directory(config: &RunConfig, root: &Path) -> PathBuf {
+pub(in crate::app) fn run_working_directory(config: &RunConfig, root: &Path) -> PathBuf {
     config
         .cwd
         .as_ref()
@@ -1129,6 +1135,7 @@ impl App {
         let banner = banner(shown, kind.unwrap_or(launch_kind(&launch, true)));
         let label = self.run.label(&entry);
         let replaces = old.map(|(_, id, _)| id);
+        self.preview.latex.plugin_run(&entry);
         self.terminal.run_queue.push(RunStart {
             entry,
             launch,
@@ -1378,6 +1385,7 @@ impl App {
             return;
         };
         let Some(run) = &tab.run else { return };
+        self.preview.latex.plugin_run(run);
         if !seen {
             tab.unseen = Some(code != 0);
         }

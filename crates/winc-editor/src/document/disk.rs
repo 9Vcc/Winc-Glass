@@ -177,6 +177,15 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// 读到的文本与快照一致时复用原来的文本块，界面线程接收文件时不再逐块比较。
+    pub(crate) fn reuse_text(&mut self, snapshot: Rope) {
+        if let OpenedContent::Text(Ok(loaded)) = &mut self.content
+            && loaded.text.rope() == Some(&snapshot)
+        {
+            loaded.text = Content::Rope(snapshot);
+        }
+    }
+
     /// 返回后台读好的普通可编辑文本，供应用在打开标签前校验批量编辑。
     pub fn editable_rope(&self) -> Option<&Rope> {
         let OpenedContent::Text(Ok(loaded)) = &self.content else {
@@ -721,7 +730,7 @@ impl Document {
     /// 和 [`Document::check_disk`] 一样，但用调用方读好的文件元数据 `metadata`（文件不存在或
     /// 无法访问时为 `None`），自身不访问磁盘。
     pub fn check_disk_with(&mut self, metadata: Option<&Metadata>) -> DiskSync {
-        let Some(path) = self.path.clone() else {
+        let Some(path) = self.path.as_ref() else {
             return DiskSync::Done(DiskChange::Unchanged);
         };
         if metadata.is_some() {
@@ -789,7 +798,7 @@ impl Document {
         }
 
         DiskSync::Reread(Reread {
-            path,
+            path: path.clone(),
             allow_binary: self.encoding == Encoding::Binary,
             encoding: self.encoding,
             chosen: self.chosen,

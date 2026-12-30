@@ -13,6 +13,7 @@ pub(super) mod base64;
 mod buffers;
 mod colors;
 mod commands;
+mod commit;
 pub(in crate::app) mod completion;
 mod decorations;
 mod diagnostics;
@@ -364,6 +365,12 @@ impl Process {
         self.interaction
             .take_if(|at| *at <= received)
             .is_some_and(|at| at.elapsed() <= INTERACTION_WINDOW)
+    }
+
+    /// 收到消息之前是否有仍在有效时间内的操作，不取用它。
+    fn has_interaction(&self, received: Instant) -> bool {
+        self.interaction
+            .is_some_and(|at| at <= received && at.elapsed() <= INTERACTION_WINDOW)
     }
 
     /// 已入队的协议消息可能还在等待窗口处理唤醒事件。

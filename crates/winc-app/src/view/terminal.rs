@@ -423,6 +423,7 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
     if !tab.images.is_empty() {
         draw_images(frame, tab, grid, view, (cell, lh), (first, origin), true);
     }
+    let selected = tab.selection_range();
     for (r, view_row) in tab.rows_from(first, count).into_iter().enumerate() {
         let y = origin + r as f32 * lh;
         if y >= view.bottom() {
@@ -448,7 +449,9 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
         if jumped.is_some_and(|b| b.command == number) {
             marks.push((0, usize::from(tab.size.cols), p.current_line));
         }
-        if let Some((start, end)) = tab.selected_cols(number) {
+        if let Some((start, end)) =
+            selected.and_then(|range| range.selected_cols(number, &line.text))
+        {
             let selection = if focused {
                 p.terminal_selection
             } else {

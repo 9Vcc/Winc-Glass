@@ -445,6 +445,9 @@ fn replace_text(
 impl App {
     pub(in crate::app) fn finish_background_plugin_command(&mut self, done: PluginCommandFinished) {
         let running = self.plugin_runtime.command_runs.running.finish(done.run);
+        if let Some(root) = running.as_ref().and_then(|run| run.latex_root.as_deref()) {
+            self.preview.latex.plugin_ran(&done.plugin, root);
+        }
         let (text, dropped) = match running.and_then(|running| running.live.take(true)) {
             Some((rest, dropped)) => (format!("{rest}\n{}", done.end), dropped),
             None => (done.end, false),

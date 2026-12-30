@@ -1021,6 +1021,8 @@ impl App {
             }
         }
         earliest(&mut wake, self.reading_tick(now));
+        let files = self.visible_files_tick(now);
+        earliest(&mut wake, files);
         earliest(&mut wake, self.terminal_settle_tick(now));
         earliest(&mut wake, self.hold_terminal_preedit(now));
         earliest(&mut wake, self.auto_save_tick(now));

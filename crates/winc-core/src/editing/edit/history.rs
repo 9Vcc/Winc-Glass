@@ -38,6 +38,8 @@ pub struct History {
     noted: Option<(Selection, Vec<Selection>, bool)>,
     /// 临时编辑开始时保存的状态；不在临时编辑中时为 `None`（见 [`History::begin_provisional`]）。
     provisional: Option<Box<Provisional>>,
+    /// 文件重新打开时的版本号，历史来自关闭之前（见 [`History::prepare_reopen`]）。
+    reopened: Option<u64>,
 }
 
 /// 临时编辑开始时保存的状态，结束时据此撤回期间的事务，恢复重做栈和合并状态。
@@ -85,6 +87,7 @@ impl Default for History {
             grouped: false,
             noted: None,
             provisional: None,
+            reopened: None,
         }
     }
 }
@@ -96,9 +99,31 @@ impl History {
     }
 
     /// 是否有过修改：存在可撤销或可重做的事务。撤销至原始内容后仍为真，清空（[`History::clear`]）
-    /// 后为假。
+    /// 后为假。文件重新打开之后内容仍是打开时的版本时也为假。
     pub fn has_changes(&self) -> bool {
-        !self.undo.is_empty() || !self.redo.is_empty()
+        self.reopened != Some(self.version()) && !self.is_empty()
+    }
+
+    /// 是否没有可撤销和可重做的事务。
+    pub fn is_empty(&self) -> bool {
+        self.undo.is_empty() && self.redo.is_empty()
+    }
+
+    /// 关闭时结束输入分组，释放待记录的选区。重开后以此时的版本判断是否有过修改。
+    pub fn prepare_reopen(&mut self) {
+        self.groups = 0;
+        self.grouped = false;
+        self.noted = None;
+        self.reopened = Some(self.seal());
+    }
+
+    /// 估算撤销栈和重做栈的内存占用（字节），包括事务和多光标选区。
+    pub fn bytes(&self) -> usize {
+        let stacks = (self.undo.capacity() + self.redo.capacity()) * size_of::<Transaction>();
+        self.undo.iter().chain(&self.redo).fold(stacks, |size, t| {
+            let extra = t.extra_before.capacity() + t.extra_after.capacity();
+            size + t.bytes + extra * size_of::<Selection>()
+        })
     }
 
     /// 是否有未保存的修改，即当前版本号与保存时的版本号不一致。

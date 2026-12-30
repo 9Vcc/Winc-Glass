@@ -21,6 +21,7 @@ pub(crate) mod link;
 mod list_edge;
 pub(crate) mod local_paste;
 mod locate;
+mod managed;
 pub(crate) mod output;
 mod paste;
 mod pointer;
@@ -66,7 +67,7 @@ pub(crate) use helper::TERMINAL_ENV;
 pub(crate) use link::TermLink;
 pub(crate) use pointer::BlockHit;
 #[cfg(test)]
-pub(crate) use tab::Point;
+pub(crate) use tab::SelectionRange;
 pub(crate) use tab::{SETTLE, TabEnd, TabMark, TermSplit, TermTab, ViewRow};
 
 /// 面板在下面时的默认高度（逻辑像素，含标签栏）。
@@ -941,8 +942,11 @@ impl App {
     }
 
     /// `busy` 是还在运行的程序：按设置先确认，再关掉终端 `id`（`whole` 为真时连同它所在的
-    /// 整个标签）。
+    /// 整个标签）。插件受管的终端不确认，只收在后台。
     fn confirm_terminal_close(&mut self, id: u16, busy: Option<String>, whole: bool) {
+        if self.terminal_parks_on_close(id) {
+            return self.park_terminal(id);
+        }
         let busy = busy.filter(|_| self.config.terminal_confirm_close != Some(false));
         if let Some(busy) = busy
             && self.window.handle.is_some()

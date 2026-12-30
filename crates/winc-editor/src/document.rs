@@ -39,6 +39,7 @@ use encoding::{self as charset, Encoding, UTF8_BOM, utf16_text, utf16_unmarked};
 use large::LargeText;
 mod brackets;
 mod changed;
+pub(crate) mod closed;
 mod columns;
 pub(crate) mod content;
 mod defaults;

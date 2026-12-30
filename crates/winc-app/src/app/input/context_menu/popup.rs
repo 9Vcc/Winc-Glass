@@ -314,6 +314,12 @@ impl PopupMenu {
         let level = &mut self.levels[0];
         level.set_rows(rows);
         level.scroll = 0.0;
+        self.select_first();
+    }
+
+    /// 选中第一级菜单中首个可用的命令，按回车即可执行。
+    pub(super) fn select_first(&mut self) {
+        let level = &mut self.levels[0];
         level.hover = level.rows.iter().position(PopupRow::selectable);
     }
 }

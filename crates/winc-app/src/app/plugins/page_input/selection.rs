@@ -346,19 +346,23 @@ impl App {
             .then(|| MenuTarget::PageCopy(doc, None, page.selection_menu()))
     }
 
+    /// 页面 `doc` 中选中的文字和所在节点的标识，没有选中文字时为 `None`。
+    pub(in crate::app::plugins) fn page_selection(
+        &self,
+        doc: DocumentId,
+    ) -> Option<(String, Option<String>)> {
+        let page = self.plugin_page(doc)?;
+        let PageState::Ready(tree) = &page.state else {
+            return None;
+        };
+        let selection = page.view.selection.as_ref()?;
+        let node = selection.target.node(tree)?;
+        Some((selection.copy(node)?, node.id.as_deref().map(str::to_owned)))
+    }
+
     /// 把页面 `doc` 中选中的文字随菜单项 `id` 发给插件。
     pub(in crate::app) fn run_page_selection_item(&mut self, doc: DocumentId, id: String) {
-        let Some(page) = self.plugin_page(doc) else {
-            return;
-        };
-        let (PageState::Ready(tree), Some(selection)) = (&page.state, &page.view.selection) else {
-            return;
-        };
-        let Some(node) = selection.target.node(tree) else {
-            return;
-        };
-        if let Some(text) = selection.copy(node) {
-            let node = node.id.as_deref().map(str::to_owned);
+        if let Some((text, node)) = self.page_selection(doc) {
             self.page_interaction(Some(doc));
             self.send_page_event(doc, PageEvent::SelectionMenu { id, text, node });
         }

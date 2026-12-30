@@ -198,7 +198,7 @@ fn osc8_at(
             && line.is_none()
         {
             let label = cells_text(text, start, end);
-            (*line, *col) = match goto::split_position(&label) {
+            (*line, *col) = match goto::split_position(label) {
                 (name, Some(pos)) if Path::new(name.trim()).file_name() == path.file_name() => {
                     line_col(Some(pos))
                 }

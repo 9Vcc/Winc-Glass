@@ -1270,7 +1270,11 @@ impl App {
     }
 
     /// 最后一个显示该文档的标签被移除后，释放窗口持有的文档状态和后台任务。
-    fn forget_closed_document(&mut self, doc: &Document) {
+    fn forget_closed_document(&mut self, doc: &mut Document, closing: bool) {
+        // 移到其他窗口时历史随文档一起交给新窗口。
+        if closing {
+            self.editor.keep_history(doc);
+        }
         self.forget_preview_tab(doc.id);
         self.debug.forget_opened(doc.id);
         if doc.terminal {
@@ -1295,8 +1299,8 @@ impl App {
         if self.vim.is_some() {
             self.vim_store_marks(id);
         }
-        if let Some(doc) = self.editor.close(index) {
-            self.forget_closed_document(&doc);
+        if let Some(mut doc) = self.editor.close(index) {
+            self.forget_closed_document(&mut doc, true);
             self.lsp_documents_changed();
             self.watch_document_dirs();
             self.refresh_closed(std::slice::from_ref(&doc));
@@ -1336,12 +1340,12 @@ impl App {
         }
         self.animate_tab_close(index);
         // 不是前台窗格的标签：已经从各窗格去掉了，文档直接关掉。
-        let closed = match self.editor.documents.get(index) {
+        let mut closed = match self.editor.documents.get(index) {
             Some(doc) if index >= self.editor.tab_count() => self.editor.close_everywhere(doc.id),
             _ => self.editor.close(index),
         };
-        if let Some(doc) = &closed {
-            self.forget_closed_document(doc);
+        if let Some(doc) = &mut closed {
+            self.forget_closed_document(doc, closing);
         }
         self.check_waiting();
 
