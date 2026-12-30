@@ -168,7 +168,7 @@ impl App {
 
     /// 只在最后一个使用者关闭目录后断开，保留其他窗口的终端、端口转发和语言服务器。
     pub(in crate::app) fn disconnect_unused(&mut self, target: &Target) {
-        let shared = target.is_ssh() && self.link.shared.other_window_on(target, self.link.key);
+        let shared = self.link.shared.other_window_on(target, self.link.key);
         if self.connecting_host() == Some(target) {
             // 已确认关闭目录，晚到的手动连接也不能重新打开它。其他窗口仍在使用时允许连接完成。
             self.remote.after = After::Restore { quiet: true };
