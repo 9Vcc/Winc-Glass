@@ -1279,6 +1279,7 @@ impl App {
         if closing {
             self.editor.keep_history(doc);
         }
+        self.caches.line_widths.forget(doc.id);
         self.forget_preview_tab(doc.id);
         self.debug.forget_opened(doc.id);
         if doc.terminal {

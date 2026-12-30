@@ -56,9 +56,11 @@ impl PendingChord {
         }
     }
 
-    /// 等待是否仍然有效：未超时，焦点仍在按下第一段时的位置。
-    fn holds(&self, focus: Focus) -> bool {
-        self.focus == focus && Instant::now() < self.until
+    /// 焦点移走、等待超时或终端程序接管输入后，按键恢复原来的含义。
+    fn holds(&self, app: &App) -> bool {
+        self.focus == app.focus
+            && Instant::now() < self.until
+            && (app.focus != Focus::Terminal || app.terminal_allows_chord(self.first))
     }
 }
 
@@ -445,7 +447,10 @@ impl App {
 
     /// 返回等待第二段的组合键中已按下的第一段；没有在等待时返回 `None`。
     pub(in crate::app) fn pending_stroke(&self) -> Option<Stroke> {
-        self.input.pending_chord.map(|chord| chord.first)
+        self.input
+            .pending_chord
+            .filter(|chord| chord.holds(self))
+            .map(|chord| chord.first)
     }
 
     /// 等待第二段时状态栏显示的提示；没有在等待时返回 `None`。
@@ -486,20 +491,11 @@ impl App {
     pub(in crate::app) fn on_shortcut(&mut self, stroke: Stroke) -> bool {
         let table = winc_keymap::current();
 
-        // 程序开始运行或输入策略改变后，旧的组合键等待不能继续截获程序输入。
-        if self.focus == Focus::Terminal
-            && self.input.pending_chord.is_some()
-            && (!self.terminal_at_prompt()
-                || self.config.terminal_application_priority == Some(true))
-        {
-            self.cancel_chord();
-        }
-
         if let Some(chord) = self.input.pending_chord.take() {
             self.request_redraw();
             // 等待已经作废：这次按键按原来的含义处理。
             let first = chord.first;
-            if !chord.holds(self.focus) {
+            if !chord.holds(self) {
                 return self.on_shortcut(stroke);
             }
             if stroke.key == winc_keymap::KeyCode::Escape {

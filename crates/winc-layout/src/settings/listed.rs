@@ -242,9 +242,12 @@ impl Listed {
             .any(|(language, name)| *language == id && name.to_lowercase().contains(query)))
     }
 
-    /// 返回设置项 `setting` 的说明。「保存时格式化」有随插件变化的说明时用它；已信任仓库显示完整路径。
+    /// 返回设置项的说明，含插件提供的说明、保存时格式化的提示和已信任仓库的路径。
     pub fn description(&self, setting: Setting) -> Option<Cow<'_, str>> {
         match (setting, &self.format_on_save_note) {
+            (Setting::PluginValue(..), _) => self
+                .plugin_value(setting)
+                .map(|value| Cow::Borrowed(value.description.as_str())),
             (Setting::FormatOnSave, Some(note)) => Some(Cow::Borrowed(note)),
             (Setting::GitTrustedRepo(i), _) => self
                 .git_trusted_repos
