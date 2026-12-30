@@ -1150,6 +1150,20 @@ impl App {
                 }
                 menu
             }
+            MenuTarget::CommitText { link, copy } => {
+                let mut menu = Vec::new();
+                if link.is_some() {
+                    menu.push(MenuEntry::Item(MenuCommand::OpenLink, true));
+                    menu.push(MenuEntry::Item(MenuCommand::CopyLinkUrl, true));
+                }
+                if link.is_some() && copy.is_some() {
+                    menu.push(MenuEntry::Separator);
+                }
+                if copy.is_some() {
+                    menu.push(MenuEntry::Item(MenuCommand::Copy, true));
+                }
+                menu
+            }
             MenuTarget::LogCommit(oid) | MenuTarget::HistoryCommit(oid) => {
                 let in_log = matches!(target, MenuTarget::LogCommit(_));
                 let commit = self.log_commit(oid, in_log);

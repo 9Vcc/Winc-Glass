@@ -143,6 +143,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
     let names = app.animate_log_names();
     app.git.log.details_names.begin_frame(names);
     app.git.log.branch_names.begin_frame(names);
+    let mut log_links = Vec::new();
     {
         let app = &*app;
         let Some(view) = app.log_document(id).and_then(|d| d.log.as_deref()) else {
@@ -168,7 +169,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
                 frame,
                 view,
                 &parts,
-                (&mut hits, &mut long_files, &mut runs),
+                (&mut hits, &mut long_files, &mut runs, &mut log_links),
             )
         });
     }
@@ -207,6 +208,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
         );
     }
     app.hits.log = hits;
+    app.hits.log_links = log_links;
     app.git.log.clipped = clipped;
     app.git.log.author_room = author_room;
     app.git.log.refs_room = refs_room;

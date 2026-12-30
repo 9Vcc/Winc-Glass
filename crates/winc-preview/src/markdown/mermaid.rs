@@ -97,6 +97,56 @@ pub enum Shape {
     Bar,
 }
 
+/// 流程图节点的自定义样式（来自 `classDef`、`class`、`:::` 和 `style`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NodeStyle {
+    /// 填充颜色（非预乘 RGBA）。
+    pub fill: Option<[u8; 4]>,
+    /// 边框颜色（非预乘 RGBA）。
+    pub stroke: Option<[u8; 4]>,
+    /// 边框宽度（逻辑像素）。
+    pub stroke_width: Option<f32>,
+    /// 节点文字颜色（非预乘 RGBA）。
+    pub color: Option<[u8; 4]>,
+}
+
+impl NodeStyle {
+    fn merge(&mut self, other: Self) {
+        if other.fill.is_some() {
+            self.fill = other.fill;
+        }
+        if other.stroke.is_some() {
+            self.stroke = other.stroke;
+        }
+        if other.stroke_width.is_some() {
+            self.stroke_width = other.stroke_width;
+        }
+        if other.color.is_some() {
+            self.color = other.color;
+        }
+    }
+}
+
+/// 流程图连线的自定义样式（来自 `linkStyle`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EdgeStyle {
+    /// 连线及箭头颜色（非预乘 RGBA）。
+    pub stroke: Option<[u8; 4]>,
+    /// 连线宽度（逻辑像素）。
+    pub stroke_width: Option<f32>,
+}
+
+impl EdgeStyle {
+    fn merge(&mut self, other: Self) {
+        if other.stroke.is_some() {
+            self.stroke = other.stroke;
+        }
+        if other.stroke_width.is_some() {
+            self.stroke_width = other.stroke_width;
+        }
+    }
+}
+
 /// 流程图的一个节点。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
@@ -106,6 +156,8 @@ pub struct Node {
     pub label: String,
     /// 形状。
     pub shape: Shape,
+    /// 自定义节点样式。
+    pub style: NodeStyle,
 }
 
 /// 连线的线型样式。
@@ -160,6 +212,8 @@ pub struct Edge {
     pub tail: Head,
     /// 连线至少跨越的层数：连字符每多一个增加一层（`--->` 为 2，`-->` 为 1）。
     pub span: usize,
+    /// 自定义连线样式。
+    pub style: EdgeStyle,
 }
 
 /// `subgraph` 声明的一组节点及其外框。
@@ -662,6 +716,14 @@ struct FlowBuilder {
     ids: HashMap<String, usize>,
     /// `subgraph` 名到 [`Flow::groups`] 中序号的对应关系。
     subgraphs: HashMap<String, Option<usize>>,
+    /// `classDef` 定义的样式表。
+    class_defs: HashMap<String, NodeStyle>,
+    /// 节点应用的类名（按声明顺序应用）。
+    node_classes: Vec<(String, String)>,
+    /// `style` 直接指定的节点样式（按声明顺序覆盖类样式）。
+    direct_styles: Vec<(String, NodeStyle)>,
+    /// `linkStyle` 定义的连线样式；`None` 表示 `default`。
+    link_styles: Vec<(Option<Vec<usize>>, EdgeStyle)>,
     members: usize,
     invalid: bool,
 }
@@ -678,15 +740,47 @@ impl FlowBuilder {
             open: Vec::new(),
             ids: HashMap::new(),
             subgraphs: HashMap::new(),
+            class_defs: HashMap::new(),
+            node_classes: Vec::new(),
+            direct_styles: Vec::new(),
+            link_styles: Vec::new(),
             members: 0,
             invalid: false,
         }
     }
 
-    /// 整理子图成员。空子图没有可供连线的外框。
+    /// 整理子图成员并按优先级应用样式。空子图没有可供连线的外框。
     fn finish(mut self) -> Option<Flow> {
         if self.invalid || self.flow.edges.len() > MAX_EDGES {
             return None;
+        }
+        // 先应用类样式，再用直接 `style` 覆盖。
+        for (id, class) in self.node_classes {
+            if let (Some(&idx), Some(&style)) = (self.ids.get(&id), self.class_defs.get(&class)) {
+                self.flow.nodes[idx].style.merge(style);
+            }
+        }
+        for (id, style) in self.direct_styles {
+            if let Some(&idx) = self.ids.get(&id) {
+                self.flow.nodes[idx].style.merge(style);
+            }
+        }
+        // 先应用 `linkStyle default`，再按声明顺序应用指定索引的样式。
+        for (targets, style) in &self.link_styles {
+            if targets.is_none() {
+                for edge in &mut self.flow.edges {
+                    edge.style.merge(*style);
+                }
+            }
+        }
+        for (targets, style) in self.link_styles {
+            if let Some(indices) = targets {
+                for idx in indices {
+                    if let Some(edge) = self.flow.edges.get_mut(idx) {
+                        edge.style.merge(style);
+                    }
+                }
+            }
         }
         // 删除空框后更新子图序号。成员在读取节点时已计入它的所有外层子图。
         let mut kept = 0;
@@ -750,6 +844,7 @@ impl FlowBuilder {
                     id: id.to_owned(),
                     label: id.to_owned(),
                     shape: Shape::Rect,
+                    style: NodeStyle::default(),
                 });
                 let i = self.flow.nodes.len() - 1;
                 self.ids.insert(id.to_owned(), i);
@@ -798,7 +893,62 @@ impl FlowBuilder {
                 }
                 return;
             }
-            "classDef" | "class" | "style" | "linkStyle" | "click" | "accTitle" | "accDescr" => {
+            "classDef" => {
+                let rest = s["classDef".len()..].trim();
+                if let Some((names, spec)) = split_first_token(rest) {
+                    let style = parse_node_style(spec);
+                    for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                        self.class_defs
+                            .entry(name.to_owned())
+                            .or_default()
+                            .merge(style);
+                    }
+                }
+                return;
+            }
+            "class" => {
+                let rest = s["class".len()..].trim();
+                if let Some((nodes, classes)) = split_first_token(rest) {
+                    for node_id in nodes.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                        for cls in classes.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+                            self.node_classes.push((node_id.to_owned(), cls.to_owned()));
+                        }
+                    }
+                }
+                return;
+            }
+            "style" => {
+                let rest = s["style".len()..].trim();
+                if let Some((node_id, spec)) = split_first_token(rest) {
+                    self.direct_styles
+                        .push((node_id.to_owned(), parse_node_style(spec)));
+                }
+                return;
+            }
+            "linkStyle" => {
+                let rest = s["linkStyle".len()..].trim();
+                if let Some((target, mut spec)) = split_first_token(rest) {
+                    if let Some(after) = spec.strip_prefix("interpolate")
+                        && after.starts_with(char::is_whitespace)
+                    {
+                        spec = split_first_token(after.trim_start()).map_or("", |(_, tail)| tail);
+                    }
+                    let style = parse_edge_style(spec);
+                    let targets = if target.eq_ignore_ascii_case("default") {
+                        None
+                    } else {
+                        Some(
+                            target
+                                .split(',')
+                                .filter_map(|i| i.trim().parse::<usize>().ok())
+                                .collect(),
+                        )
+                    };
+                    self.link_styles.push((targets, style));
+                }
+                return;
+            }
+            "click" | "accTitle" | "accDescr" => {
                 return;
             }
             _ => {}
@@ -873,9 +1023,117 @@ impl FlowBuilder {
             Endpoint::Node(i)
         };
         if let Some(after) = rest.strip_prefix(":::") {
-            rest = &after[id_end(after)..];
+            let class_end = id_end(after);
+            let class_name = &after[..class_end];
+            if matches!(endpoint, Endpoint::Node(_)) && !class_name.is_empty() {
+                self.node_classes
+                    .push((id.to_owned(), class_name.to_owned()));
+            }
+            rest = &after[class_end..];
         }
         Some((endpoint, rest))
+    }
+}
+
+/// 按首个空白分隔 `s` 为 `(首词, 剩余文本)`。
+fn split_first_token(s: &str) -> Option<(&str, &str)> {
+    let at = s.find(char::is_whitespace)?;
+    Some((&s[..at], s[at..].trim_start()))
+}
+
+/// 在括号深度为 0 的 `,` 或 `;` 处切分 CSS 属性列表（保留 `rgb(...)` 等函数内的逗号）。
+fn split_css_props(spec: &str) -> impl Iterator<Item = &str> {
+    let mut rest = spec;
+    std::iter::from_fn(move || {
+        loop {
+            if rest.is_empty() {
+                return None;
+            }
+            let mut depth = 0_usize;
+            let mut split = None;
+            for (i, ch) in rest.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    ',' | ';' if depth == 0 => {
+                        split = Some((i, ch.len_utf8()));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let item = match split {
+                Some((i, len)) => {
+                    let head = rest[..i].trim();
+                    rest = &rest[i + len..];
+                    head
+                }
+                None => {
+                    let head = rest.trim();
+                    rest = "";
+                    head
+                }
+            };
+            if !item.is_empty() {
+                return Some(item);
+            }
+        }
+    })
+}
+
+fn parse_css_color(value: &str) -> Option<[u8; 4]> {
+    let trimmed = value.trim();
+    if trimmed.eq_ignore_ascii_case("none") {
+        return Some([0, 0, 0, 0]);
+    }
+    crate::svg::syntax::color(trimmed)
+}
+
+fn parse_stroke_width(value: &str) -> Option<f32> {
+    let trimmed = value.trim();
+    let num = trimmed
+        .strip_suffix("px")
+        .or_else(|| trimmed.strip_suffix("PX"))
+        .unwrap_or(trimmed)
+        .trim();
+    let width: f32 = num.parse().ok()?;
+    (width.is_finite() && (0.0..=20.0).contains(&width)).then_some(width)
+}
+
+fn parse_node_style(spec: &str) -> NodeStyle {
+    let mut style = NodeStyle::default();
+    for prop in split_css_props(spec) {
+        let Some((key, val)) = prop.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        if key.eq_ignore_ascii_case("fill") {
+            if let Some(color) = parse_css_color(val) {
+                style.fill = Some(color);
+            }
+        } else if key.eq_ignore_ascii_case("stroke") {
+            if let Some(color) = parse_css_color(val) {
+                style.stroke = Some(color);
+            }
+        } else if key.eq_ignore_ascii_case("stroke-width") {
+            if let Some(width) = parse_stroke_width(val) {
+                style.stroke_width = Some(width);
+            }
+        } else if key.eq_ignore_ascii_case("color")
+            && let Some(color) = parse_css_color(val)
+        {
+            style.color = Some(color);
+        }
+    }
+    style
+}
+
+fn parse_edge_style(spec: &str) -> EdgeStyle {
+    let s = parse_node_style(spec);
+    EdgeStyle {
+        stroke: s.stroke,
+        stroke_width: s.stroke_width,
     }
 }
 
@@ -1025,6 +1283,7 @@ fn edge(s: &str) -> Option<(Edge, &str)> {
             head,
             tail,
             span: dashes.saturating_sub(2).clamp(1, 16),
+            style: EdgeStyle::default(),
         },
         rest,
     ))
@@ -1189,6 +1448,7 @@ fn state(lines: &[&str]) -> Option<Flow> {
                 head: Head::Arrow,
                 tail: Head::None,
                 span: 1,
+                style: EdgeStyle::default(),
             });
             continue;
         }

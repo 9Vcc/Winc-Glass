@@ -250,6 +250,16 @@ impl App {
             return;
         }
 
+        // Vim 命令行和查找提示中的 Ctrl-W / Ctrl-R 等键优先于全局快捷键（如 Ctrl-W 关闭标签）。
+        if self.focus == Focus::Prompt
+            && self.panels.name_input.is_none()
+            && self.input.pending_chord.is_none()
+            && self.bars.prompt_kind.is_vim()
+            && self.vim_prompt_key(&event.logical_key, &base)
+        {
+            return;
+        }
+
         // 快捷键都定义在键位表中，先查表；不是快捷键的按键（打字、方向键、回车）再交给
         // 焦点所在的部件。
         if let Some(stroke) = stroke
@@ -972,12 +982,9 @@ impl App {
     /// 处理跳转条和文件树「输入名字」行中的按键。
     fn on_key_prompt(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let name_input = self.panels.name_input.is_some();
-        // Vim 模式的命令行与查找：`Esc` 与在空的输入框中退格放弃输入，历史、补全与寄存器的
-        // 插入由 `vim_prompt_key` 处理。
+        // Vim 模式的命令行与查找：`Esc` 与在空的输入框中退格放弃输入，历史、补全、单词删除与寄存器
+        // 插入由 `vim_prompt_key`（在快捷键分发之前）处理。
         if !name_input && self.bars.prompt_kind.is_vim() {
-            if self.vim_prompt_key(&event.logical_key, base) {
-                return;
-            }
             let empty = (self.bars.goto_input.as_ref()).is_none_or(|field| field.text().is_empty());
             match &event.logical_key {
                 Key::Named(NamedKey::Escape) => {}

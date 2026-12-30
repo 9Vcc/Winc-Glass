@@ -158,6 +158,13 @@ pub(super) fn draw_details_header(
     }
 }
 
+type DetailsHits<'a> = (
+    &'a mut Vec<(Rect, LogTarget)>,
+    &'a mut Vec<usize>,
+    &'a mut Vec<TextRun>,
+    &'a mut Vec<(Rect, String)>,
+);
+
 /// 绘制详情一栏：选中提交的说明、引用徽章、作者与时间、提交号与父提交、改动的文件。
 ///
 /// 返回内容底部的位置（逻辑像素）。
@@ -166,11 +173,7 @@ pub(super) fn draw_details(
     frame: &mut Frame<'_>,
     view: &LogView,
     parts: &LogParts,
-    (hits, long_files, runs): (
-        &mut Vec<(Rect, LogTarget)>,
-        &mut Vec<usize>,
-        &mut Vec<TextRun>,
-    ),
+    (hits, long_files, runs, log_links): DetailsHits<'_>,
 ) -> f32 {
     let p = &*app.palette;
     let area = parts.details;
@@ -225,15 +228,33 @@ pub(super) fn draw_details(
     let (subject, body) = message.split_once('\n').unwrap_or((message, ""));
     let (subject, body) = (subject.trim(), body.trim());
     let wrapped = wrapped(app, frame, message, width);
+    let subject_urls = crate::system::find_http_urls(subject);
+    let subject_links_start = log_links.len();
     // 说明、作者、邮箱、时间都可以用鼠标选中、⌘C 复制（`selectable`）。
     for (i, line) in wrapped.subject.iter().enumerate() {
         let row = Rect::new(x, y, width, 24.0);
         let style = (app.fonts.ui, p.text, i > 0, None);
         let start = subject[..line.start].chars().count();
         let text = (&subject[line.clone()], 0, start);
-        selectable(app, frame, runs, (x, row), text, style, area);
+        selectable(
+            app,
+            frame,
+            runs,
+            (x, row),
+            text,
+            style,
+            Some((subject, line.clone(), &subject_urls, log_links)),
+            area,
+        );
         y += 24.0;
     }
+    underline_hovered_link(
+        frame,
+        app,
+        app.fonts.ui,
+        area,
+        &log_links[subject_links_start..],
+    );
     if !body.is_empty() {
         y += 4.0;
         // 长说明先折叠，改动的文件才不会被挤到屏幕之外；展开后写全，可以再收起。
@@ -244,19 +265,44 @@ pub(super) fn draw_details(
             true => BODY_LINES,
             false => total,
         };
-        let paragraphs = body.lines().zip(&wrapped.body).enumerate();
-        let lines = paragraphs.flat_map(|(at, (paragraph, lines))| {
+        let body_urls: Vec<Vec<std::ops::Range<usize>>> =
+            body.lines().map(crate::system::find_http_urls).collect();
+        let body_links_start = log_links.len();
+        let paragraphs = body.lines().zip(&wrapped.body).zip(&body_urls).enumerate();
+        let lines = paragraphs.flat_map(|(at, ((paragraph, lines), urls))| {
             lines.iter().enumerate().map(move |(i, line)| {
                 let start = paragraph[..line.start].chars().count();
-                ((&paragraph[line.clone()], at + 1, start), i > 0)
+                (
+                    (&paragraph[line.clone()], at + 1, start),
+                    i > 0,
+                    paragraph,
+                    line.clone(),
+                    urls,
+                )
             })
         });
-        for (text, soft) in lines.take(shown) {
+        for (text, soft, paragraph, slice, urls) in lines.take(shown) {
             let row = Rect::new(x, y, width, 20.0);
             let style = (app.fonts.ui_small, p.text_muted, soft, None);
-            selectable(app, frame, runs, (x, row), text, style, area);
+            selectable(
+                app,
+                frame,
+                runs,
+                (x, row),
+                text,
+                style,
+                Some((paragraph, slice, urls.as_slice(), log_links)),
+                area,
+            );
             y += 20.0;
         }
+        underline_hovered_link(
+            frame,
+            app,
+            app.fonts.ui_small,
+            area,
+            &log_links[body_links_start..],
+        );
         if foldable {
             let row = Rect::new(x, y, width, 20.0);
             let label = match expanded {
@@ -322,7 +368,7 @@ pub(super) fn draw_details(
     draw_avatar(app, frame, commit, (x + 7.0, y + 11.0), area);
     let style = (size, p.text, false, None);
     let text = (commit.author.as_str(), AUTHOR_BLOCK, 0);
-    let author_end = selectable(app, frame, runs, (x + 22.0, row), text, style, area);
+    let author_end = selectable(app, frame, runs, (x + 22.0, row), text, style, None, area);
     // 邮箱很长（自动生成的长地址）时从末尾截短，不伸出详情一栏。
     let email_room = (x + width - author_end - 6.0).max(0.0);
     if email_room >= 24.0 && !commit.email.is_empty() {
@@ -330,7 +376,16 @@ pub(super) fn draw_details(
         let full = (email != commit.email).then_some(commit.email.as_str());
         let style = (size, p.text_dim, false, full);
         let text = (&*email, AUTHOR_BLOCK + 1, 0);
-        selectable(app, frame, runs, (author_end + 6.0, row), text, style, area);
+        selectable(
+            app,
+            frame,
+            runs,
+            (author_end + 6.0, row),
+            text,
+            style,
+            None,
+            area,
+        );
     }
     y += 22.0;
     let row = Rect::new(x, y, width, 22.0);
@@ -339,7 +394,16 @@ pub(super) fn draw_details(
         .map_or(0, |d| d.as_secs() as i64);
     let time_style = (size, p.text_muted, false, None);
     let time_text = (commit.local.as_str(), AUTHOR_BLOCK + 2, 0);
-    let mut end = selectable(app, frame, runs, (x, row), time_text, time_style, area);
+    let mut end = selectable(
+        app,
+        frame,
+        runs,
+        (x, row),
+        time_text,
+        time_style,
+        None,
+        area,
+    );
     // 「今天」「昨天」「N 分钟前」比日期多给出信息时才写；只有日期就不重复。
     if is_relative_time(commit, now) {
         let relative = display_time(commit, now);
@@ -938,6 +1002,14 @@ pub(super) fn shown_oid(app: &App, view: &LogView) -> Option<String> {
 /// 这一行有选中的部分时先铺上选区的底色（与编辑区的选区同一个颜色）。坐标是逻辑像素，
 /// 返回字的右端 x。`text` 是（这一行的字，段号，段内起点，见 [`TextRun`]），`style` 是
 /// （字号，颜色，是不是上一行折下来的，截短时完整的原文）。
+type LinkSpan<'a> = (
+    &'a str,
+    std::ops::Range<usize>,
+    &'a [std::ops::Range<usize>],
+    &'a mut Vec<(Rect, String)>,
+);
+
+#[allow(clippy::too_many_arguments)]
 fn selectable(
     app: &App,
     frame: &mut Frame<'_>,
@@ -945,6 +1017,7 @@ fn selectable(
     (x, row): (f32, Rect),
     (text, block, start): (&str, usize, usize),
     (size, color, soft, full): (f32, Color, bool, Option<&str>),
+    link: Option<LinkSpan<'_>>,
     clip: Rect,
 ) -> f32 {
     let mut edges = Vec::with_capacity(text.len());
@@ -969,6 +1042,13 @@ fn selectable(
         frame.rect_clipped(band, 2.0, app.palette.selection, clip);
     }
     runs.push(run);
+    if let Some((paragraph, slice, urls, out)) = link
+        && !urls.is_empty()
+    {
+        return draw_text_with_links(
+            frame, app, size, x, row, clip, paragraph, slice, urls, color, out,
+        );
+    }
     if size == app.fonts.ui {
         ui_text(frame, app, x, row, text, color, clip)
     } else {

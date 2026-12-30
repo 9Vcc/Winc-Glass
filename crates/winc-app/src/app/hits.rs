@@ -47,6 +47,41 @@ pub(crate) struct InlaySpot {
     pub(crate) part: usize,
 }
 
+/// 本帧画出的侧栏「提交历史」详情卡片，供指针命中测试和右键菜单使用。
+#[derive(Debug, Clone)]
+pub(crate) struct HistoryCardHit {
+    /// 卡片所属的提交行序号。
+    pub(crate) index: usize,
+    /// 卡片矩形。
+    pub(crate) card: Rect,
+    /// 卡片与行之间的空隙；指针经过时卡片保持显示。
+    pub(crate) bridge: Rect,
+    /// 卡片中可点击的网址链接。
+    pub(crate) links: Vec<(Rect, String)>,
+    /// 卡片显示的提交说明文本。
+    pub(crate) message: String,
+}
+
+/// 返回 `links` 中包含 `(x, y)` 的网址。
+pub(crate) fn link_at(links: &[(Rect, String)], x: f32, y: f32) -> Option<&str> {
+    links
+        .iter()
+        .find(|(rect, _)| rect.contains(x, y))
+        .map(|(_, url)| url.as_str())
+}
+
+impl HistoryCardHit {
+    /// (`x`, `y`) 是否在卡片或它与行之间的空隙上。
+    pub(crate) fn holds(&self, x: f32, y: f32) -> bool {
+        self.card.contains(x, y) || self.bridge.contains(x, y)
+    }
+
+    /// 返回 (`x`, `y`) 处的链接地址。
+    pub(crate) fn link_at(&self, x: f32, y: f32) -> Option<&str> {
+        link_at(&self.links, x, y)
+    }
+}
+
 /// 诊断下划线或问题圆点的命中范围，以及读取该诊断所需的位置。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DiagnosticHit {
@@ -145,6 +180,10 @@ pub struct Hits {
     pub(crate) inline_blame: Option<(Rect, usize)>,
     /// 行尾追溯的悬停卡片，绘制时记录。
     pub(crate) blame_card: Option<crate::app::git::blame::BlameCardHit>,
+    /// 侧栏「提交历史」的悬停详情卡片，绘制时记录。
+    pub(crate) history_card: Option<HistoryCardHit>,
+    /// Git 日志详情栏提交说明中的链接命中矩形。
+    pub(crate) log_links: Vec<(Rect, String)>,
     /// 提交视图中的可点击区域，绘制时更新。
     pub(crate) commit: Vec<(Rect, CommitTarget)>,
     /// 侧栏搜索空状态中「打开目录」按钮的位置。
@@ -348,6 +387,8 @@ impl Hits {
             long_lines,
             inline_blame,
             blame_card,
+            history_card,
+            log_links,
             commit,
             search_open_folder,
             conflict_card,
@@ -448,6 +489,8 @@ impl Hits {
         long_lines.clear();
         *inline_blame = None;
         *blame_card = None;
+        *history_card = None;
+        log_links.clear();
         commit.clear();
         *search_open_folder = None;
         *conflict_card = None;

@@ -379,6 +379,38 @@ impl App {
         count < 2
     }
 
+    /// 返回 (`x`, `y`) 处的 Git 日志详情链接地址。
+    pub(crate) fn log_link_at(&self, x: f32, y: f32) -> Option<&str> {
+        crate::app::hits::link_at(&self.hits.log_links, x, y)
+    }
+
+    /// 返回 (`x`, `y`) 处日志详情文本区的右键菜单目标（含链接打开/复制与选中或整段说明复制）。
+    pub(in crate::app) fn log_text_context_target(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<crate::app::input::context_menu::MenuTarget> {
+        if !self.log_active() || !self.log_parts().details.contains(x, y) {
+            return None;
+        }
+        let link = self.log_link_at(x, y).map(str::to_owned);
+        let selected = self.log_selected_text();
+        let message = self
+            .log_view()
+            .filter(|view| view.compare.is_none())
+            .and_then(|view| {
+                let selected_commit = view.selected.and_then(|i| view.commits.get(i))?;
+                view.details
+                    .as_ref()
+                    .filter(|d| d.matches(selected_commit))
+                    .and_then(|d| d.message.clone())
+                    .or_else(|| Some(selected_commit.subject.clone()))
+            });
+        let copy = selected.or(message);
+        (link.is_some() || copy.is_some())
+            .then_some(crate::app::input::context_menu::MenuTarget::CommitText { link, copy })
+    }
+
     /// 拖着选字时鼠标到了 `(x, y)`。
     pub(in crate::app) fn drag_log_text(&mut self, x: f32, y: f32) {
         if let (Some((anchor, _)), Some(head)) =

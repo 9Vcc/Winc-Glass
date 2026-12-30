@@ -198,7 +198,9 @@ impl App {
             )
             || matches!(target, Target::Table) && self.preview.table_layout.over_text(x, y)
             || matches!(target, Target::MarkdownText(None))
-            || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some());
+            || (matches!(target, Target::LogText)
+                && self.log_text_at(x, y, false).is_some()
+                && self.log_link_at(x, y).is_none());
 
         let icon = if let Hover::ResizeEdge(direction) = self.pointer.hover {
             resize_cursor(direction)
@@ -337,6 +339,19 @@ impl App {
                         | crate::app::preview::markdown::TocTarget::Pin
                 )
         ) || matches!(target, Target::BlameOpen(_))
+            || matches!(target, Target::BlameCard)
+                && self
+                    .hits
+                    .blame_card
+                    .as_ref()
+                    .is_some_and(|c| c.link_at(x, y).is_some())
+            || matches!(target, Target::HistoryCard)
+                && self
+                    .hits
+                    .history_card
+                    .as_ref()
+                    .is_some_and(|c| c.link_at(x, y).is_some())
+            || matches!(target, Target::LogText) && self.log_link_at(x, y).is_some()
             || matches!(target, Target::InlineBlame(_)) && self.command_held()
             || matches!(target, Target::PluginNote(key) if self.plugin_note_clickable(key))
             || self.terminal.link.is_some()

@@ -95,7 +95,8 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
 
     // 提交历史中的提交：画详情卡片，不画一行提示。
     if let Hover::Commit(CommitTarget::History(HistoryTarget::Commit(i))) = app.pointer.hover {
-        git::commit::draw_history_card(app, frame, i, app.tooltip_opacity());
+        app.hits.history_card =
+            git::commit::draw_history_card(app, frame, i, app.tooltip_opacity());
         return;
     }
     let tip = workspace::panel::tooltip(app)
@@ -150,7 +151,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         Hover::PluginNote(key) => app.plugin_note_tip_icon(key),
         _ => None,
     };
-    let (card, open) = frame.with_opacity(app.tooltip_opacity(), |frame| {
+    let (card, open, links) = frame.with_opacity(app.tooltip_opacity(), |frame| {
         draw_tip_card(app, frame, button, &label, place, (icon.as_ref(), preview))
     });
     if let (Some(line), Some(open)) = (blame, open) {
@@ -160,11 +161,14 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         };
         let left = card.x.min(button.x);
         let right = card.right().max(button.right());
+        let message = split_blame_message(&label).0.to_owned();
         app.hits.blame_card = Some(BlameCardHit {
             line,
             card,
             bridge: Rect::new(left, top, right - left, (bottom - top).max(0.0)),
             open,
+            links,
+            message,
         });
     }
     *app.overlays.tooltip.last.borrow_mut() = Some((button, label, place, icon));
@@ -689,6 +693,16 @@ pub(super) fn draw_field_tip(app: &App, frame: &mut Frame<'_>, anchor: Rect, lab
     );
 }
 
+/// 将行尾追溯悬停文案拆分为 `(提交说明, 元信息行)`，元信息为末尾两行（作者时间与提交号）。
+fn split_blame_message(text: &str) -> (&str, usize) {
+    let mut splits = text.rmatch_indices('\n');
+    let _ = splits.next();
+    match splits.next() {
+        Some((idx, _)) => (&text[..idx], text[..idx].split('\n').count()),
+        None => (text, text.split('\n').count()),
+    }
+}
+
 /// 绘制一张常规悬停提示，给出 `icon` 时画在第一行文字之前。
 fn draw_tip_card(
     app: &App,
@@ -700,7 +714,7 @@ fn draw_tip_card(
         Option<&TipIcon>,
         Option<Option<winc_editor::git::BlamePreview<'_>>>,
     ),
-) -> (Rect, Option<Rect>) {
+) -> (Rect, Option<Rect>, Vec<(Rect, String)>) {
     let p = &*app.palette;
     // 提示分「名称   快捷键」两栏，快捷键以淡色显示在右侧，两栏间距至少 16 逻辑像素。含 `\n` 时
     // 第一段为正文，其余各段为淡色说明（如标签的文件名和所在目录）。
@@ -730,9 +744,10 @@ fn draw_tip_card(
     });
     let name_w = lines
         .iter()
-        .map(|(line, _)| frame.measure(Font::ui(size), line))
+        .map(|(_, part, slice)| frame.measure(Font::ui(size), &part[slice.clone()]))
         .fold(0.0, f32::max);
     // 行尾追溯卡片在提交信息下面还有改动预览和「查看提交」。
+    let is_blame = blame.is_some();
     let section = blame.map(|preview| blame::Section::new(app, frame, preview, room));
     let (extra_w, extra_h) = section.as_ref().map_or((0.0, 0.0), |s| (s.width, s.height));
     let width = ((icon_w + name_w + key_w).max(extra_w) + 20.0).min(max_width);
@@ -747,10 +762,53 @@ fn draw_tip_card(
         height,
     );
     draw_card(frame, p, rect, RADIUS_ROW, p.popup_bg);
-    for (i, &(line, body)) in lines.iter().enumerate() {
+    let message_parts = if is_blame {
+        split_blame_message(name).1
+    } else {
+        0
+    };
+    let mut links = Vec::new();
+    let mut cached_urls: Option<(usize, Vec<std::ops::Range<usize>>)> = None;
+    for (i, (part_i, part, slice)) in lines.iter().enumerate() {
         let row = tip_row(rect, i);
-        let color = if body { p.text } else { p.text_dim };
-        ui_text_small(frame, app, rect.x + 10.0 + icon_w, row, line, color, rect);
+        let color = if *part_i == 0 { p.text } else { p.text_dim };
+        if is_blame && *part_i < message_parts {
+            let urls = match &cached_urls {
+                Some((prev, urls)) if prev == part_i => urls.as_slice(),
+                _ => {
+                    cached_urls = Some((*part_i, crate::system::find_http_urls(part)));
+                    cached_urls.as_ref().unwrap().1.as_slice()
+                }
+            };
+            if !urls.is_empty() {
+                draw_text_with_links(
+                    frame,
+                    app,
+                    size,
+                    rect.x + 10.0 + icon_w,
+                    row,
+                    rect,
+                    part,
+                    slice.clone(),
+                    urls,
+                    color,
+                    &mut links,
+                );
+                continue;
+            }
+        }
+        ui_text_small(
+            frame,
+            app,
+            rect.x + 10.0 + icon_w,
+            row,
+            &part[slice.clone()],
+            color,
+            rect,
+        );
+    }
+    if is_blame {
+        underline_hovered_link(frame, app, size, rect, &links);
     }
     if let Some((symbol, color)) = icon {
         let row = tip_row(rect, 0);
@@ -770,7 +828,7 @@ fn draw_tip_card(
             rect,
         );
     }
-    (rect, open)
+    (rect, open, links)
 }
 
 /// 悬停提示的行高（逻辑像素，18）。
@@ -1409,17 +1467,21 @@ fn layout_language_tip(
 ///
 /// `name` 以 `\n` 分段，第一段为正文，其余为说明；正文折出的各行都属于正文段。快捷键只占
 /// 第一行，因此第一段的宽度再减去 `key_w`。`measure` 返回一段文字的宽度（逻辑像素）。
-pub(super) fn tip_lines(
+/// 把提示文字 `name` 按宽度 `room` 折行，返回 `(段号, 段落切片, 折行字节范围)`。
+fn tip_lines(
     name: &str,
     room: f32,
     key_w: f32,
     mut measure: impl FnMut(&str) -> f32,
-) -> Vec<(&str, bool)> {
+) -> Vec<(usize, &str, std::ops::Range<usize>)> {
     let mut lines = Vec::new();
     for (i, part) in name.split('\n').enumerate() {
         let width = (room - if i == 0 { key_w } else { 0.0 }).max(1.0);
         let wrapped = winc_layout::wrap_text(part, width, &mut measure);
-        lines.extend(wrapped.into_iter().map(|line| (line, i == 0)));
+        for piece in wrapped {
+            let start = piece.as_ptr() as usize - part.as_ptr() as usize;
+            lines.push((i, part, start..start + piece.len()));
+        }
     }
     lines
 }

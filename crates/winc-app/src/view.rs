@@ -1067,6 +1067,78 @@ fn draw_card_frame(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32) 
     );
 }
 
+/// 绘制段落 `paragraph` 的折行片段 `slice`，将其中与 `urls` 相交的部分用强调色绘制为链接，
+/// 并将链接命中矩形记录到 `links`。返回绘制结束时的 x 坐标。
+#[allow(clippy::too_many_arguments)]
+pub(in crate::view) fn draw_text_with_links(
+    frame: &mut Frame<'_>,
+    app: &App,
+    size: f32,
+    mut x: f32,
+    row: Rect,
+    clip: Rect,
+    paragraph: &str,
+    slice: std::ops::Range<usize>,
+    urls: &[std::ops::Range<usize>],
+    color: Color,
+    links: &mut Vec<(Rect, String)>,
+) -> f32 {
+    let draw_seg = |frame: &mut Frame<'_>, x: f32, text: &str, color: Color| {
+        if size == app.fonts.ui {
+            ui_text(frame, app, x, row, text, color, clip)
+        } else {
+            ui_text_small(frame, app, x, row, text, color, clip)
+        }
+    };
+    let mut pos = slice.start;
+    for url in urls {
+        if url.end <= pos {
+            continue;
+        }
+        if url.start >= slice.end {
+            break;
+        }
+        let seg_start = url.start.max(slice.start);
+        let seg_end = url.end.min(slice.end);
+        if pos < seg_start {
+            x = draw_seg(frame, x, &paragraph[pos..seg_start], color);
+        }
+        let text = &paragraph[seg_start..seg_end];
+        let full = &paragraph[url.clone()];
+        let next_x = draw_seg(frame, x, text, app.palette.accent);
+        let hit = Rect::new(x, row.y, (next_x - x).max(0.0), row.h).intersect(clip);
+        if hit.w > 0.0 && hit.h > 0.0 {
+            links.push((hit, full.to_owned()));
+        }
+        x = next_x;
+        pos = seg_end;
+    }
+    if pos < slice.end {
+        x = draw_seg(frame, x, &paragraph[pos..slice.end], color);
+    }
+    x
+}
+
+/// 为 `links` 中鼠标悬停的网址（含折行后的全部片段）画下划线。
+pub(in crate::view) fn underline_hovered_link(
+    frame: &mut Frame<'_>,
+    app: &App,
+    size: f32,
+    clip: Rect,
+    links: &[(Rect, String)],
+) {
+    let (mx, my) = app.mouse();
+    let Some((_, hovered)) = links.iter().find(|(r, _)| r.contains(mx, my)) else {
+        return;
+    };
+    for (r, url) in links {
+        if url == hovered {
+            let y = r.y + (r.h + size) * 0.5 - 1.0;
+            frame.rect_clipped(Rect::new(r.x, y, r.w, 1.0), 0.0, app.palette.accent, clip);
+        }
+    }
+}
+
 /// 绘制浮在预览内容上的工具栏或卡片 `rect`（含细边框）：阴影、底色和细边框，裁剪到 `clip`；
 /// 细边框用描边绘制，淡入淡出途中不重复叠加底色。
 fn draw_floating_bar(frame: &mut Frame<'_>, p: &Palette, rect: Rect, clip: Rect) {
