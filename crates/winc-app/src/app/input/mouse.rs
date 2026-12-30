@@ -62,6 +62,9 @@ impl App {
         if button == MouseButton::Left && self.alert_mouse_up() {
             return;
         }
+        if button == MouseButton::Left && self.form_dialog_mouse_up() {
+            return;
+        }
         if self.popup_mouse_up(button) {
             return;
         }
@@ -180,7 +183,14 @@ impl App {
                 | Drag::OpenEditorsDivider { .. }
                 | Drag::SectionDivider { .. }
                 | Drag::CommitDrawerDivider { .. }
+                | Drag::LogCommitInfoDivider { .. }
         );
+        if let Drag::LogCommitInfoDivider { start_height, .. } = self.pointer.drag
+            && let Some(h) = self.state.log_commit_info_height
+            && (h - start_height).abs() >= 0.5
+        {
+            self.update_state(move |s| s.log_commit_info_height = Some(h));
+        }
         if matches!(self.pointer.drag, Drag::TerminalDivider { .. }) {
             self.terminal_dragging(false);
             self.remember_session();

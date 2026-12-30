@@ -542,6 +542,19 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
             (hit.0, t!("git-compare-swap").to_owned())
         }
+        Hover::Log(target @ crate::app::git::log::LogTarget::CloseCompare) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            let multi = app
+                .log_view()
+                .and_then(|v| v.compare.as_ref())
+                .is_some_and(|c| c.commits.is_some());
+            let label = if multi {
+                t!("git-log-hint-exit-multi")
+            } else {
+                t!("git-log-hint-exit-compare")
+            };
+            (hit.0, label.to_owned())
+        }
         // 日志详情里改动的文件一行右端的「全部折叠」「全部展开」。
         Hover::Log(target @ crate::app::git::log::LogTarget::FilesFoldAll) => {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
@@ -613,6 +626,7 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             | crate::app::git::log::LogTarget::LocateHead
             | crate::app::git::log::LogTarget::BranchesToggle
             | crate::app::git::log::LogTarget::DetailsToggle
+            | crate::app::git::log::LogTarget::ToggleCommitInfo
             | crate::app::git::log::LogTarget::Columns
             | crate::app::git::log::LogTarget::BranchesExpandAll
             | crate::app::git::log::LogTarget::BranchesCollapseAll),
@@ -637,6 +651,13 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
                         t!("git-log-hide-details")
                     } else {
                         t!("git-log-show-details")
+                    }
+                }
+                LogTarget::ToggleCommitInfo => {
+                    if app.log_commit_info_open() {
+                        t!("git-log-hide-commit-info")
+                    } else {
+                        t!("git-log-show-commit-info")
                     }
                 }
                 LogTarget::Columns => t!("git-log-view-options"),

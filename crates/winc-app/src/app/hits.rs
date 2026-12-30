@@ -203,6 +203,8 @@ pub struct Hits {
     pub(crate) plugin_status: Vec<(Rect, usize)>,
     /// 文件树标题行上插件按钮的区域。
     pub(crate) plugin_sidebar: Vec<(Rect, usize)>,
+    /// 提交视图底部提交卡片上插件按钮的区域。
+    pub(crate) plugin_git_commit: Vec<(Rect, usize)>,
     /// 状态栏路径绘制时的文档、文件路径和段数摘要，核对点击是否还对应同一段。
     pub(crate) crumb_key: Option<u64>,
     /// 状态栏路径中各段的可点击区域，以及段序号。
@@ -399,6 +401,7 @@ impl Hits {
             status_buttons,
             plugin_status,
             plugin_sidebar,
+            plugin_git_commit,
             crumb_key,
             crumbs,
             tree_tools,
@@ -501,6 +504,7 @@ impl Hits {
         status_buttons.clear();
         plugin_status.clear();
         plugin_sidebar.clear();
+        plugin_git_commit.clear();
         *crumb_key = None;
         crumbs.clear();
         tree_tools.clear();

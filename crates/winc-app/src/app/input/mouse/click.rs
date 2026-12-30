@@ -851,6 +851,16 @@ impl App {
                 let double = self.click_count(x, y) == 2;
                 self.press_log_refs_edge(x, double);
             }
+            Target::Log(crate::app::git::log::LogTarget::CommitInfoDivider) => {
+                if self.click_count(x, y) == 2 {
+                    self.reset_log_commit_info_height();
+                } else {
+                    self.pointer.drag = Drag::LogCommitInfoDivider {
+                        start_y: y,
+                        start_height: self.log_details_split(self.log_parts().details).1.h,
+                    };
+                }
+            }
             Target::Log(crate::app::git::log::LogTarget::Divider) => {
                 // 双击回到默认宽度。
                 if self.click_count(x, y) == 2 {

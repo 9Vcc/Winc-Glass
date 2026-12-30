@@ -120,7 +120,7 @@ const BANNER_ABORT_W: f32 = 40.0;
 /// 提交菜单按钮的宽度（逻辑像素），与 `TOGGLE_W` 同宽。
 const BUTTON_MENU_W: f32 = 26.0;
 /// 并排的「提交」「提交并推送…」和下拉箭头之间的间隔（逻辑像素）。
-const PUSH_GAP: f32 = 4.0;
+pub(crate) const PUSH_GAP: f32 = 4.0;
 
 /// 「上一次提交」那一栏里「撤销」文字两侧的留白（逻辑像素），与悬停底色的圆角相当。
 const UNDO_PAD: f32 = 6.0;
@@ -678,6 +678,8 @@ pub(crate) struct CommitParts {
     pub commit_menu: Rect,
     /// 下拉箭头左侧的「生成提交信息」；未开启「AI 生成提交信息」或底行空间不足时为 `None`。
     pub generate: Option<Rect>,
+    /// 底行供 `where: "gitCommit"` 插件按钮使用的区域；没有可见插件按钮时为空。
+    pub plugin_buttons: Rect,
     /// 与提交按钮并排的「提交并推送…」按钮；底行放不下、或者这时不能推送时为 `None`，推送在
     /// 下拉菜单中。
     pub push: Option<Rect>,

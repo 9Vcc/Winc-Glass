@@ -209,6 +209,8 @@ pub(crate) struct FormDialog {
     pub track: bool,
     /// 鼠标悬停的部件。
     pub hover: Option<DialogPart>,
+    /// 按下鼠标左键时记下的按钮；松开时仍在同一部件上才执行。
+    pub(in crate::app) armed: Option<DialogPart>,
     /// 键盘焦点所在的部件。
     ///
     /// `Tab` 在名称、基于、选择目录、各个选项和两个按钮之间循环，空格、回车激活该部件；
@@ -476,6 +478,7 @@ impl App {
             checkout: true,
             track: true,
             hover: None,
+            armed: None,
             focus,
             keyboard: false,
             running: None,
@@ -1269,8 +1272,23 @@ impl App {
         }
     }
 
-    /// 处理对话框打开时的鼠标按下：点击卡片外部时关闭对话框，点击部件时执行其操作。
+    /// 鼠标按下时只记下、松开仍在同一部件上才执行的对话框按钮（如推送确认、取消、关闭）。
+    fn form_part_defers(part: DialogPart) -> bool {
+        matches!(
+            part,
+            DialogPart::Confirm
+                | DialogPart::Cancel
+                | DialogPart::Close
+                | DialogPart::ErrorDetails
+                | DialogPart::Change
+        )
+    }
+
+    /// 处理对话框打开时的鼠标按下：点击卡片外部时关闭对话框，点击部件时执行其操作或记下待松开。
     pub(in crate::app) fn click_form_dialog(&mut self, x: f32, y: f32) {
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            dialog.armed = None;
+        }
         let layout = self.dialog_layout();
         if !layout.card.contains(x, y) {
             // 点击卡片外部不关闭询问对话框：关闭表示取消，会使正在进行的操作失败。
@@ -1292,10 +1310,32 @@ impl App {
                 self.set_focus(Focus::Dialog);
                 self.click_field(x, y);
             }
+            Some(part) if Self::form_part_defers(part) => {
+                if let Some(dialog) = &mut self.overlays.form_dialog {
+                    dialog.armed = Some(part);
+                }
+            }
             Some(part) => self.press_form_part(part),
             None => {}
         }
         self.request_redraw();
+    }
+
+    /// 表单对话框鼠标左键松开：松开时仍在按下记下的按钮上才执行，移出按钮松开则取消。
+    pub(in crate::app) fn form_dialog_mouse_up(&mut self) -> bool {
+        let (x, y) = self.pointer.mouse;
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return false;
+        };
+        let Some(armed) = dialog.armed.take() else {
+            return false;
+        };
+        if self.dialog_part_at(x, y) == Some(armed) {
+            self.press_form_part(armed);
+        } else {
+            self.request_redraw();
+        }
+        true
     }
 
     /// 执行点击（或以键盘激活）对话框中 `part` 的操作。

@@ -282,6 +282,8 @@ impl App {
             }
         } else if matches!(self.pointer.drag, Drag::GitPanelDivider { .. })
             || self.pointer.hover == Hover::GitPanel(crate::app::git::panel::PanelHit::Divider)
+            || self.log_commit_info_dividing()
+            || self.pointer.hover == Hover::Log(crate::app::git::log::LogTarget::CommitInfoDivider)
         {
             CursorIcon::RowResize
         } else if let (Drag::TerminalDivider { dock, .. }, _) | (_, Hover::TerminalDivider(dock)) =

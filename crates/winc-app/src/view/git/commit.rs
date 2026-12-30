@@ -112,6 +112,7 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     }
     // 摘要可在绘制期间被后台替换，记下绘制前的版本。
     let summaries = app.git.summaries_version();
+    app.hits.plugin_git_commit.clear();
     let mut hits = Vec::new();
     draw_header(app, frame, &parts, &mut hits);
     let animate = app.animate_commit_names();
@@ -186,8 +187,18 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     } else {
         button
     };
-    let caret = draw_compose(app, frame, &parts, wrap, button, &mut hits);
+    let mut plugin_hits = Vec::new();
+    let caret = draw_compose(
+        app,
+        frame,
+        &parts,
+        wrap,
+        button,
+        &mut hits,
+        &mut plugin_hits,
+    );
     app.hits.commit = hits;
+    app.hits.plugin_git_commit = plugin_hits;
     app.git.commit.hits_generation = app.git.generation;
     app.git.commit.hits_summaries = summaries;
     app.git.commit.history.hits_drawn();
@@ -915,16 +926,18 @@ fn draw_compose(
     wrap: AreaWrap,
     button: (&str, f32),
     hits: &mut Vec<(Rect, CommitTarget)>,
+    plugin_hits: &mut Vec<(Rect, usize)>,
 ) -> Option<Rect> {
     let panel = app.layout.sidebar;
     let mut leaving = Vec::new();
-    let hits = if app.commit_compose_shown() {
-        hits
+    let mut leaving_plugins = Vec::new();
+    let (hits, plugin_hits) = if app.commit_compose_shown() {
+        (hits, plugin_hits)
     } else {
-        &mut leaving
+        (&mut leaving, &mut leaving_plugins)
     };
     frame.within(panel, |frame| {
-        draw_card(app, frame, parts, wrap, button, hits)
+        draw_card(app, frame, parts, wrap, button, hits, plugin_hits)
     })
 }
 
@@ -936,6 +949,7 @@ fn draw_card(
     wrap: AreaWrap,
     button: (&str, f32),
     hits: &mut Vec<(Rect, CommitTarget)>,
+    plugin_hits: &mut Vec<(Rect, usize)>,
 ) -> Option<Rect> {
     let card = parts.card?;
     let p = &*app.palette;
@@ -1020,6 +1034,12 @@ fn draw_card(
         draw_generate_button(app, frame, rect, panel.intersect(card));
         hits.push((rect, CommitTarget::Generate));
     }
+    *plugin_hits = crate::view::bar_buttons::draw_git_commit_buttons(
+        app,
+        frame,
+        parts.plugin_buttons,
+        panel.intersect(card),
+    );
     draw_button(frame, p, menu, panel.intersect(card), menu_lit, open);
     let arrow = if menu_lit { p.text } else { p.text_muted };
     icons::chevron(frame, center(menu), 6.0, Direction::Down, arrow, menu);
@@ -1041,7 +1061,14 @@ fn draw_card(
         };
         let right = match parts.amend {
             Some(_) => menu.right() - 4.0,
-            None => parts.generate.unwrap_or(menu).x - 8.0,
+            None => {
+                plugin_hits
+                    .iter()
+                    .map(|(r, _)| r.x)
+                    .reduce(f32::min)
+                    .unwrap_or_else(|| parts.generate.unwrap_or(menu).x)
+                    - 8.0
+            }
         };
         let hint_w = frame.measure(Font::ui(app.fonts.ui_small), &hint);
         if right - left >= hint_w {

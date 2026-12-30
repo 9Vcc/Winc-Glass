@@ -143,6 +143,10 @@ pub struct State {
     pub log_branches: Option<bool>,
     /// Git 日志是否显示提交详情栏，`None`（没有选过）时显示。所有窗口共用，下次启动沿用。
     pub log_details: Option<bool>,
+    /// Git 日志提交详情栏中是否展开提交信息；`None`（没有选过）时展开。所有窗口共用，下次启动沿用。
+    pub log_commit_info: Option<bool>,
+    /// Git 日志提交详情栏中「提交信息」抽屉展开时的高度（逻辑像素）；`None` 时按默认比例。
+    pub log_commit_info_height: Option<f32>,
     /// Git 日志详情里改动的文件是否按目录分组；`None`（没有选过）时同提交视图（`commit_tree`）。
     /// 所有窗口共用，下次启动沿用。
     pub log_files_tree: Option<bool>,
@@ -697,6 +701,12 @@ impl State {
             .unwrap_or(false);
         state.log_branches = root.get("logBranches").and_then(Json::as_bool);
         state.log_details = root.get("logDetails").and_then(Json::as_bool);
+        state.log_commit_info = root.get("logCommitInfo").and_then(Json::as_bool);
+        state.log_commit_info_height = root
+            .get("logCommitInfoHeight")
+            .and_then(Json::as_number)
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite() && *v > 0.0);
         state.log_files_tree = root.get("logFilesTree").and_then(Json::as_bool);
         state.diff_files_tree = root.get("diffFilesTree").and_then(Json::as_bool);
         state.search_tree = (root.get("searchTree").and_then(Json::as_bool)).unwrap_or(false);
@@ -943,6 +953,15 @@ impl State {
         }
         if let Some(shown) = self.log_details {
             fields.push(("logDetails", Json::Bool(shown)));
+        }
+        if let Some(shown) = self.log_commit_info {
+            fields.push(("logCommitInfo", Json::Bool(shown)));
+        }
+        if let Some(height) = self.log_commit_info_height
+            && height.is_finite()
+            && height > 0.0
+        {
+            fields.push(("logCommitInfoHeight", Json::Number(f64::from(height))));
         }
         if let Some(tree) = self.log_files_tree {
             fields.push(("logFilesTree", Json::Bool(tree)));

@@ -421,6 +421,10 @@ impl App {
                 start_x,
                 start_width,
             } => self.drag_log_refs_edge(x, (start_x, start_width)),
+            Drag::LogCommitInfoDivider {
+                start_y,
+                start_height,
+            } => self.drag_log_commit_info_divider(start_y, start_height, y),
             Drag::LogDivider {
                 start_x,
                 start_width,
