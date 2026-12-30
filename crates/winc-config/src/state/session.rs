@@ -111,6 +111,10 @@ pub(super) fn session_json(session: &Session) -> Json {
         let folders = session.folders.iter().map(&path);
         items.push(("folders", Json::Array(folders.collect())));
     }
+    if !session.chosen_folders.is_empty() {
+        let folders = session.chosen_folders.iter().map(&path);
+        items.push(("chosenFolders", Json::Array(folders.collect())));
+    }
     if session.readonly_all {
         items.push(("readOnlyAll", Json::Bool(true)));
     }
@@ -363,6 +367,14 @@ pub(super) fn read_session(
     .filter_map(Json::as_str)
     .map(PathBuf::from)
     .collect();
+    let chosen_folders = (s
+        .get("chosenFolders")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten())
+    .filter_map(Json::as_str)
+    .map(PathBuf::from)
+    .collect();
     let readonly = (s
         .get("readOnly")
         .and_then(Json::as_array)
@@ -406,6 +418,7 @@ pub(super) fn read_session(
         run_folder: s.get("runFolder").and_then(Json::as_str).map(PathBuf::from),
         python: s.get("python").and_then(Json::as_str).map(PathBuf::from),
         folders,
+        chosen_folders,
         readonly,
         pinned,
         languages: read_chosen(s, "languages"),

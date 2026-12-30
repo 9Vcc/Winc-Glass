@@ -548,7 +548,8 @@ fn open_launch_targets(editor: &mut Editor, args: &cli::Args, wait_for_pages: bo
     for target in local.filter(|t| !winc_backend::is_remote(&t.path)) {
         if args.add {
             let result = match &mut editor.workspace {
-                Some(workspace) => workspace.add_folder(&target.path).map(|_| ()),
+                Some(workspace) => (workspace.add_folder(&target.path))
+                    .map(|folder| workspace.choose_folders([folder])),
                 None => editor.open_folder(&target.path),
             };
             if let Err(e) = result {

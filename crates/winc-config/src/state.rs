@@ -319,6 +319,8 @@ pub struct Session {
     pub python: Option<PathBuf>,
     /// 附加的目录，按添加的顺序。
     pub folders: Vec<PathBuf>,
+    /// 附加的目录中由用户亲自添加的，不包括项目文件带来的。
+    pub chosen_folders: Vec<PathBuf>,
     /// 用户给这组目录起的名字；没有起名时为 `None`。
     pub name: Option<String>,
     /// 这组目录所属的项目文件（见 [`crate::read_project`]）；不是从项目文件打开的为 `None`。
