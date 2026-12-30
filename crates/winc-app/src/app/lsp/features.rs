@@ -462,7 +462,7 @@ impl App {
             return manifest;
         }
         let (mut hover, mut signature, mut completion) = (false, false, false);
-        let (mut actions, mut semantic, mut symbols) = (false, false, false);
+        let (mut actions, mut symbols) = (false, false);
         let (mut inlays, mut linked, mut folding) = (false, false, false);
         self.lsp_find(|_, caps| {
             folding |= caps.interactive.folding;
@@ -471,7 +471,6 @@ impl App {
             signature |= caps.interactive.signature.is_some();
             completion |= caps.completion.is_some();
             actions |= caps.interactive.code_actions;
-            semantic |= caps.interactive.semantic.is_some();
             symbols |= caps.interactive.symbols;
             linked |= caps.interactive.linked_editing;
             None::<()>
@@ -507,7 +506,7 @@ impl App {
         let d = (actions || self.lsp_enabled() && self.active_config_fix().is_some())
             .then(|| self.lsp_action_tick(now))
             .flatten();
-        let e = semantic.then(|| self.lsp_semantic_tick(now)).flatten();
+        let e = self.lsp_semantic_tick(now);
         let f = symbols.then(|| self.lsp_symbols_tick(now)).flatten();
         let h = (inlays && self.lsp_inlays_enabled())
             .then(|| self.lsp_inlay_tick(now))

@@ -10,8 +10,10 @@ mod notes;
 mod place;
 
 pub(in crate::view) use gutter::{blame_ages, draw_blame_cell};
-pub(in crate::view) use line::draw_inline_blame_tail;
 pub(super) use line::{collect_bracket_colors, supports_bracket_colorization};
+pub(in crate::view) use line::{
+    collect_faded_columns, draw_inline_blame_tail, draw_token_strike, strike_rect,
+};
 
 use cpui_render::Color;
 use winc_config::BracketGuides;

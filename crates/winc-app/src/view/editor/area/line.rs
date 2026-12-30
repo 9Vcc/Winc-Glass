@@ -446,18 +446,14 @@ impl Screen<'_> {
         } else {
             tokens.clear();
         }
-        if self.doc.lsp_attached() {
-            self.app.lsp_highlight_line(
-                self.doc,
-                row.line,
-                first_col,
-                row.chars.len(),
-                tokens,
-                merged_tokens,
-            );
-        }
-        let shown = (first_col, row.chars.len());
-        (self.app).plugin_highlight_line(self.doc, row.line, shown, tokens, merged_tokens);
+        self.app.overlay_highlight_line(
+            self.doc,
+            row.line,
+            first_col,
+            row.chars.len(),
+            tokens,
+            merged_tokens,
+        );
     }
 
     /// 绘制查找结果、光标所在词或重命名符号的其他出现和配对的括号。
@@ -1189,62 +1185,96 @@ impl Screen<'_> {
     ) {
         let p = &*self.app.palette;
         let scale = frame.scale();
-        let middle = row.baseline - row.y - self.app.metrics.mono.x_height / 2.0;
+        let x_height = self.app.metrics.mono.x_height;
+        let baseline_off = row.baseline - row.y;
         let base = row.line_start;
         let (first, last) = (range.start - base, range.end - base);
-        let mut at = first;
-        let mut run = |a: usize, b: usize, kind: TokenKind| {
-            if a >= b {
-                return;
-            }
-            let color = p.token(kind);
+        draw_token_strike(p, tokens, first..last, |a, b, color| {
             self.spans(row, base + a, base + b, &mut |y, x0, x1| {
-                let top = ((y + middle - TEXT_LINE_WIDTH / 2.0) * scale).round() / scale;
-                let line = Rect::new(x0, top, x1 - x0, TEXT_LINE_WIDTH);
-                frame.rect_clipped(line, 0.0, color, self.text_rect);
+                let rect = strike_rect(x0, x1, y + baseline_off, x_height, scale);
+                frame.rect_clipped(rect, 0.0, color, self.text_rect);
             });
-        };
-        for token in tokens.iter().filter(|t| t.end > first && t.start < last) {
-            run(at, token.start.max(at), TokenKind::Text);
-            at = at.max(token.start);
-            run(at, token.end.min(last), token.kind);
-            at = token.end.min(last).max(at);
-        }
-        run(at, last, TokenKind::Text);
+        });
     }
 
     /// 按起点合并未启用代码和标为未使用的诊断，将本行需淡化的列写入 `out`。
     ///
     /// 淡化与诊断的级别无关。列相对 `row.chars`，超长行截断后未显示的部分不计入。
     fn faded_columns(&self, row: &Row<'_>, out: &mut Vec<Range<usize>>) {
-        let len = row.chars.len();
-        let mut add = |range: Range<usize>| {
-            let start = range.start.saturating_sub(row.line_start).min(len);
-            let end = range.end.saturating_sub(row.line_start).min(len);
-            if start >= end {
-                return;
-            }
-            match out.last_mut() {
-                Some(last) if start <= last.end => last.end = last.end.max(end),
-                _ => out.push(start..end),
-            }
-        };
-        let mut inactive = self
-            .doc
-            .inactive_regions(row.line_start..row.line_start + len)
-            .peekable();
-        let line = row.line;
-        for (range, diagnostic) in self.doc.diagnostics(line..line + 1) {
-            if !diagnostic.tags.unnecessary {
-                continue;
-            }
-            while let Some(region) = inactive.next_if(|region| region.start <= range.start) {
-                add(region);
-            }
-            add(range);
-        }
-        inactive.for_each(add);
+        collect_faded_columns(self.doc, row.line, row.line_start, row.chars.len(), out);
     }
+}
+
+/// 返回在 `baseline` 处对齐物理像素的删除线矩形（水平 `[x0, x1]`，线宽 [`TEXT_LINE_WIDTH`]）。
+pub(in crate::view) fn strike_rect(
+    x0: f32,
+    x1: f32,
+    baseline: f32,
+    x_height: f32,
+    scale: f32,
+) -> Rect {
+    let middle = baseline - x_height / 2.0;
+    let top = ((middle - TEXT_LINE_WIDTH / 2.0) * scale).round() / scale;
+    Rect::new(x0, top, x1 - x0, TEXT_LINE_WIDTH)
+}
+
+/// 按 `tokens` 的着色分段遍历行内列区间 `range`，逐段回调 `(起列, 止列, 颜色)` 绘制删除线。
+pub(in crate::view) fn draw_token_strike(
+    p: &Palette,
+    tokens: &[Token],
+    range: Range<usize>,
+    mut draw_span: impl FnMut(usize, usize, Color),
+) {
+    let (first, last) = (range.start, range.end);
+    let mut at = first;
+    let mut run = |a: usize, b: usize, kind: TokenKind| {
+        if a < b {
+            draw_span(a, b, p.token(kind));
+        }
+    };
+    for token in tokens.iter().filter(|t| t.end > first && t.start < last) {
+        run(at, token.start.max(at), TokenKind::Text);
+        at = at.max(token.start);
+        run(at, token.end.min(last), token.kind);
+        at = token.end.min(last).max(at);
+    }
+    run(at, last, TokenKind::Text);
+}
+
+/// 按起点合并文档 `doc` 第 `line` 行的未启用代码与标为未使用的诊断，将需淡化的列写入 `out`。
+///
+/// 淡化与诊断的级别无关。列相对 `line_start`，不超过 `len`。
+pub(in crate::view) fn collect_faded_columns(
+    doc: &Document,
+    line: usize,
+    line_start: usize,
+    len: usize,
+    out: &mut Vec<Range<usize>>,
+) {
+    let mut add = |range: Range<usize>| {
+        let start = range.start.saturating_sub(line_start).min(len);
+        let end = range.end.saturating_sub(line_start).min(len);
+        if start >= end {
+            return;
+        }
+        match out.last_mut() {
+            Some(last) if start <= last.end => last.end = last.end.max(end),
+            _ => out.push(start..end),
+        }
+    };
+    let mut inactive = doc
+        .inactive_regions(line_start..line_start + len)
+        .peekable();
+    for (range, diagnostic) in doc.diagnostics(line..line + 1) {
+        if !diagnostic.tags.unnecessary {
+            continue;
+        }
+        while let Some(region) = inactive.next_if(|region| region.start <= range.start) {
+            add(region);
+        }
+        add(range);
+    }
+    inactive.for_each(add);
 }
 
 /// 返回文档是否应启用彩虹括号着色：跳过正文类语言与分隔符表格，避免正文括号误着色。

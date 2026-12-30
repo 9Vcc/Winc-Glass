@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use ropey::Rope;
 use winc_core::text::MAX_LINE_CHARS;
 use winc_editor::ByteEdit;
+use winc_editor::diff_view::{DiffView, RIGHT, SideRow};
 use winc_lsp::{
     InteractiveRequest, Position, PositionEncoding, Request, SemanticOptions, SemanticTokens,
 };
@@ -215,20 +216,152 @@ pub(crate) struct SemanticResult {
     delta: bool,
 }
 
+/// 当前应调度语义标记的目标服务器、能力、文档版本和可见行范围。
+struct SemanticTarget {
+    key: ServerKey,
+    full: bool,
+    range: bool,
+    delta: bool,
+    source: (DocumentId, u64),
+    visible: Range<usize>,
+}
+
 impl App {
-    /// 编辑时更新全文请求的计时，滚动时仅请求新的可见范围。
-    pub(super) fn lsp_semantic_tick(&mut self, now: Instant) -> Option<Instant> {
-        // 语义标记只取第一个支持的服务器：各服务器的标记类型表不同，增量依赖同一服务器的结果。
-        let (key, (full, supports_range, delta)) = self.lsp_find(|key, caps| {
+    /// 从差异候选 `(view, side, pos, area)` 中选出首个需要全文请求的语义标记目标；都已有最新
+    /// 全文时回退到首个可用候选。
+    fn pick_diff_semantic_target<'a>(
+        &self,
+        candidates: impl IntoIterator<Item = (&'a DiffView, usize, f64, cpui_render::Rect)>,
+    ) -> Option<SemanticTarget> {
+        let needs_full = |id: DocumentId, rev: u64| {
+            self.lsp
+                .semantic
+                .entries
+                .get(&id)
+                .is_none_or(|e| !e.has_full(rev) || e.stale)
+        };
+        let mut fallback = None;
+        let mut chosen = None;
+        for (view, side, pos, area) in candidates {
+            let Some(doc) = self.diff_shown_document(view, side) else {
+                continue;
+            };
+            let Some((key, caps)) = self.semantic_server_for(doc.id) else {
+                continue;
+            };
+            let pick = (view, side, pos, area, doc.id, doc.revision, key, caps);
+            if needs_full(doc.id, doc.revision) {
+                chosen = Some(pick);
+                break;
+            }
+            if fallback.is_none() {
+                fallback = Some(pick);
+            }
+        }
+        let (view, side, pos, area, id, revision, key, (full, range, delta)) =
+            chosen.or(fallback)?;
+        let visible_rows =
+            f64::from(crate::app::diff::diff_body_height(area, view) / self.fonts.line_height)
+                .max(1.0);
+        let visible = diff_visible_lines(view, side, pos.max(0.0), visible_rows);
+        Some(SemanticTarget {
+            key,
+            full,
+            range,
+            delta,
+            source: (id, revision),
+            visible,
+        })
+    }
+
+    /// 语义标记只取第一个支持的服务器：各服务器的标记类型表不同，增量依赖同一服务器的结果。
+    fn semantic_server_for(&self, id: DocumentId) -> Option<(ServerKey, (bool, bool, bool))> {
+        self.lsp_find_in(id, |key, caps| {
             let options = caps.interactive.semantic.as_ref()?;
             Some((key.clone(), (options.full, options.range, options.delta)))
-        })?;
-        let doc = self.editor.active()?;
-        let source = (doc.id, doc.revision);
-        let first = doc.scroll_line.max(0.0).floor() as usize;
-        let top = doc.line_of_row(first);
-        let bottom = doc.line_of_row(first + self.visible_lines()).max(top);
-        let visible = top..bottom + 1;
+        })
+    }
+
+    /// 解析当前应调度语义标记的目标服务器、能力、文档版本和可见行范围。
+    fn semantic_target(&self) -> Option<SemanticTarget> {
+        let active = self.editor.active()?;
+        if let Some(view) = active.diff.as_deref() {
+            let sides = if view.file_pair.is_some() {
+                let primary = view
+                    .editing
+                    .or_else(|| view.read_caret().map(|(s, _)| s))
+                    .unwrap_or(RIGHT);
+                [Some(primary), Some(1 - primary)]
+            } else {
+                [Some(RIGHT), None]
+            };
+            return self.pick_diff_semantic_target(
+                sides
+                    .into_iter()
+                    .flatten()
+                    .map(|side| (view, side, active.scroll_line, self.layout.editor)),
+            );
+        }
+        if self.combined_active() {
+            let tab = self.combined_tab()?;
+            let starts = self.combined_starts();
+            let len = tab.sections.len();
+            let order = tab
+                .current
+                .into_iter()
+                .filter(|&i| i < len)
+                .chain((0..len).filter(|&i| Some(i) != tab.current));
+            let candidates = order.filter_map(|i| {
+                let crate::app::git::combined::Body::Ready(view) = &tab.sections[i].body else {
+                    return None;
+                };
+                let (area, pos, true) = self.section_frame_in(&starts, i)? else {
+                    return None;
+                };
+                Some((view.as_ref(), RIGHT, pos, area))
+            });
+            return self.pick_diff_semantic_target(candidates);
+        }
+        let (key, (full, range, delta)) = self.semantic_server_for(active.id)?;
+        let first = active.scroll_line.max(0.0).floor() as usize;
+        let top = active.line_of_row(first);
+        let bottom = active.line_of_row(first + self.visible_lines()).max(top);
+        Some(SemanticTarget {
+            key,
+            full,
+            range,
+            delta,
+            source: (active.id, active.revision),
+            visible: top..bottom + 1,
+        })
+    }
+
+    /// `id` 对应的文档当前是否显示在任一窗格的活动标签中（含普通差异和「未提交的更改」）。
+    pub(in crate::app) fn document_displayed(&self, id: DocumentId) -> bool {
+        self.editor
+            .active()
+            .map(|doc| doc.id)
+            .into_iter()
+            .chain(
+                self.editor
+                    .panes
+                    .others
+                    .iter()
+                    .filter_map(|pane| pane.active),
+            )
+            .any(|tab_id| self.tab_displayed_document(tab_id, id).is_some())
+    }
+
+    /// 编辑时更新全文请求的计时，滚动时仅请求新的可见范围。
+    pub(super) fn lsp_semantic_tick(&mut self, now: Instant) -> Option<Instant> {
+        let SemanticTarget {
+            key,
+            full,
+            range: supports_range,
+            delta,
+            source,
+            visible,
+        } = self.semantic_target()?;
         let state = &mut self.lsp.semantic;
         let changed = state.source != Some(source);
         if changed || state.visible != visible {
@@ -409,14 +542,7 @@ impl App {
             self.cancel_lsp(Lane::SemanticRange);
         }
 
-        if self.editor.active().is_some_and(|doc| doc.id == result.doc)
-            || self
-                .editor
-                .panes
-                .others
-                .iter()
-                .any(|pane| pane.active == Some(result.doc))
-        {
+        if self.document_displayed(result.doc) {
             self.request_redraw();
         }
     }
@@ -447,6 +573,22 @@ impl App {
                 state.source = None;
             }
         }
+    }
+
+    /// 在词法着色 `tokens` 上按顺序叠加语言服务器的语义标记和插件颜色。
+    pub(crate) fn overlay_highlight_line(
+        &self,
+        doc: &Document,
+        line: usize,
+        from: usize,
+        len: usize,
+        tokens: &mut Vec<Token>,
+        merged: &mut Vec<Token>,
+    ) {
+        if doc.lsp_attached() {
+            self.lsp_highlight_line(doc, line, from, len, tokens, merged);
+        }
+        self.plugin_highlight_line(doc, line, (from, len), tokens, merged);
     }
 
     /// 只查询一条可见行，并覆盖该行词法结果中对应的范围。
@@ -492,6 +634,35 @@ impl App {
         {
             self.lsp.semantic.source = None;
         }
+    }
+}
+
+/// 返回差异 `view` 第 `side` 侧当前视口覆盖的文本行范围（半开区间）。
+fn diff_visible_lines(view: &DiffView, side: usize, pos: f64, visible_rows: f64) -> Range<usize> {
+    let rows = &view.rows[side];
+    if rows.is_empty() {
+        return 0..1;
+    }
+    let last_idx = rows.len() - 1;
+    let start = view.row_under(side, pos, visible_rows, 0.0).min(last_idx);
+    let end = view
+        .row_under(side, pos, visible_rows, visible_rows)
+        .min(last_idx)
+        .max(start);
+    let slice = &rows[start..=end];
+    let line_of = |row: &SideRow| match *row {
+        SideRow::Line { line, .. } => Some(line),
+        SideRow::Fold { .. } => None,
+    };
+    if let (Some(first), Some(last)) = (
+        slice.iter().find_map(line_of),
+        slice.iter().rev().find_map(line_of),
+    ) {
+        return first..last + 1;
+    }
+    match &rows[start] {
+        SideRow::Fold { lines, .. } => lines.start..lines.start + 1,
+        SideRow::Line { line, .. } => *line..*line + 1,
     }
 }
 
