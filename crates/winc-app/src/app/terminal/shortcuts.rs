@@ -101,6 +101,7 @@ impl App {
                     && (!matches!(
                         action,
                         Action::ClearTerminal
+                            | Action::TerminalRecentDirs
                             | Action::ScrollTerminalTop
                             | Action::ScrollTerminalBottom
                     ) || !alternate)

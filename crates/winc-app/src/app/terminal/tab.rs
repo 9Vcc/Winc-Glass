@@ -610,6 +610,11 @@ impl TermTab {
             .any(|mode| self.modes.has(mode))
     }
 
+    /// 是否处于空闲的交互式 shell（主屏普通 shell 且无前台程序或运行中命令）。
+    pub(super) fn is_idle_shell(&self) -> bool {
+        self.is_plain_shell() && self.busy().is_none()
+    }
+
     /// 里面有程序在运行时返回它的名字（关标签前要确认）：shell 报了正在运行的命令，或者前台进程
     /// 不是 shell 本身。
     pub fn busy(&self) -> Option<&str> {

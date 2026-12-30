@@ -755,6 +755,7 @@ impl App {
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
+                super::recent_dirs::record_tab_cwd(&mut t.recent_dirs, &tab);
                 // 拆分出的终端加进原来的标签，排在前台终端的后面并成为前台。
                 let into = intos
                     .get(i)
@@ -1086,10 +1087,12 @@ impl App {
                 }
                 Event::Cwd(path) => {
                     let root = self.terminal_root(id);
-                    if let Some(path) = local_cwd(root.as_deref(), path)
-                        && let Some(tab) = self.terminal.by_id(id)
-                    {
-                        tab.cwd = path;
+                    if let Some(path) = local_cwd(root.as_deref(), path) {
+                        let t = &mut self.terminal;
+                        if let Some(tab) = TerminalPanel::find_tab(&mut t.tabs, id) {
+                            tab.cwd = path;
+                            super::recent_dirs::record_tab_cwd(&mut t.recent_dirs, tab);
+                        }
                     }
                 }
                 Event::Bell => self.terminal_alert(id, None),

@@ -830,6 +830,7 @@ impl App {
             ShowDebugPanel => self.show_debug_tab(),
             SendHttpRequest => return self.send_http_request(None),
             ClearTerminal => self.clear_terminal(),
+            TerminalRecentDirs => self.open_terminal_recent_dirs(),
             TerminalCopy => self.terminal_copy(false),
             TerminalPaste => self.terminal_paste(),
             NewTerminal => self.new_default_terminal_tab(),

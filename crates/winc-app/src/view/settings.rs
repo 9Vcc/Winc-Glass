@@ -1137,9 +1137,23 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         frame.rect_clipped(rect, RADIUS_ROW, p.hover, clip);
     }
 
-    // 未设置时显示的「系统默认」「跟随编辑器」是菜单中的一项，与其他取值同色。
+    // 有效的真实默认值（「系统默认」「\\」及插件非空 `default`）保持 `text_muted`；
+    // 纯占位提示和未设置提示使用 `text_dim`，与编辑态占位文本一致。
+    let is_placeholder = configured.is_none()
+        && matches!(
+            row.setting,
+            Setting::PluginValue(..)
+                | Setting::GithubToken
+                | Setting::AiApiKey
+                | Setting::AiModel
+                | Setting::AiReasoningEffort
+        );
     let text = configured.map_or(Cow::Borrowed(placeholder), Cow::Owned);
-    let color = p.text_muted;
+    let color = if is_placeholder {
+        p.text_dim
+    } else {
+        p.text_muted
+    };
     let size = app.fonts.ui;
     // 字体列表只写第一个字体，其后的后备字体以淡色的「+N」计数；字体名放不下时截去末尾，文件
     // 路径从中间截短以保留文件名。
@@ -1162,8 +1176,8 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         ellipsize(frame, main, size, room)
     };
     let w = frame.measure(Font::ui(size), &main) + more_w;
-    // 没有下拉按钮时文字的右缘与组内分隔线的右端对齐。
-    let (right, area) = if font {
+    // 没有下拉或浏览按钮时文字的右缘与组内分隔线的右端对齐。
+    let (right, area) = if font || browse {
         (area.right(), area)
     } else {
         (rect.right() - SETTINGS_GLYPH_PAD, rect)

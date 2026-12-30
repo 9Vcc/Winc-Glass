@@ -255,6 +255,7 @@ impl App {
     /// 位置浮窗关闭后淡出：按关闭时的状态再绘制 100 ms（见 [`PlacesGhost`]）。
     pub(in crate::app) fn close_picker(&mut self) {
         let form = self.picker_chooses_form_base();
+        let was_terminal_dirs = self.overlays.picker.terminal_dirs().is_some();
         self.drop_symbols();
         self.drop_workspace_symbols();
         self.end_goto_preview(false);
@@ -313,6 +314,8 @@ impl App {
                 Focus::PluginInput
             } else if form {
                 Focus::Dialog
+            } else if was_terminal_dirs {
+                Focus::Terminal
             } else {
                 Focus::Editor
             });
@@ -616,6 +619,7 @@ impl App {
             PickerMode::Snippets => return self.snippet_picker_refresh(),
             PickerMode::Languages => return self.language_picker_refresh(),
             PickerMode::Python(_) => return self.python_picker_refresh(),
+            PickerMode::TerminalDirs(_) => return self.terminal_dirs_refresh(),
             PickerMode::Notices => return self.notice_history_refresh(),
             PickerMode::Remote(_) => return self.remote_picker_refresh(),
             PickerMode::Vim(_) => return self.vim_list_refresh(),
@@ -956,6 +960,7 @@ impl App {
             PickerMode::Snippets => return self.snippet_picker_accept(),
             PickerMode::Languages => return self.language_picker_accept(),
             PickerMode::Python(_) => return self.python_picker_accept(),
+            PickerMode::TerminalDirs(_) => return self.terminal_dirs_accept(),
             PickerMode::Notices => return self.notice_history_accept(),
             PickerMode::Remote(_) => return self.remote_picker_accept(),
             PickerMode::Vim(_) => return self.vim_list_accept(),
@@ -1140,6 +1145,8 @@ pub(in crate::app) enum PickerMode {
     Snippets,
     /// Python 解释器。
     Python(crate::app::terminal::python::picker::PythonList),
+    /// 终端最近访问过的目录。
+    TerminalDirs(crate::app::terminal::TerminalDirs),
     /// 最近的提示。
     Notices,
     /// 远端主机和目录。
@@ -1234,6 +1241,14 @@ impl Picker {
         &mut self,
     ) -> Option<&mut crate::app::terminal::python::picker::PythonList> {
         if let PickerMode::Python(value) = &mut self.mode {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// 当前列出的终端最近目录。
+    pub(crate) fn terminal_dirs(&self) -> Option<&crate::app::terminal::TerminalDirs> {
+        if let PickerMode::TerminalDirs(value) = &self.mode {
             Some(value)
         } else {
             None

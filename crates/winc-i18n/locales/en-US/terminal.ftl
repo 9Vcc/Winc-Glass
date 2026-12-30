@@ -39,6 +39,14 @@ terminal-quoted-command = “{ $command }”
 terminal-command-failed = { $name } failed with exit code { $code } ({ $duration })
 terminal-command-finished = { $name } finished ({ $duration })
 terminal-command-copied = Command copied
+terminal-recent-dirs-placeholder = Filter recent directories…
+terminal-recent-dirs-count = { $count ->
+    [one] 1 directory
+   *[other] { $count } directories
+}
+terminal-recent-dirs-empty = No other recent directories in this terminal
+terminal-recent-dirs-busy = A program is running in the terminal
+terminal-recent-dirs-unavailable = No active terminal session
 terminal-output-restored = Output from the previous session
 terminal-no-failed-commands = No failed commands
 terminal-run-failed-diagnostic = Command failed: { $command }

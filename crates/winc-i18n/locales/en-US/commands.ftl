@@ -366,6 +366,7 @@ cmd-toggle-breakpoint = Toggle Breakpoint
 cmd-show-debug-panel = Show Debug Panel
 cmd-send-http-request = Send Request
 cmd-clear-terminal = Terminal: Clear
+cmd-terminal-recent-dirs = Terminal: Go to Recent Directory
 cmd-terminal-copy = Terminal: Copy
 cmd-terminal-paste = Terminal: Paste
 cmd-new-terminal = New Terminal

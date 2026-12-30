@@ -374,7 +374,7 @@ impl RunStart {
 
 /// 运行命令行用的 shell 属于哪一类：决定启动参数和引号规则。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ShellKind {
+pub(super) enum ShellKind {
     Posix,
     /// fish：单引号内的 `\` 和 `'` 前要加 `\`。
     Fish,
@@ -385,7 +385,7 @@ enum ShellKind {
 }
 
 /// 按程序名判断 shell 的类别，不认识的按 POSIX shell 处理。
-fn shell_kind(program: &[u8]) -> ShellKind {
+pub(super) fn shell_kind(program: &[u8]) -> ShellKind {
     let program = String::from_utf8_lossy(program).to_ascii_lowercase();
     let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
     match name.strip_suffix(".exe").unwrap_or(name) {
@@ -402,7 +402,7 @@ fn shell_kind(program: &[u8]) -> ShellKind {
 /// PowerShell 中的参数一律写成单引号字符串：未加引号的 `,` 构成数组，`@` 开头是展开，`--%`
 /// 之后不再解析。旧版本会改变的参数另有写法，见 [`powershell_native`]。以 `=` 开头的参数也加引号，
 /// zsh 会把未加引号的 `=name` 换成程序的路径。
-fn quote(arg: &str, kind: ShellKind) -> String {
+pub(super) fn quote(arg: &str, kind: ShellKind) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c);
     if kind != ShellKind::PowerShell
         && !arg.is_empty()

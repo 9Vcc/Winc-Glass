@@ -27,6 +27,7 @@ mod paste;
 mod pointer;
 mod problems;
 pub(crate) mod python;
+mod recent_dirs;
 mod remote_open;
 pub(crate) mod run;
 mod session;
@@ -66,6 +67,7 @@ pub(crate) use find::{FIND_OPTIONS_MIN, FindPart, TermFind};
 pub(crate) use helper::TERMINAL_ENV;
 pub(crate) use link::TermLink;
 pub(crate) use pointer::BlockHit;
+pub(crate) use recent_dirs::TerminalDirs;
 #[cfg(test)]
 pub(crate) use tab::SelectionRange;
 pub(crate) use tab::{SETTLE, TabEnd, TabMark, TermSplit, TermTab, ViewRow};
@@ -304,6 +306,8 @@ pub(crate) struct TerminalPanel {
     pub pending_notice: Option<String>,
     /// 标签栏的动画和拖动。
     pub strip: strip::Strip,
+    /// 各会话环境（本机、远端目标）最近访问过的目录。
+    pub(super) recent_dirs: std::collections::HashMap<recent_dirs::DirScope, Vec<String>>,
 }
 
 impl TerminalPanel {

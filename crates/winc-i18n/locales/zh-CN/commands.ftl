@@ -366,6 +366,7 @@ cmd-toggle-breakpoint = 切换断点
 cmd-show-debug-panel = 显示调试面板
 cmd-send-http-request = 发送请求
 cmd-clear-terminal = 终端：清除
+cmd-terminal-recent-dirs = 终端：转到最近使用的目录
 cmd-terminal-copy = 终端：复制
 cmd-terminal-paste = 终端：粘贴
 cmd-new-terminal = 新建终端
