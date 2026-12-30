@@ -57,8 +57,7 @@ pub(super) struct Found {
 impl App {
     pub(super) fn action_revisions(&self) -> Revisions {
         self.editor
-            .documents
-            .iter()
+            .every()
             .filter(|doc| doc.path.is_some())
             .map(|doc| (doc.id, doc.revision))
             .collect()

@@ -49,6 +49,19 @@ pub(super) fn next_revision() -> u64 {
     REVISIONS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// 代码框所属的文档：同一页面中路径相同的代码框按顺序拼成一份文档，交给语言服务器。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CodeDocument {
+    /// 相对路径，从页面的文件所在的目录算起，页面没有文件时从打开的目录算起。
+    pub path: String,
+    /// 不属于代码的行的开头（不计缩进），这些行在文档中为空白。
+    pub skip: Vec<String>,
+    /// 不显示的诊断的代码。
+    pub ignore: Vec<String>,
+    /// 运行这些代码的 Python 解释器。
+    pub python: Option<String>,
+}
+
 /// 文字的提示色调：圆角的底色和进度条的颜色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Tone {
@@ -263,6 +276,8 @@ pub(crate) enum NodeKind {
         kind: InputKind,
         /// 代码框的语言标识，未指定语言时为空串，普通输入框为 `None`。
         language: Option<Arc<str>>,
+        /// 代码框所属的文档，不使用语言服务器时为 `None`。
+        document: Option<Arc<CodeDocument>>,
         /// 插件给出的取值。
         value: Arc<String>,
         /// 没有文字时显示的提示，可以为空串。
@@ -613,6 +628,18 @@ impl NodeKind {
                     icon: Some(icon), ..
                 } => icon.bytes(),
                 Self::Link { url: Some(url), .. } => url.capacity(),
+                Self::Input {
+                    document: Some(document),
+                    ..
+                } => {
+                    let lists = [&document.skip, &document.ignore];
+                    size_of::<CodeDocument>()
+                        + document.path.len()
+                        + document.python.as_ref().map_or(0, String::len)
+                        + (lists.into_iter().flatten())
+                            .map(|text| size_of::<String>() + text.len())
+                            .sum::<usize>()
+                }
                 Self::Media(m) => media(m),
                 Self::Box {
                     backdrop: Some(m), ..
@@ -841,7 +868,7 @@ impl PageTree {
     }
 
     /// 按文档顺序返回输入框，包括隐藏的标签页中的输入框。
-    pub(super) fn inputs(&self) -> impl Iterator<Item = (&str, &NodeKind)> {
+    pub(in crate::app) fn inputs(&self) -> impl Iterator<Item = (&str, &NodeKind)> {
         self.inputs
             .iter()
             .filter_map(|id| self.find(id).map(|node| (id.as_ref(), &node.kind)))

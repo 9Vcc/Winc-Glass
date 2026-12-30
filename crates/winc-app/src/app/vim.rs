@@ -4,6 +4,7 @@
 //! 上一次修改等各窗口共用的状态保存在进程内的 [`shared`] 中，首次使用时创建。
 
 mod command;
+pub(in crate::app) mod field;
 mod host;
 mod keys;
 mod preview;
@@ -21,6 +22,7 @@ use winc_vim::{Clipboard, Input, Message, Mode, Place, Prompt, Query, Shared, Vi
 
 pub(crate) use command::VimList;
 pub(in crate::app) use command::{VimFind, named_action};
+pub(crate) use field::FieldCarets;
 use host::{Clip, Deferred, DocHost, View, visible_lines};
 use preview::{PreviewView, preview_row};
 use winit::event::KeyEvent;
@@ -87,11 +89,11 @@ pub(crate) struct VimState {
     previous: Option<DocumentId>,
     /// 已从状态文件取得大写标记的文档。
     marked: Option<DocumentId>,
-    /// 差异中只读光标所在一侧的副本。
+    /// 差异中只读光标所在一侧，或插件页面中焦点所在代码框的副本。
     side: Option<Box<side::Side>>,
-    /// 同一个差异中上一次离开的副本。
-    parked: Option<Box<side::Side>>,
-    /// 最近一次按键中 Vim 层在只读一侧滚动的行数。
+    /// 离开的副本，按离开的先后排列。
+    parked: Vec<side::Side>,
+    /// 最近一次按键中 Vim 层在副本中滚动的行数。
     side_scrolled: f64,
     /// 列表中已输入的前缀键：`g` 或 `Ctrl-W`。
     list_prefix: Option<char>,
@@ -329,8 +331,11 @@ impl App {
     }
 
     /// 当前焦点与文档是否适用 Vim 模式：焦点在编辑区，文档以文本显示或以可编辑的 Markdown
-    /// 预览显示，或者光标在差异中只读的一侧。
+    /// 预览显示，或者光标在差异中只读的一侧。焦点在插件页面中时，只适用于代码框。
     fn vim_applies(&self) -> bool {
+        if self.focus == Focus::PageField {
+            return self.focused_code_box().is_some();
+        }
         // 就地重命名期间按键照常输入名称，Vim 层暂不作用。
         self.focus == Focus::Editor
             && !self.lsp_renaming()
@@ -517,7 +522,11 @@ impl App {
                 _ => (self.helix_caret(doc, doc.selection))
                     .unwrap_or_else(|| doc.selection.head.min(end)),
             });
-        let shape = if self.focus != Focus::Editor || !self.window.focused {
+        let home = match &state.side {
+            Some(held) if held.in_field() => Focus::PageField,
+            _ => Focus::Editor,
+        };
+        let shape = if self.focus != home || !self.window.focused {
             CaretShape::Hollow
         } else if state.vim.is_operator_pending() || replace {
             CaretShape::Underline
@@ -644,11 +653,7 @@ impl App {
     ) -> Option<(R, Vec<Message>, Vec<Deferred>)> {
         let mut view = self.vim_view();
         let top = match &mut state.side {
-            Some(held) => {
-                let top = self.vim_side_top(held);
-                view.visible = visible_lines(&held.doc, view.rows);
-                top
-            }
+            Some(held) => self.vim_side_top(held, &mut view),
             None => 0.0,
         };
         let index = self.vim_target();
@@ -719,7 +724,7 @@ impl App {
         if let Some(goal) = goal {
             self.preview.markdown.goal = goal;
         }
-        if let Some(held) = &state.side {
+        if let Some(held) = &mut state.side {
             state.side_scrolled = self.vim_side_push(held, top);
         }
         Some((result, messages, deferred))
@@ -772,6 +777,7 @@ impl App {
                         vim.prompt_preview(shared, host, &typed);
                     });
                     let in_side = state.side.is_some();
+                    let in_field = state.side.as_deref().is_some_and(side::Side::in_field);
                     for action in result.map(|(_, _, deferred)| deferred).unwrap_or_default() {
                         if let Deferred::Highlight(query) = action
                             && !in_side
@@ -781,7 +787,7 @@ impl App {
                         }
                     }
                     state.previewed = text;
-                    self.vim_show_caret(in_side);
+                    self.vim_show_caret(in_side, in_field);
                 }
             } else {
                 // 输入条被其他操作关闭：放弃输入，光标留在当前的位置。
@@ -824,9 +830,13 @@ impl App {
         let Some(mode) = self.vim_mode() else {
             return false;
         };
+        let in_field = self.focus == Focus::PageField;
+        if in_field && self.vim_field_keeps(&event.logical_key, mode) {
+            return false;
+        }
         // 编辑区上方的改动卡片先由 `Esc` 关闭。
         let escape = event.logical_key == Key::Named(NamedKey::Escape);
-        if escape && self.git.changes.popup.is_some() {
+        if escape && !in_field && self.git.changes.popup.is_some() {
             return false;
         }
         let literal = (self.vim.as_ref()).is_some_and(|state| state.vim.awaits_text());
@@ -1047,14 +1057,17 @@ impl App {
         state.previewed = None;
         state.highlight &= !searching;
         let in_side = state.side.is_some();
+        let in_field = state.side.as_deref().is_some_and(side::Side::in_field);
         self.vim = Some(state);
-        self.vim_show_caret(in_side);
+        self.vim_show_caret(in_side, in_field);
         self.request_redraw();
     }
 
-    /// 滚动到光标：差异中只读的一侧由差异视图滚动，其余由编辑区滚动。
-    fn vim_show_caret(&mut self, in_side: bool) {
-        if in_side {
+    /// 滚动到光标：代码框由页面在绘制时滚动，差异中只读的一侧由差异视图滚动，其余由编辑区滚动。
+    fn vim_show_caret(&mut self, in_side: bool, in_field: bool) {
+        if in_field {
+            self.request_redraw();
+        } else if in_side {
             self.diff_read_caret_visible(0.0);
         } else {
             self.ensure_caret_visible();
@@ -1116,9 +1129,11 @@ impl App {
     /// 滚动到光标。
     fn vim_after(&mut self, lines_before: usize, messages: Vec<Message>, deferred: Vec<Deferred>) {
         let mut revealed = false;
-        // 差异中的滚动、折叠与格式化由差异视图自己管理。
-        let in_diff = self.diff_active();
-        let in_side = (self.vim.as_ref()).is_some_and(|state| state.side.is_some());
+        let side = self.vim.as_ref().and_then(|state| state.side.as_deref());
+        let in_side = side.is_some();
+        let field = side.is_some_and(side::Side::in_field);
+        // 差异中的滚动、折叠与格式化由差异视图自己管理，代码框没有折叠与格式化。
+        let in_diff = field || self.diff_active();
         let sending = self.code_sending_keys();
         for action in deferred {
             match action {
@@ -1127,6 +1142,7 @@ impl App {
                 | Deferred::GlobalMark(..)
                 | Deferred::Jump(..)
                     if sending => {}
+                Deferred::Reveal(line, place) if field => self.vim_field_reveal(line, place),
                 Deferred::Format(..) | Deferred::Reveal(..) | Deferred::Fold(..) if in_diff => {}
                 // 只读一侧不高亮匹配与复制的范围，大写标记只在该侧的副本中有效。
                 Deferred::Highlight(_) | Deferred::Yanked(..) | Deferred::GlobalMark(..)
@@ -1165,7 +1181,11 @@ impl App {
         if in_side {
             let state = self.vim.as_mut();
             let lines = state.map_or(0.0, |state| std::mem::take(&mut state.side_scrolled));
-            self.diff_read_caret_visible(lines);
+            if field {
+                self.request_redraw();
+            } else {
+                self.diff_read_caret_visible(lines);
+            }
             self.reset_blink();
             return;
         }

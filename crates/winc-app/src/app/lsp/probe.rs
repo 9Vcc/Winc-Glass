@@ -47,6 +47,7 @@ impl App {
                     && p.configured.as_ref() == configured
                     && p.plugin == plugin
                     && p.platform == platform
+                    && p.python.as_deref() == self.code_box_python(id)
             })
         {
             return;
@@ -82,6 +83,7 @@ impl App {
         let needs = plugin.then(|| self.plugin_lsp_needs_at(language, Some(&path)));
         let (needs, formatter) = (needs.flatten(), self.format.formatter.clone());
         let folder = folder.map(PathBuf::from);
+        let python = self.code_box_python(id).map(str::to_owned);
         let ticket = std::sync::Arc::new(());
         self.lsp.pending.insert(
             id,
@@ -219,6 +221,7 @@ impl App {
                             env: Vec::new(),
                             overrides,
                             plugin_env,
+                            python: None,
                             project: None,
                         }
                         .configured(&settings, project_options.as_ref());
@@ -285,6 +288,7 @@ impl App {
                 configured,
                 plugin,
                 platform,
+                python,
                 epoch,
                 start,
                 navigated: false,
@@ -318,6 +322,7 @@ impl App {
             && probe.plugin == self.plugin_lsp_at(probe.language, Some(&probe.path))
             && (!probe.plugin
                 || probe.platform == crate::app::plugins::program_platform(Some(&probe.path)))
+            && probe.python.as_deref() == self.code_box_python(probe.id)
             && probe.launches_with(&self.config.lsp_servers)
             && probe
                 .own_keys()
@@ -339,12 +344,13 @@ impl App {
     }
 
     /// 返回是否采用了后台查找结果。文档、语言或配置改变时丢弃结果。
-    pub(super) fn lsp_probed(&mut self, probe: Probe) -> bool {
+    pub(super) fn lsp_probed(&mut self, mut probe: Probe) -> bool {
         let id = probe.id;
         let fell_back = self.lsp.fell_back.remove(&id);
         if !self.current_lsp_probe(&probe) {
             return false;
         }
+        self.use_code_box_python(&mut probe);
         let epoch = probe.epoch;
         let (start, missing) = (probe.start, probe.missing.clone());
         let selection_warning = probe.selection_warning.clone();
@@ -492,7 +498,7 @@ impl App {
         self.editor
             .active()
             .filter(|doc| eligible(doc))
-            .or_else(|| self.editor.documents.iter().find(|doc| eligible(doc)))
+            .or_else(|| self.editor.every().find(|doc| eligible(doc)))
             .map(|doc| doc.id)
     }
 }

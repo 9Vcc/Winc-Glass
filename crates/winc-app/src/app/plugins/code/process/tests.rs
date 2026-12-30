@@ -954,6 +954,45 @@ fn page_retained_fields_keep_local_edits_at_the_window_limit() {
     );
 }
 
+/// 插件插入可单独撤销。放不下时保留原文，替换为相同文字时不重复通知插件。
+#[test]
+fn inserted_input_text_keeps_the_draft() {
+    use crate::app::plugins::pages::MAX_FIELD_TEXT;
+    use crate::field::TextField;
+    let (mut app, _) = text_paste_page("insert.py");
+    let insert = |app: &mut App, value: &str| {
+        app.code_message(
+            ID,
+            &format!(
+                r#"{{"method":"winc/setInput","params":{{
+                "page":"list","id":"msg","insert":true,"value":"{value}"}}}}"#
+            ),
+        );
+    };
+    app.insert_field_text("看字这");
+    app.insert_field_text("里");
+    insert(&mut app, "@");
+    app.edit_field(TextField::undo);
+    let field = &mut app.focused_page_field().unwrap().field;
+    assert_eq!(field.text(), "看字这里");
+    field.set_caret("看".len(), false);
+    field.set_caret("看字".len(), true);
+    insert(&mut app, "[a.rs:1]");
+    app.flush_page_inputs();
+    let sent = app.code_fake_sent(ID);
+    assert!(sent.last().unwrap().contains("看[a.rs:1]这里"));
+    insert(&mut app, &"字".repeat(MAX_FIELD_TEXT));
+    let input = app.focused_page_field().unwrap();
+    assert_eq!(input.field.text(), "看[a.rs:1]这里");
+    assert_eq!(input.field.caret(), "看[a.rs:1]".len());
+    app.edit_field(TextField::undo);
+    app.flush_page_inputs();
+    assert!(app.code_fake_sent(ID).last().unwrap().contains("看字这里"));
+    insert(&mut app, "字");
+    app.flush_page_inputs();
+    assert!(app.code_fake_sent(ID).is_empty());
+}
+
 /// 退出后跳过限速中的请求，保留其后的未保存内容。
 #[test]
 fn exit_releases_grants_and_retains_the_queued_page_checkpoint() {

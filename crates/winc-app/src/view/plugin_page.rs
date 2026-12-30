@@ -1053,8 +1053,8 @@ fn draw_row(
                         (input, cache),
                         placeholder,
                         (rect, area, paint.ring),
-                        focused,
-                        seamless,
+                        paint.doc,
+                        (focused, seamless),
                     );
                 });
                 paint.room = paint.room.saturating_sub(cache.bytes());
@@ -1193,8 +1193,8 @@ fn draw_input(
     (input, cache): (&mut PageField, &mut FieldPaint),
     placeholder: &str,
     (rect, area, ring): (Rect, Rect, Rect),
-    focused: bool,
-    seamless: bool,
+    doc: DocumentId,
+    (focused, seamless): (bool, bool),
 ) {
     if !seamless {
         frame.within(ring, |frame| {
@@ -1208,7 +1208,9 @@ fn draw_input(
         }
         let inset = if seamless { 6.0 } else { DIALOG_FIELD_INSET };
         let text = rect.inset(inset, FIELD_PAD);
-        cache.draw(app, frame, text, input, placeholder, focused)
+        let caret = cache.draw(app, frame, text, input, placeholder, focused);
+        code_cell::draw_problems(app, frame, (doc, input), text);
+        caret
     });
     if focused {
         app.ime.cursor = caret;

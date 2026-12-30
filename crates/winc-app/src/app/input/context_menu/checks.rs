@@ -30,7 +30,7 @@ impl App {
         {
             return Some(*selected == Some(i));
         }
-        if let (Some(MenuTarget::PageSelect(_, _, _, _, selected)), MenuCommand::PageOption(i)) =
+        if let (Some(MenuTarget::PageSelect(.., selected)), MenuCommand::PageOption(i)) =
             (target, command)
         {
             return selected.map(|selected| usize::from(selected) == i);

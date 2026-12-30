@@ -974,6 +974,18 @@ const LINE_ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::CrLf, LineEnd
 pub const INDENT_SIZES: std::ops::RangeInclusive<usize> = 1..=8;
 
 impl MenuCommand {
+    /// 编辑器、Markdown 预览和终端中的文件链接共用的操作。
+    fn acts_on_link_path(self) -> bool {
+        matches!(
+            self,
+            Self::CopyPath
+                | Self::CopyRelativePath
+                | Self::OpenWithDefaultApp
+                | Self::Reveal
+                | Self::RevealInTree
+        )
+    }
+
     /// 是否由插件模块执行：插件贡献的菜单命令和片段的自定义。
     pub fn runs_in_plugins(self) -> bool {
         matches!(
@@ -1311,5 +1323,35 @@ impl App {
             .as_ref()
             .is_some_and(|ws| ws.folder_of(path).is_some());
         local_file_link_entries(exists, remote, in_workspace)
+    }
+
+    /// 下拉菜单和「⋯ → 运行」共用的运行配置项，按目录分组，末尾附编辑或初始化入口。
+    fn run_config_menu_entries(&self, edit_cmd: MenuCommand) -> Vec<MenuEntry> {
+        let mut entries = Vec::new();
+        for (i, entry) in self.run.list.iter().enumerate() {
+            if i > 0 && self.run.list[i - 1].folder != entry.folder {
+                entries.push(MenuEntry::Separator);
+            }
+            entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
+        }
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Item(edit_cmd, true));
+        entries
+    }
+
+    /// 右键「+」和「⋯ → 选择 Shell」共用的 Shell 与 SSH 终端菜单项。
+    fn terminal_shell_menu_entries(&self) -> Vec<MenuEntry> {
+        let shells = self.terminal_menu_shells().len();
+        let mut entries: Vec<_> = (0..shells)
+            .filter(|_| shells > 1)
+            .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
+            .collect();
+        if self.remote_enabled() {
+            if !entries.is_empty() {
+                entries.push(MenuEntry::Separator);
+            }
+            entries.push(MenuEntry::Item(MenuCommand::NewSshTerminal, true));
+        }
+        entries
     }
 }

@@ -74,10 +74,8 @@ impl App {
         primary_only: bool,
     ) -> Option<()> {
         self.sync_snippet();
-        let doc = self
-            .editor
-            .active()
-            .filter(|d| d.readonly_reason().is_none())?;
+        let target = self.typed_document()?.id;
+        let doc = (self.editor.document(target)).filter(|d| d.readonly_reason().is_none())?;
         let rope = doc.text().rope()?;
         let (selections, primary) = if primary_only {
             (vec![doc.selection], 0)
@@ -184,6 +182,10 @@ impl App {
             *after.get(main)?,
             EditKind::Other,
         );
+        if self.code_box_owner(target) {
+            self.apply_typed_edit(target, transaction, false)?;
+            return Some(());
+        }
         transaction.extra_before = doc.extra_selections().to_vec();
         transaction.extra_after = after
             .iter()
@@ -230,8 +232,7 @@ impl App {
     /// 展开片段以供补全说明卡片预览，不读取剪贴板。
     pub(in crate::app) fn preview_snippet(&self, snippet: &Snippet) -> String {
         let Some(doc) = self
-            .editor
-            .active()
+            .typed_document()
             .filter(|doc| doc.text().rope().is_some())
         else {
             return snippet

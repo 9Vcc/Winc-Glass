@@ -158,6 +158,10 @@ pub(super) enum Feature {
         /// 发起请求时光标所在的名字。
         name: String,
     },
+    /// 查询代码框中名字的定义。
+    BoxDefinition,
+    /// 重命名代码框中的符号，附带发出请求时服务器已收到的各文档的版本。
+    BoxRename(Vec<(DocumentId, u64)>),
     /// 切换 C/C++/Objective-C 头文件与源文件（`textDocument/switchSourceHeader`），无结果时回退到本地查找。
     SwitchSourceHeader,
     /// 代码插件经 `winc/lspRequest` 发出的请求，应答交还给该插件。
@@ -175,7 +179,9 @@ impl Feature {
     /// 返回用于取消同类请求的类别。互不替换的请求返回 `None`，以 [`Lane::Each`] 为键保存。
     fn lane(&self) -> Option<Lane> {
         let lane = match self {
-            Self::Navigate { .. } | Self::SwitchSourceHeader => Lane::Navigation,
+            Self::Navigate { .. } | Self::BoxDefinition | Self::SwitchSourceHeader => {
+                Lane::Navigation
+            }
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
@@ -191,7 +197,7 @@ impl Feature {
             Self::Actions(_) => Lane::Actions,
             Self::CardActions(..) => Lane::CardActions,
             Self::ResolveAction(_) => Lane::ResolveAction,
-            Self::PrepareRename | Self::Rename => Lane::Rename,
+            Self::PrepareRename | Self::Rename | Self::BoxRename(_) => Lane::Rename,
             Self::Highlights { .. } => Lane::Highlights,
             Self::ExpandSelection => Lane::Expand,
             Self::LinkedEditing => Lane::Linked,
@@ -419,7 +425,14 @@ impl App {
         self.forget_lsp_inlays(id);
         self.forget_lsp_pulls(id);
         self.forget_symbols(id);
-        if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
+        if self.lsp.active == Some(id)
+            || (self
+                .editor
+                .active()
+                .into_iter()
+                .chain(self.typed_document()))
+            .any(|doc| doc.id == id)
+        {
             self.forget_detached_hover(id);
             self.lsp.signature = Default::default();
             self.lsp.actions = Default::default();
@@ -443,6 +456,7 @@ impl App {
             .chain(self.lsp_workspace_symbols_tick(now))
             .chain(self.navigation_tick(now))
             .min();
+        self.sync_code_boxes();
         // 就地重命名期间不查询悬停说明、补全等：临时修改不发给服务器。
         if self.lsp_renaming() {
             return manifest;
@@ -462,6 +476,15 @@ impl App {
             linked |= caps.interactive.linked_editing;
             None::<()>
         });
+        hover |= self.lsp.boxes.shown();
+        if let Some(id) = self.code_box_document() {
+            (signature, completion) = (false, false);
+            self.lsp_find_in(id, |_, caps| {
+                signature |= caps.interactive.signature.is_some();
+                completion |= caps.completion.is_some();
+                None::<()>
+            });
+        }
         if !linked && let Some(doc) = self.editor.active_mut() {
             doc.clear_linked();
         }
@@ -885,8 +908,7 @@ impl App {
             return;
         }
         if !self
-            .editor
-            .active()
+            .shown_document(pending.doc)
             .is_some_and(|doc| pending.accepts_result(self, doc))
         {
             return;
@@ -1021,6 +1043,15 @@ impl App {
                 self.lsp_rename_response(wake, pending.doc, edit);
                 return;
             }
+            Feature::BoxRename(synced) => {
+                match result {
+                    Ok(Response::Interactive(InteractiveResponse::Rename(Some(edit)))) => {
+                        self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Rename(synced));
+                    }
+                    _ => self.hint_at_name(t!("lsp-rename-unavailable")),
+                }
+                return;
+            }
             Feature::FormatTask { token, step } => {
                 self.lsp_format_task_answered(key, token, step, encoding, result);
                 return;
@@ -1062,10 +1093,9 @@ impl App {
             }
             return;
         }
-        if in_diff
+        if in_diff && !self.code_box_owner(pending.doc)
             || !self
-                .editor
-                .active()
+                .shown_document(pending.doc)
                 .is_some_and(|doc| pending.accepts_result(self, doc))
         {
             return;
@@ -1087,6 +1117,7 @@ impl App {
             | Feature::PullDiagnostics
             | Feature::Plugin { .. }
             | Feature::FormatTask { .. }
+            | Feature::BoxRename(_)
             | Feature::Rename => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {
@@ -1143,6 +1174,10 @@ impl App {
                 if let Ok(Response::Hover(hover)) = result {
                     self.lsp_hover_result(wake, encoding, hover);
                 }
+            }
+
+            Feature::BoxDefinition => {
+                self.code_box_definition_result(pending.doc, wake, encoding, result);
             }
 
             Feature::SwitchSourceHeader => {

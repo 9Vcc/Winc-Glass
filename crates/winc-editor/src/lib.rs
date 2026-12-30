@@ -87,6 +87,8 @@ pub struct Editor {
     /// 已打开的文档：前一段是前台窗格的标签，按标签栏中的顺序排列（见 [`Self::tabs`]）；其后是
     /// 只在其他窗格里打开的文档和仅供差异视图编辑的文档。
     pub documents: Vec<Document>,
+    /// 不显示的文档，由插件页面中的代码框拼成，仅供语言服务器使用，不保存也不列出。
+    pub hidden: Vec<Document>,
     /// 活动标签在 `documents` 中的下标（从 0 起），在前台窗格的标签之内。
     pub active: Option<usize>,
     /// 编辑区的窗格。
@@ -142,6 +144,7 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             documents: Vec::new(),
+            hidden: Vec::new(),
             active: None,
             panes: panes::Panes::default(),
             workspace: None,
@@ -196,14 +199,24 @@ impl Editor {
         self.documents.iter().position(|d| d.id == id)
     }
 
-    /// 按标识查找文档，文档不必是活动标签；没有时返回 `None`。
-    pub fn document(&self, id: DocumentId) -> Option<&Document> {
-        self.documents.iter().find(|d| d.id == id)
+    /// 依次返回全部文档，不显示的文档在最后。
+    pub fn every(&self) -> impl Iterator<Item = &Document> {
+        self.documents.iter().chain(&self.hidden)
     }
 
-    /// 按标识查找文档的可变借用，文档不必是活动标签；没有时返回 `None`。
+    /// 同 [`Self::every`]，返回可变借用。
+    pub fn every_mut(&mut self) -> impl Iterator<Item = &mut Document> {
+        self.documents.iter_mut().chain(&mut self.hidden)
+    }
+
+    /// 按标识查找文档，文档不必是活动标签，也可以不显示，没有时返回 `None`。
+    pub fn document(&self, id: DocumentId) -> Option<&Document> {
+        self.every().find(|d| d.id == id)
+    }
+
+    /// 按标识查找文档的可变借用，文档不必是活动标签，也可以不显示，没有时返回 `None`。
     pub fn document_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
-        self.documents.iter_mut().find(|d| d.id == id)
+        self.every_mut().find(|d| d.id == id)
     }
 
     /// 返回工作区根目录；没有打开目录时返回 `None`。

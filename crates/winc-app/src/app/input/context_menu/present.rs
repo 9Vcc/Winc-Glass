@@ -36,7 +36,7 @@ impl App {
             }
             MenuTarget::PageImage(..) => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::PreviewProviders(_, options, _) => targets::page_options(options.len()),
-            MenuTarget::PageSelect(_, _, options, groups, _) => {
+            MenuTarget::PageSelect(_, _, options, groups, ..) => {
                 targets::page_grouped_options(options.len(), groups.as_deref())
             }
             MenuTarget::PluginNotes(menu) => menu.entries(),
@@ -1431,35 +1431,5 @@ impl App {
         }
         self.update_cursor_icon();
         self.request_redraw();
-    }
-
-    /// 生成运行配置菜单项（按目录分组并以分隔线隔开，末尾附编辑/初始化入口），供下拉菜单与「⋯ → 运行」复用。
-    fn run_config_menu_entries(&self, edit_cmd: MenuCommand) -> Vec<MenuEntry> {
-        let mut entries = Vec::new();
-        for (i, entry) in self.run.list.iter().enumerate() {
-            if i > 0 && self.run.list[i - 1].folder != entry.folder {
-                entries.push(MenuEntry::Separator);
-            }
-            entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
-        }
-        entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::Item(edit_cmd, true));
-        entries
-    }
-
-    /// 生成终端可选 Shell 与 SSH 终端菜单项，供右键「+」与「⋯ → 选择 Shell」复用。
-    fn terminal_shell_menu_entries(&self) -> Vec<MenuEntry> {
-        let shells = self.terminal_menu_shells().len();
-        let mut entries: Vec<_> = (0..shells)
-            .filter(|_| shells > 1)
-            .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
-            .collect();
-        if self.remote_enabled() {
-            if !entries.is_empty() {
-                entries.push(MenuEntry::Separator);
-            }
-            entries.push(MenuEntry::Item(MenuCommand::NewSshTerminal, true));
-        }
-        entries
     }
 }

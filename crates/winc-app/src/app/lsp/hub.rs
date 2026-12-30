@@ -331,6 +331,7 @@ impl Hub {
             server.live()
                 && other.same_command(key)
                 && other.project == key.project
+                && other.python == key.python
                 && (key.project.is_none() || other.root == key.root)
                 && path.starts_with(&other.root)
         });

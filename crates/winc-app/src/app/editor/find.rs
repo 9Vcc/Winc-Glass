@@ -1003,6 +1003,15 @@ impl App {
         self.request_redraw();
     }
 
+    /// 输入条关闭后焦点所在的位置。
+    pub(in crate::app) fn prompt_home(&self) -> Focus {
+        match &self.bars.prompt_kind {
+            PromptKind::RenameSymbol { .. } => Focus::PageField,
+            kind if kind.is_vim() => self.vim_prompt_home(),
+            _ => Focus::Editor,
+        }
+    }
+
     /// 处理跳转条或文件树名称输入行中的回车。
     pub(in crate::app) fn submit_prompt(&mut self) {
         if self.panels.name_input.is_some() {
@@ -1014,13 +1023,16 @@ impl App {
             return;
         };
         let input = field.text().to_owned();
-        self.set_focus(Focus::Editor);
+        self.set_focus(self.prompt_home());
         match std::mem::replace(&mut self.bars.prompt_kind, PromptKind::GoTo) {
             PromptKind::GoTo => self.goto_line(&input),
             PromptKind::GoToOffset => self.go_to_offset(&input),
             PromptKind::Stash => self.git_stash(&input),
             PromptKind::StashFiles { root, paths } => self.git_stash_files(root, &input, paths),
             PromptKind::RenameBranch { old } => self.git_rename_branch(old, &input),
+            PromptKind::RenameSymbol { doc, at, old } => {
+                self.submit_code_box_rename(doc, at, &old, &input);
+            }
             PromptKind::NewChangelist { root, move_paths } => {
                 self.create_changelist(root, &input, move_paths, false);
             }

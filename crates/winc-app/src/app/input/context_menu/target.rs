@@ -15,11 +15,12 @@ pub enum MenuTarget {
     PageCopy(DocumentId, Option<u64>, std::sync::Arc<[(String, String)]>),
     /// 插件页面上右键点中的图片。
     PageImage(DocumentId, crate::app::plugins::pages::MediaSource),
-    /// 插件页面下拉菜单的标签、标识、打开时的选项、可选分组名和选中项。
+    /// 插件页面下拉菜单的标签、标识、打开时的选项、可选分组名、可选备注和选中项。
     PageSelect(
         DocumentId,
         String,
         std::sync::Arc<[String]>,
+        Option<std::sync::Arc<[Option<String>]>>,
         Option<std::sync::Arc<[Option<String>]>>,
         Option<u16>,
     ),

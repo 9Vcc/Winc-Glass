@@ -89,6 +89,12 @@ pub enum PromptKind {
     StashFiles { root: PathBuf, paths: Vec<PathBuf> },
     /// 分支的新名称；`old` 为当前名称。
     RenameBranch { old: String },
+    /// 代码框中符号的新名称。`doc` 为代码框所属的文档，`at` 为名字的起点，`old` 为当前名称。
+    RenameSymbol {
+        doc: DocumentId,
+        at: usize,
+        old: String,
+    },
     /// 新建自定义变更列表的名称；`move_paths` 非空时创建后立即将这些文件移入新列表。
     NewChangelist {
         root: PathBuf,
@@ -120,6 +126,7 @@ impl PromptKind {
             Self::Stash
                 | Self::StashFiles { .. }
                 | Self::RenameBranch { .. }
+                | Self::RenameSymbol { .. }
                 | Self::NewChangelist { .. }
                 | Self::RenameChangelist { .. }
         )

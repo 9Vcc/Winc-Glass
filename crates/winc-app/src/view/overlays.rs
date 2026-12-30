@@ -62,6 +62,9 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("workspace-rename-branch-placeholder"),
                 t!("workspace-rename-branch-hint").to_owned(),
             ),
+            crate::app::PromptKind::RenameSymbol { .. } => {
+                (t!("cmd-lsp-rename"), "", t!("lsp-rename-hint").to_owned())
+            }
             crate::app::PromptKind::NewChangelist { .. } => (
                 t!("git-changelist-new-title"),
                 t!("git-changelist-new-placeholder"),

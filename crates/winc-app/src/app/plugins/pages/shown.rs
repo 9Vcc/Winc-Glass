@@ -878,6 +878,15 @@ impl PluginPage {
         }
     }
 
+    /// 返回输入框 `id` 之后（`back` 为真时之前）可以聚焦的输入框，没有时返回 `None`。
+    pub(in crate::app::plugins) fn field_beside(&self, id: &str, back: bool) -> Option<String> {
+        let mut fields = self.stops(None);
+        fields.retain(|(_, action)| *action == PageAction::Field);
+        let at = fields.iter().position(|(key, _)| **key == *id)?;
+        let next = if back { at.checked_sub(1)? } else { at + 1 };
+        fields.get(next).map(|(key, _)| key.to_string())
+    }
+
     /// 指定焦点时只构造与之相符的动作。
     pub(super) fn stops(&self, target: Option<&str>) -> Vec<(Arc<str>, PageAction)> {
         let PageState::Ready(tree) = &self.state else {

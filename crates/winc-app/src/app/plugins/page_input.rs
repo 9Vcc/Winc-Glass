@@ -422,6 +422,9 @@ impl App {
                 let (x, y) = self.pointer.mouse;
                 if !self.press_page_code(doc) {
                     self.click_field(x, y);
+                    if self.link_modifier() {
+                        self.code_box_definition();
+                    }
                 }
                 return;
             }

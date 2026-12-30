@@ -121,6 +121,21 @@ pub(super) fn visible_lines(doc: &Document, rows: usize) -> Range<usize> {
     top..bottom.max(top) + 1
 }
 
+/// 返回执行输入 `input` 的编辑命令。
+pub(super) fn command_of(input: &Input) -> Command {
+    match input {
+        Input::Text(text) => Command::Insert(text.clone()),
+        Input::Paste(text) => Command::Paste(text.clone()),
+        Input::Newline => Command::Newline,
+        Input::Backspace { word } => Command::Backspace { word: *word },
+        Input::Delete { word } => Command::Delete { word: *word },
+        Input::DeleteToLineStart => Command::DeleteToLineStart,
+        Input::Indent => Command::Indent,
+        Input::Outdent => Command::Outdent,
+        Input::IndentLine => Command::IndentLines,
+    }
+}
+
 impl DocHost<'_> {
     /// 按文档当前的滚动位置重新计算窗口中显示的行。
     fn refresh_visible(&mut self) {
@@ -191,19 +206,8 @@ impl Host for DocHost<'_> {
     }
 
     fn input(&mut self, input: &Input) {
-        let command = match input {
-            Input::Text(text) => Command::Insert(text.clone()),
-            Input::Paste(text) => Command::Paste(text.clone()),
-            Input::Newline => Command::Newline,
-            Input::Backspace { word } => Command::Backspace { word: *word },
-            Input::Delete { word } => Command::Delete { word: *word },
-            Input::DeleteToLineStart => Command::DeleteToLineStart,
-            Input::Indent => Command::Indent,
-            Input::Outdent => Command::Outdent,
-            Input::IndentLine => Command::IndentLines,
-        };
         self.doc.execute_with_auto_pairs(
-            command,
+            command_of(input),
             self.view.page,
             self.view.tab_width,
             self.view.auto_pairs,

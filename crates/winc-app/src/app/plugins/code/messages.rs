@@ -369,7 +369,7 @@ pub(super) enum Inbound {
         /// 打开的方式。
         how: Opens,
     },
-    /// 把页面 `page` 上输入框 `id` 的文字换成 `value`。
+    /// 把页面 `page` 上输入框 `id` 的文字换成 `value`，或在光标处插入 `value`。
     SetInput {
         /// 插件内的页面标识。
         page: String,
@@ -377,8 +377,8 @@ pub(super) enum Inbound {
         tab: Option<u64>,
         /// 输入框标识。
         id: String,
-        /// 新的文字。
-        value: String,
+        /// 新的文字，以及是否只替换选区（没有选区时在光标处插入）。
+        value: (String, bool),
     },
     /// 插件为文档 `document` 的版本 `revision` 给出的颜色，替换它此前给出的颜色。
     SetColors {
@@ -799,11 +799,12 @@ fn set_input(params: &Json) -> Result<Inbound, Reason> {
     if value.chars().nth(MAX_FIELD_TEXT).is_some() {
         return Err(bad("value"));
     }
+    let insert = params.get("insert").and_then(Json::as_bool) == Some(true);
     Ok(Inbound::SetInput {
         page: page.to_owned(),
         tab,
         id: id.to_owned(),
-        value: input_text(value, true),
+        value: (input_text(value, true), insert),
     })
 }
 

@@ -643,6 +643,30 @@ pub(in crate::view) fn draw_modal_caret(
         }
     });
     let block = Rect::new(x, y, width.max(1.0), app.fonts.line_height);
+    if modal_block(app, frame, block, shape, clip)
+        && let Some((chars, col)) = under
+    {
+        let c = chars[col];
+        if app.render_control_characters()
+            && let Some(label) = text::control_label(c)
+        {
+            draw_control_label(app, frame, (x, y, width), label, p.editor_bg, clip);
+        } else if !c.is_whitespace() && !c.is_control() {
+            let font = (Font::mono(app.fonts.code), cell, width);
+            draw_grid_cluster(frame, font, (x, baseline), (chars, col), p.editor_bg, clip);
+        }
+    }
+}
+
+/// 在 `block` 处绘制形状为 `shape` 的 Vim 光标，返回是否绘制了实心块：其下的文字须用背景色重绘。
+pub(in crate::view) fn modal_block(
+    app: &App,
+    frame: &mut Frame<'_>,
+    block: Rect,
+    shape: CaretShape,
+    clip: Rect,
+) -> bool {
+    let p = &*app.palette;
     match shape {
         CaretShape::Hollow => {
             for edge in [
@@ -665,21 +689,11 @@ pub(in crate::view) fn draw_modal_caret(
             app.note_blink_rect(block.intersect(clip));
             if app.blink.visible {
                 frame.rect_clipped(block, 1.0, p.caret, clip);
-                if let Some((chars, col)) = under {
-                    let c = chars[col];
-                    if app.render_control_characters()
-                        && let Some(label) = text::control_label(c)
-                    {
-                        draw_control_label(app, frame, (x, y, width), label, p.editor_bg, clip);
-                    } else if !c.is_whitespace() && !c.is_control() {
-                        let font = (Font::mono(app.fonts.code), cell, width);
-                        let at = (x, baseline);
-                        draw_grid_cluster(frame, font, at, (chars, col), p.editor_bg, clip);
-                    }
-                }
             }
+            return app.blink.visible;
         }
     }
+    false
 }
 
 /// 绘制可编辑文字中的主光标，形状取自 [`App::styled_caret`]；返回输入法候选框应对齐的矩形。

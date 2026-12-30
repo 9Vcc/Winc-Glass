@@ -576,7 +576,7 @@ pub(crate) struct Plugins {
     updates: updates::PluginUpdateState,
     docs: docs::DocTabs,
     /// 本窗口打开的插件页面。
-    pages: pages::PluginPages,
+    pub(in crate::app) pages: pages::PluginPages,
     /// 终端停靠栏中的页面标签。
     dock: dock_pages::DockPages,
     previews: preview_pages::Previews,

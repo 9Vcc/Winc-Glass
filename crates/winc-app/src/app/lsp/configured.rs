@@ -669,6 +669,21 @@ pub(super) fn venv_python_in(dir: &Path) -> Option<String> {
     None
 }
 
+/// `known` 中服务器 `key` 的默认初始化选项或设置是否引用项目的 Python 解释器。
+pub(super) fn reads_python(known: &plugin::Servers, key: &ServerKey) -> bool {
+    let mut read = false;
+    let mut python = || {
+        read = true;
+        None
+    };
+    for server in known.named(&server_name(&key.program)) {
+        for value in (server.settings.iter()).chain(&server.initialization_options) {
+            fill(value, PROJECT_PYTHON, &mut python);
+        }
+    }
+    read
+}
+
 /// 返回 `known` 中服务器 `key` 的默认初始化选项，引用项目的 Python 解释器时调用 `python` 解析。
 pub(super) fn default_initialization(
     known: &plugin::Servers,
@@ -810,6 +825,7 @@ mod tests {
             user_options: None,
             overrides: Vec::new(),
             plugin_env: false,
+            python: None,
             project: None,
             env: Vec::new(),
         }

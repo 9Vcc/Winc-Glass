@@ -502,6 +502,9 @@ impl App {
             self.cancel_pending_navigation();
             self.vim_commit_insert_prefix();
         }
+        if self.focus == Focus::PageField && focus != Focus::PageField {
+            self.vim_commit_insert_prefix();
+        }
         self.focus = focus;
         self.settle_focus();
     }

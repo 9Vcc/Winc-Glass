@@ -281,7 +281,7 @@ impl App {
             return;
         }
         let focus = self.focus;
-        if focus == Focus::Editor {
+        if matches!(focus, Focus::Editor | Focus::PageField) {
             self.vim_record(text.chars().map(winc_vim::Key::char));
         }
         match focus {
@@ -378,7 +378,7 @@ impl App {
                 false
             }
             Focus::Terminal => self.terminal.tab().is_some_and(|t| t.ended.is_none()),
-            Focus::Editor
+            Focus::Editor | Focus::PageField
                 if self
                     .vim_mode()
                     .is_some_and(|mode| mode != winc_vim::Mode::Insert) =>

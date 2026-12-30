@@ -340,7 +340,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "code",
-                    "id text language editable label disabled tooltip action action.id action.icon action.tooltip",
+                    "id text language editable label disabled tooltip action action.id action.icon action.tooltip document document.path document.skipLines document.ignoreCodes document.python",
                 ),
                 ("link", "id text url"),
                 ("list", "id items ordered"),
@@ -352,7 +352,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("checkbox", "id label tooltip disabled value toggle"),
                 (
                     "select",
-                    "id label tooltip disabled kind options options.label options.group value compact icon opens",
+                    "id label tooltip disabled kind options options.label options.group options.note value compact icon opens",
                 ),
                 (
                     "slider",
@@ -472,7 +472,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/focused", "page tab id"),
                 ("winc/scrolled", "page tab nearEnd"),
                 ("winc/setTitle", "tab"),
-                ("winc/setInput", "tab"),
+                ("winc/setInput", "tab insert"),
                 ("winc/notify", "level"),
                 ("winc/setStatus", "text tooltip align"),
                 (

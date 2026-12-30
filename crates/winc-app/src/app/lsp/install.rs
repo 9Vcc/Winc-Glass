@@ -469,6 +469,7 @@ fn an_install_notice_does_not_follow_a_renamed_document() {
             configured: None,
             plugin: false,
             platform: None,
+            python: None,
             epoch: 0,
             start: false,
             navigated: false,

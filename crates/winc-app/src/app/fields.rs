@@ -28,6 +28,9 @@ impl App {
         if !edits || self.focused_field().is_none() {
             return false;
         }
+        if self.vim_field_action(action) {
+            return true;
+        }
         match action {
             Copy | TerminalCopy => self.copy_field(false),
             Cut => self.copy_field(true),

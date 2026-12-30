@@ -207,11 +207,7 @@ impl App {
                         self.set_clipboard(url, false);
                     }
                 }
-                MenuCommand::CopyPath
-                | MenuCommand::CopyRelativePath
-                | MenuCommand::OpenWithDefaultApp
-                | MenuCommand::Reveal
-                | MenuCommand::RevealInTree => {
+                _ if command.acts_on_link_path() => {
                     if let Some(path) = link.and_then(|link| link.path) {
                         self.run_link_file_command(command, &path);
                     }
@@ -1230,14 +1226,9 @@ impl App {
                 (MenuCommand::CopyLinkUrl, Target::Url(url)) => {
                     return self.set_clipboard(url, false);
                 }
-                (
-                    MenuCommand::CopyPath
-                    | MenuCommand::CopyRelativePath
-                    | MenuCommand::OpenWithDefaultApp
-                    | MenuCommand::Reveal
-                    | MenuCommand::RevealInTree,
-                    Target::File { path, .. } | Target::Problem { path, .. },
-                ) => {
+                (_, Target::File { path, .. } | Target::Problem { path, .. })
+                    if command.acts_on_link_path() =>
+                {
                     let path = self.editor.document_path(&path);
                     return self.run_link_file_command(command, &path);
                 }
@@ -1304,11 +1295,7 @@ impl App {
             MenuCommand::GoToDefinitionBeside => self.go_to_definition_beside(),
             MenuCommand::LspNavigate(kind) => self.go_to_lsp_symbol(kind),
             MenuCommand::OpenLink => self.open_caret_link(),
-            MenuCommand::CopyPath
-            | MenuCommand::CopyRelativePath
-            | MenuCommand::OpenWithDefaultApp
-            | MenuCommand::Reveal
-            | MenuCommand::RevealInTree => {
+            _ if command.acts_on_link_path() => {
                 if let Some(path) = self
                     .link_at_caret()
                     .and_then(|link| link.url)

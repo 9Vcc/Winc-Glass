@@ -860,6 +860,9 @@ impl App {
         match self.focus {
             focus if focus.is_field() => {
                 if let Some(content) = self.clipboard_text() {
+                    if focus == Focus::PageField {
+                        self.vim_record_paste(false);
+                    }
                     self.insert_field_text(&content);
                 }
             }

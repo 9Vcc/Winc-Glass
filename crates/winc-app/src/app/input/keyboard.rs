@@ -234,17 +234,15 @@ impl App {
         // Vim 模式开启时，编辑区的按键先交给 Vim 层，列表中的移动按键换成方向键；Vim 层不处理
         // 的按键继续按原有的顺序处理。
         // 两步组合键的第二步仍由键位表处理，应用绑定的 `Alt` 组合归应用，Helix 键位中有定义的除外。
-        // 就地重命名期间按键照常输入，不交给 Vim 层。插件预览中只有焦点所在的树形列表使用列表
-        // 按键。
+        // 就地重命名期间按键照常输入，不交给 Vim 层。
         let preview = self.preview_has_focus();
         let log = self.log_focused();
         if self.vim.is_some()
             && !self.lsp_renaming()
             && self.input.pending_chord.is_none()
             && (self.helix_takes_alt(event) || !self.reserved_alt(&event.logical_key, stroke))
-            && (!preview && !log && self.vim_key_event(event)
-                || (!preview || log || self.page_tree_focused())
-                    && self.vim_list_key(&event.logical_key, &base))
+            && ((!preview && !log || self.vim_in_field()) && self.vim_key_event(event)
+                || self.vim_list_key(&event.logical_key, &base))
         {
             return;
         }
@@ -523,6 +521,9 @@ impl App {
             return self.run_action(action);
         }
 
+        if self.code_box_shortcut(&table, stroke) {
+            return true;
+        }
         let lookup = match self.plugin_key(stroke, None) {
             Some(key) => match self.run_plugin_key(key) {
                 Some(handled) => return handled,
@@ -982,7 +983,7 @@ impl App {
                 _ => return self.on_key_field(event, base, cmd),
             }
             self.close_prompt();
-            self.set_focus(Focus::Editor);
+            self.set_focus(self.vim_prompt_home());
             self.vim_prompt_cancel();
             return;
         }
@@ -994,7 +995,7 @@ impl App {
                     self.set_focus(Focus::Tree);
                 } else {
                     self.close_prompt();
-                    self.set_focus(Focus::Editor);
+                    self.set_focus(self.prompt_home());
                 }
             }
             Key::Named(NamedKey::Enter) => self.submit_prompt(),
@@ -1168,24 +1169,23 @@ impl App {
         let shift = self.pointer.modifiers.shift_key();
         let unit = if cmd { Unit::Word } else { Unit::Char };
 
-        if (cmd && base == "v") || (shift && event.logical_key == Key::Named(NamedKey::Insert)) {
-            return self.paste();
-        }
-
-        if cmd {
-            match base {
-                "a" => {
-                    return self.edit_field(|f| {
-                        f.select_all();
-                        false
-                    });
-                }
-                "c" | "x" => return self.copy_field(base == "x"),
-                "z" if shift => return self.edit_field(TextField::redo),
-                "z" => return self.edit_field(TextField::undo),
-                "y" => return self.edit_field(TextField::redo),
-                _ => {}
+        let shortcut = match base {
+            _ if shift && event.logical_key == Key::Named(NamedKey::Insert) => {
+                Some(Action::Paste)
             }
+            _ if !cmd => None,
+            "a" => Some(Action::SelectAll),
+            "c" => Some(Action::Copy),
+            "x" => Some(Action::Cut),
+            "v" => Some(Action::Paste),
+            "z" if shift => Some(Action::Redo),
+            "z" => Some(Action::Undo),
+            "y" => Some(Action::Redo),
+            _ => None,
+        };
+        if let Some(action) = shortcut {
+            self.run_field_action(action);
+            return;
         }
 
         let movement = |forward: bool, unit: Unit| {
