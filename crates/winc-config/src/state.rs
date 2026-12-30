@@ -297,7 +297,7 @@ const MAX_VIM_HISTORY: usize = 100;
 /// 上限 50 取自调参，作用于工具选择和已信任仓库两项列表。
 const MAX_TOOL_CHOICES: usize = 50;
 
-/// 窗口没有最大化、全屏时的大小和位置，以及关闭时是否最大化。
+/// 窗口没有最大化、全屏时的大小和位置，以及关闭时是否最大化或全屏。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct WindowFrame {
     /// 窗口外框左上角的（横，纵）坐标（物理像素）；系统不告诉应用窗口的位置时为 `None`。
@@ -310,6 +310,8 @@ pub struct WindowFrame {
     pub scale: f64,
     /// 关闭时是否最大化。
     pub maximized: bool,
+    /// 关闭时是否全屏。
+    pub fullscreen: bool,
 }
 
 /// 一个目录的现场：按顺序排列的标签、活动标签的下标，以及各文件的书签。
@@ -1368,6 +1370,9 @@ fn window_json(frame: &WindowFrame) -> Json {
         ("scale", Json::Number(frame.scale)),
         ("maximized", Json::Bool(frame.maximized)),
     ];
+    if frame.fullscreen {
+        window.push(("fullscreen", Json::Bool(true)));
+    }
     if let Some((x, y)) = frame.position {
         window.push(("x", Json::Number(x)));
         window.push(("y", Json::Number(y)));
@@ -1439,6 +1444,10 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
         scale,
         maximized: json
             .get("maximized")
+            .and_then(Json::as_bool)
+            .unwrap_or(false),
+        fullscreen: json
+            .get("fullscreen")
             .and_then(Json::as_bool)
             .unwrap_or(false),
     })

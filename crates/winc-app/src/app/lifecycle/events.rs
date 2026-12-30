@@ -61,12 +61,14 @@ impl ApplicationHandler<UserEvent> for App {
             let cascade = self.opening.cascade.take().map(|(at, scale)| WindowFrame {
                 position: Some(at),
                 scale,
+                fullscreen: false,
                 ..saved.unwrap_or(WindowFrame {
                     position: None,
                     width: DEFAULT_WIDTH,
                     height: DEFAULT_HEIGHT,
                     scale,
                     maximized: false,
+                    fullscreen: false,
                 })
             });
             let frame = cascade.or(saved);
@@ -90,9 +92,13 @@ impl ApplicationHandler<UserEvent> for App {
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
             .with_theme(theme)
             .with_visible(false);
+        let enter_fullscreen = std::mem::take(&mut self.opening.fullscreen)
+            || (!self.is_settings_window() && frame.is_some_and(|(frame, _)| frame.fullscreen));
+        let restore_maximized = frame.is_some_and(|(frame, _)| frame.maximized);
         // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。
         if let Some((frame, Some(at))) = frame {
             attributes = attributes.with_position(window_position(at, frame.scale));
+        }
         }
 
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
@@ -153,8 +159,8 @@ impl ApplicationHandler<UserEvent> for App {
             // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
             self.window.corners_supported = crate::windows::request_round_corners(&window);
             crate::windows::keep_shadow(&window, self.window.controls);
-            let maximized = frame.is_some_and(|(frame, _)| frame.maximized);
-            self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
+            self.window.cloaked =
+                crate::windows::show_cloaked(&window, restore_maximized && !enter_fullscreen);
         }
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
@@ -269,10 +275,14 @@ impl ApplicationHandler<UserEvent> for App {
         startup_trace("window_shown");
         // X11 上有的窗口管理器忽略窗口显示之前的最大化请求，显示之后再请求一次。
         #[cfg(all(unix, not(target_os = "macos")))]
-        if frame.is_some_and(|(frame, _)| frame.maximized) {
+        if restore_maximized && !enter_fullscreen {
             window.set_maximized(true);
         }
-        if std::mem::take(&mut self.opening.fullscreen) {
+        if enter_fullscreen {
+            #[cfg(windows)]
+            if restore_maximized {
+                self.window.fullscreen_was_maximized = true;
+            }
             self.enter_fullscreen();
         }
 
