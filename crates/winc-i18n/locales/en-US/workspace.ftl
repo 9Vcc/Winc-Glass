@@ -320,6 +320,7 @@ workspace-picker-remote-no-folders = No matching folders
 workspace-picker-remote-no-hosts = No hosts yet: type user@host to connect, or add hosts to ~/.ssh/config
 workspace-picker-remote-invalid-host = No matching hosts, and the text isn’t a valid host name
 workspace-remote-dialog-title = Connect to SSH Host
+workspace-remote-dialog-hint = Format: user@host (defaults to your SSH config or local username)
 workspace-remote-dialog-host = Host
 workspace-remote-dialog-host-placeholder = user@host
 workspace-remote-dialog-port = Port

@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 8] = *b"winc-pty";
 /// 协议版本号。
 ///
 /// 消息的格式每变化一次加一。
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 /// 一条消息的长度上限（字节，64 MiB）。
 ///
 /// 超过上限的消息视为对方出错并断开连接，避免一个错误的长度使对端分配数 GB 内存。
@@ -413,6 +413,13 @@ pub enum Event {
     OpenUrl(String),
     /// 远端 `winc -` 的标准输入管道绝对路径。内容应放入未命名文档，不能作为普通文件打开。
     OpenStdin(Vec<u8>),
+    /// 远端 `GIT_EDITOR` 或 `winc --wait` 请求打开文件并等待标签关闭（OSC 777 `winc-edit`）。
+    OpenWait {
+        /// 已经解开百分号转义的远端等待 FIFO 绝对路径。
+        fifo: Vec<u8>,
+        /// 要打开的文件列表：`(远端绝对路径, 行号, 列号)`，行列从 1 起，0 表示未指定。
+        files: Vec<(Vec<u8>, u64, u64)>,
+    },
     /// Kitty 图形协议事件（传图、放置、删除）。
     Graphics(GraphicsEvent),
 }
@@ -583,13 +590,13 @@ pub fn is_remote_open_path(path: &[u8]) -> bool {
         && !std::str::from_utf8(path).is_ok_and(|s| s.chars().any(char::is_control))
 }
 
-/// 只接受集成脚本临时目录中的标准输入管道名。路径格式不证明文件类型，也不授权删除。
-pub fn is_remote_stdin_path(path: &[u8]) -> bool {
+/// 只接受集成脚本临时目录中名为 `leaf` 的独占 FIFO 路径。路径格式不证明文件类型，也不授权删除。
+pub fn is_remote_fifo_path(path: &[u8], leaf: &[u8]) -> bool {
     if path.len() > MAX_OPEN || !is_remote_open_path(path) {
         return false;
     }
     let mut parts = path[1..].rsplit(|&b| b == b'/');
-    if parts.next() != Some(b"stdin".as_slice()) {
+    if parts.next() != Some(leaf) {
         return false;
     }
     let Some(id) = parts.next().and_then(|dir| dir.strip_prefix(b"winc.")) else {
@@ -598,6 +605,11 @@ pub fn is_remote_stdin_path(path: &[u8]) -> bool {
     id.len() == 10
         && id.iter().all(u8::is_ascii_alphanumeric)
         && parts.all(|part| !part.is_empty() && part != b".")
+}
+
+/// 只接受集成脚本临时目录中的标准输入管道名。路径格式不证明文件类型，也不授权删除。
+pub fn is_remote_stdin_path(path: &[u8]) -> bool {
+    is_remote_fifo_path(path, b"stdin")
 }
 
 /// 是否为远端 `$BROWSER` 请求接受的网址：非空、不超过 2048 字节、不含控制字符、空白、`"` 或

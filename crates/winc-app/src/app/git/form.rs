@@ -38,9 +38,9 @@ pub(crate) enum FormKind {
     /// `at` 是日志里选的提交（完整的提交号），从它新建时「基于」不能改；`None` 时「基于」可以
     /// 选分支。
     Branch { at: Option<String> },
-    /// `git`、`ssh` 的输入请求，见 [`super::question`]；请求来自远端主机上的命令时，后一项是
-    /// 那台主机。
-    Question(Prompt, Option<String>),
+    /// `git`、`ssh` 的输入请求，见 [`super::question`]；请求来自远端主机上的命令时，第二项是
+    /// 那台主机；第三项为真时允许直接修改 SSH 登录账户并重新连接。
+    Question(Prompt, Option<String>, bool),
     /// 克隆仓库：地址、名称、位置。
     Clone(super::clone::CloneForm),
     /// 从 Git 地址安装或更新插件。
@@ -164,7 +164,11 @@ impl FormKind {
     /// 返回使用询问对话框版式的表单的内容；其他表单返回 `None`。
     pub(crate) fn view(&self) -> Option<QuestionView> {
         match self {
-            FormKind::Question(prompt, origin) => Some(QuestionView::of(prompt, origin.as_deref())),
+            FormKind::Question(prompt, origin, editable_account) => Some(QuestionView::of(
+                prompt,
+                origin.as_deref(),
+                *editable_account,
+            )),
             FormKind::Remote { editing } => Some(QuestionView::remote(editing.as_deref())),
             FormKind::Tag { at } => Some(QuestionView::new_tag(at)),
             FormKind::Connect => Some(QuestionView::connect()),
@@ -685,17 +689,36 @@ impl App {
                 base_enabled: false,
                 dir: None,
             },
-            FormKind::Question(prompt, _) => FormPlan {
-                problem: None,
-                problem_in: None,
-                confirm: QuestionView::of(prompt, None).confirm,
-                // 用户名为空的登录请求必然失败；密码和口令允许为空。
-                enabled: !matches!(prompt, Prompt::Username { .. })
-                    || !dialog.name.text().is_empty(),
-                base: String::new(),
-                base_enabled: false,
-                dir: None,
-            },
+            FormKind::Question(prompt, _, editable_account) => {
+                let (enabled, problem, problem_in) = match (prompt, *editable_account) {
+                    (Prompt::SshPassword { account, .. }, true) => {
+                        let edited = dialog.name.text().trim();
+                        if edited == account {
+                            (true, None, None)
+                        } else {
+                            let valid = self
+                                .remote_connecting_target()
+                                .and_then(|target| target.with_user(edited))
+                                .is_some();
+                            let problem = (!valid && !edited.is_empty())
+                                .then(|| t!("git-question-invalid-account").to_owned());
+                            (valid, problem, (!valid).then_some(DialogPart::Branch))
+                        }
+                    }
+                    // 用户名为空的登录请求必然失败；密码和口令允许为空。
+                    (Prompt::Username { .. }, _) => (!dialog.name.text().is_empty(), None, None),
+                    _ => (true, None, None),
+                };
+                FormPlan {
+                    problem,
+                    problem_in,
+                    confirm: QuestionView::of(prompt, None, *editable_account).confirm,
+                    enabled,
+                    base: String::new(),
+                    base_enabled: false,
+                    dir: None,
+                }
+            }
         }
     }
 

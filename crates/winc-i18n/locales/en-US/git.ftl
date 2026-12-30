@@ -208,6 +208,7 @@ git-question-server = Server
 git-question-origin = Asked by
 git-question-account = Account
 git-question-username = Username
+git-question-invalid-account = Invalid username
 git-question-password = Password
 git-question-remember = Remember password
 git-question-remember-passphrase = Remember passphrase

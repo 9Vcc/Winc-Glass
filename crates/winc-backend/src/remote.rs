@@ -588,7 +588,7 @@ impl Connection {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         command.set_directory(self.host, b"/".to_vec());
-        self.exec(&command, cancel, &|_| None)
+        self.exec(&command, cancel, &|_| None, &|_| {})
     }
 
     /// 在本连接的根目录执行查询。多条命令可共用截止时间，只取成功退出的命令的标准输出。
@@ -609,6 +609,7 @@ impl Connection {
         exec: &Exec,
         cancel: &dyn Fn() -> bool,
         answer: &dyn Fn(&Ask) -> Option<Vec<u8>>,
+        on_output: &dyn Fn(&[u8]),
     ) -> io::Result<Output> {
         let (id, replies) = self.link.send(kind::EXEC, &exec.encode())?;
         let mut output = Output::default();
@@ -673,6 +674,9 @@ impl Connection {
                 kind::STDOUT => output.stdout.extend_from_slice(data),
                 kind::STDERR => output.stderr.extend_from_slice(data),
                 _ => return Err(wire::invalid("unknown output stream")),
+            }
+            if !data.is_empty() {
+                on_output(data);
             }
             // 输出超过上限：不再接收，通知对端结束命令。
             if exec
@@ -1076,13 +1080,28 @@ pub fn exec_asking(
     cancel: &dyn Fn() -> bool,
     answer: &dyn Fn(&Ask) -> Option<Vec<u8>>,
 ) -> io::Result<Output> {
+    exec_watching(dir, exec, cancel, answer, &|_| {})
+}
+
+/// 同 [`exec_asking`]；每收到一段标准输出或标准错误就立即调用 `on_output`。
+///
+/// # Errors
+///
+/// 同 [`exec`]。
+pub fn exec_watching(
+    dir: &Path,
+    exec: &Exec,
+    cancel: &dyn Fn() -> bool,
+    answer: &dyn Fn(&Ask) -> Option<Vec<u8>>,
+    on_output: &dyn Fn(&[u8]),
+) -> io::Result<Output> {
     let Some(at) = crate::locate(dir) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
     let mut exec = exec.clone();
     let connection = connection(&at.target)?;
     exec.set_directory(connection.host(), at.path);
-    connection.exec(&exec, cancel, answer)
+    connection.exec(&exec, cancel, answer, on_output)
 }
 
 /// 连接不可用的情形。

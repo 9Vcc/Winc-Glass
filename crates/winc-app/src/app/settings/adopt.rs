@@ -78,6 +78,7 @@ impl App {
         let language = old.language != new.language;
         let git = old.git_enabled != new.git_enabled;
         let git_program = old.git_path != new.git_path;
+        let latex_program = old.latex_path != new.latex_path;
         let scan_depth = old.repository_scan_depth != new.repository_scan_depth;
         let trust_all = old.git_trust_all_repositories != new.git_trust_all_repositories;
         let forget_credentials = old.git_remember_credentials != Some(false)
@@ -257,6 +258,9 @@ impl App {
         }
         if images {
             self.preview.markdown.forget_images();
+        }
+        if latex_program {
+            self.preview.latex.forget_tool();
         }
         if git {
             self.git_folder_changed();

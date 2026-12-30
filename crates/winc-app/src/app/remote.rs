@@ -108,6 +108,9 @@ pub(crate) struct RemoteState {
     /// 本次连接中用户勾选「记住密码」后答复的登录密码：（`用户@主机`，密码）。只在连接期间
     /// 留在内存中，连接成功后保存到系统的凭据存储（见 [`passwords`]）。
     password: Option<(String, String)>,
+    /// 用户在登录对话框中修改 SSH 账户后待带给新连接的一次性登录信息：
+    /// `(账户, 密码, 需记住时的登录名)`。
+    pending_login: Option<(String, String, Option<String>)>,
     /// 已提示过连接中断的目录，恢复连接或切换目录时撤下提示。
     lost: Option<PathBuf>,
     /// 中止正在进行的连接；没有连接在进行时为 `None`。
@@ -155,6 +158,7 @@ impl Default for RemoteState {
             questions: None,
             declined: false,
             password: None,
+            pending_login: None,
             lost: None,
             abort: None,
             updates: Arc::default(),
@@ -1042,6 +1046,78 @@ impl App {
         folder.is_some()
     }
 
+    /// 当前正在连接的远端目标。
+    pub(in crate::app) fn remote_connecting_target(&self) -> Option<&Target> {
+        self.remote.connecting.as_ref()
+    }
+
+    /// 用户在 SSH 登录对话框中修改了账户：中止当前连接并改用 `user` 重连，把已输入的密码作为
+    /// 新连接首次匹配询问的一次性答复。
+    pub(in crate::app) fn reconnect_remote_as_user(
+        &mut self,
+        user: &str,
+        prompt_host: &str,
+        password: String,
+        remember: bool,
+    ) {
+        let Some(old_target) = self.remote.connecting.clone() else {
+            return;
+        };
+        let Some(new_target) = old_target.with_user(user) else {
+            return;
+        };
+        let folder = self.remote.connecting_folder.clone();
+        let after = self.remote.after;
+        let was_dialog = self.dialog_is_for(&old_target);
+        let files = self.remote.files.take().map(|(wanted, list)| {
+            let remap = |path: PathBuf| match winc_backend::locate(&path) {
+                Some(at) if at.target == old_target => {
+                    winc_backend::virtual_path(&new_target, &at.path)
+                }
+                _ => path,
+            };
+            let list = list
+                .into_iter()
+                .map(|target| crate::cli::Target {
+                    path: remap(target.path),
+                    ..target
+                })
+                .collect();
+            (remap(wanted), list)
+        });
+        if let Some(abort) = self.remote.abort.take() {
+            abort.abort();
+        }
+        self.remote.connecting = None;
+        self.remote.questions = None;
+        self.remote.progress = None;
+        self.remote.declined = false;
+        self.remote.outcome = Arc::default();
+        if let (Some(old_ssh), Some(new_ssh)) = (old_target.ssh_target(), new_target.ssh_target())
+            && self.state.remote_key(new_ssh.as_str()).is_none()
+            && let Some(key) = self.state.remote_key(old_ssh.as_str()).map(str::to_owned)
+        {
+            self.update_state(move |state| state.set_remote_key(new_ssh.as_str(), &key));
+        }
+        if was_dialog && let Some((host_field, port_field)) = &mut self.remote.form {
+            let host_text = match new_target.port().filter(|_| !port_field.is_empty()) {
+                Some(port) => new_target
+                    .as_str()
+                    .strip_suffix(&format!(":{port}"))
+                    .unwrap_or(new_target.as_str()),
+                None => new_target.as_str(),
+            };
+            *host_field = host_text.to_owned();
+        }
+        self.remote.files = files;
+        let remember_login = remember.then(|| format!("{user}@{prompt_host}"));
+        self.remote.pending_login = Some((user.to_owned(), password, remember_login));
+        self.remote_open(new_target, folder, after);
+        if was_dialog {
+            self.restore_connect_dialog();
+        }
+    }
+
     /// 在后台连接 `target`（已有连接时沿用）并取得其上目录 `folder` 的真实路径（空表示主目录），
     /// 完成后按 `after` 打开它或从它开始浏览；同时只进行一次连接。
     fn remote_open(&mut self, target: Target, folder: String, after: After) {
@@ -1085,11 +1161,20 @@ impl App {
         self.remote.connecting_folder = folder.clone();
         self.remote.after = after;
         self.remote.password = None;
+        let prefilled = self
+            .remote
+            .pending_login
+            .take()
+            .map(|(user, password, remember_login)| {
+                self.remote.password = remember_login.map(|login| (login, password.clone()));
+                (user, password)
+            });
         let allowed = self.config.remote_remember_passwords == Some(true);
         let slot = Arc::clone(&self.remote.outcome);
         let wake = self.link.proxy.clone();
         let staged = wake.clone();
-        let integrate = self.config.terminal_shell_integration != Some(false);
+        let integrate = self.config.terminal_shell_integration != Some(false)
+            || self.config.terminal_git_editor == Some(true);
         let source = self.config.update_source.unwrap_or_default();
         self.spawn_blocking_then(UserEvent::RemoteConnected, move || {
             // 端点只在连接期间存在，`listener` 在任务结束时被丢弃。
@@ -1104,7 +1189,7 @@ impl App {
                 };
                 Arc::new(notify) as Notify
             });
-            let passwords = passwords::Passwords::new(target.as_str(), allowed);
+            let passwords = passwords::Passwords::new(target.as_str(), allowed, prefilled);
             let filled = Arc::clone(&passwords.filled);
             let needs_input = Arc::new(AtomicBool::new(false));
             let asked = Arc::clone(&needs_input);

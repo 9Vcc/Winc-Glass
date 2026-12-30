@@ -305,6 +305,13 @@ fn from_helper() -> Vec<FromHelper> {
             tab: 4,
             event: Event::OpenStdin(b"/tmp/\xff/winc.aB09xz67Yt/stdin".to_vec()),
         },
+        FromHelper::Event {
+            tab: 4,
+            event: Event::OpenWait {
+                fifo: b"/tmp/winc.aB09xz67Yt/wait".to_vec(),
+                files: vec![(b"/srv/COMMIT_EDITMSG".to_vec(), 3, 5)],
+            },
+        },
         FromHelper::Process {
             tab: 1,
             name: "cargo".into(),

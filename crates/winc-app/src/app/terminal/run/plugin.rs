@@ -941,7 +941,7 @@ fn plugin_shell(folder: &Path, shell: Option<&str>) -> ShellKind {
     let shell = shell
         .as_deref()
         .filter(|_| default_shell_applies(&dir, true));
-    launch_kind(&launch(shell, dir, true, Integration::Off), true)
+    launch_kind(&launch(shell, dir, true, Integration::Off, false), true)
 }
 
 fn remote_shell(at: &winc_backend::Location) -> ShellKind {

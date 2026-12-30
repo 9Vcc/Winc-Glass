@@ -195,6 +195,7 @@ git-question-server = 服务器
 git-question-origin = 来自远端
 git-question-account = 账户
 git-question-username = 用户名
+git-question-invalid-account = 用户名无效
 git-question-password = 密码
 git-question-remember = 记住密码
 git-question-remember-passphrase = 记住口令

@@ -142,6 +142,7 @@ pub(in crate::app::terminal) fn launch(
     cwd: Vec<u8>,
     windows: bool,
     integration: Integration,
+    git_editor: bool,
 ) -> Launch {
     if let Some(at) = winc_backend::locate(&bytes_path(&cwd)) {
         use winc_backend::remote::{Host, Shell};
@@ -161,7 +162,14 @@ pub(in crate::app::terminal) fn launch(
                 own.as_deref()
                     .and_then(crate::app::terminal::shells::program_path)
             });
-        return remote_launch(&at, integration, scripts.as_deref(), shell.as_deref(), host);
+        return remote_launch(
+            &at,
+            integration,
+            scripts.as_deref(),
+            shell.as_deref(),
+            host,
+            git_editor,
+        );
     }
     // Windows 上 `/` 开头的目录不是 Windows 程序可用的工作目录。
     let cwd = if windows && cwd.first() == Some(&b'/') {
@@ -204,18 +212,25 @@ pub(super) fn remote_launch(
     scripts: Option<&str>,
     shell: Option<&str>,
     host: Option<winc_backend::remote::Host>,
+    git_editor: bool,
 ) -> Launch {
+    let remote_open = host.is_some_and(|host| !host.is_windows());
     // 集成脚本已写到那台主机上（`scripts` 有值）时由其中的启动脚本启动 shell（见
-    // `winc_pty::scripts`），否则直接启动登录 shell。`shell` 是那台主机上的路径，由调用方
-    // 确认过在那台主机上存在。
+    // `winc_pty::scripts`）；关闭集成但开启 `terminal.gitEditor` 时仍经它导出 `GIT_EDITOR`。
+    // `shell` 是那台主机上的路径，由调用方确认过在那台主机上存在。
     let start = match (integration, shell, scripts) {
         (Integration::On { prompt, python }, _, Some(dir)) => winc_pty::scripts::remote_command(
             prompt,
             python.remote_arg(),
             shell,
-            host.is_some_and(|host| !host.is_windows()),
+            remote_open,
+            true,
+            git_editor && remote_open,
             dir,
         ),
+        (Integration::Off, _, Some(dir)) if git_editor && remote_open => {
+            winc_pty::scripts::remote_command(false, "0", shell, true, false, true, dir)
+        }
         (_, Some(shell), _) => format!("exec {} -l", winc_pty::scripts::single_quoted(shell)),
         (_, None, _) if at.target.is_container() => {
             r#"exec "${SHELL:-$(command -v bash || echo /bin/sh)}""#.to_owned()
