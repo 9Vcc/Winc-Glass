@@ -6,6 +6,7 @@
 //! 收到系统通知后立即唤醒界面，但等待 [`SETTLE`] 之后才处理：切换分支、解压、格式化整个
 //! 项目等操作产生的密集改动合并为一批，只更新一次。
 
+use std::collections::HashSet;
 use std::sync::{PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
@@ -623,9 +624,11 @@ impl App {
         if icon_changed {
             self.reload_project_icon();
         }
+        // 移动目录时可能只收到目录本身的通知，仍需核对其下已打开的文档。
+        let changed: HashSet<&Path> = changes.paths.iter().map(PathBuf::as_path).collect();
         self.sync_documents(|path| {
             (changes.rescan && origin.is_none_or(|dir| path.starts_with(dir)))
-                || changes.paths.iter().any(|p| p == path)
+                || path.ancestors().any(|p| changed.contains(p))
         });
         self.git_paths_changed(&changes, origin);
         // 全局搜索只重搜变化涉及的文件：打开的目录较大（例如整个主目录）时，其他程序持续写入，
