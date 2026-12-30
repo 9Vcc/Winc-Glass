@@ -477,7 +477,7 @@ impl Document {
         // CSV 按列对齐显示时，按绘制出的列位置上下移动，保持在同一列。内联提示和色块的宽度因行
         // 而异。这些情况按各行自己的显示列换算。
         let (pos, goal) = if self.columns(tab_width).is_some()
-            || self.may_have_bidi()
+            || self.has_non_ascii_text()
             || !self.inlays.is_empty()
             || self.shows_whole_line(line)
             || self.shows_whole_line(line.saturating_add_signed(delta))

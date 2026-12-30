@@ -118,7 +118,7 @@ fn wrapped_lines_with(
             return ControlFlow::Break(());
         }
         let limit = limits.of(line);
-        let gaps = limits.gaps(line);
+        let gaps = limits.gaps(line, rule.advance);
         // 普通字符占的显示列数不超过它的 UTF-8 字节数（Tab 与按标签显示的控制字符除外），
         // 按上界可容纳的行无需逐字符测量。
         let tabs = content.bytes().filter(|&b| b == b'\t').count();
@@ -136,11 +136,12 @@ fn wrapped_lines_with(
         let cells = content.len()
             + tabs * rule.tab_width.saturating_sub(1)
             + control_extra
-            + gaps.before(usize::MAX);
+            + gaps.before(usize::MAX)
+            + gaps.spacing_units().div_ceil(SUB);
         if cells <= width {
             return ControlFlow::Continue(());
         }
-        // 有内联提示的行不超过 `MAX_LINE_CHARS` 个字符，按整行的字符表断开。
+        // 有内联提示或自动间距的行不超过 `MAX_LINE_CHARS` 个字符，按整行的字符表断开。
         if !gaps.is_empty() {
             let chars: Vec<char> = content.chars().take(limit).collect();
             let count = wrap::breaks_gapped(&chars, width, rule, gaps).rows();
@@ -372,7 +373,7 @@ const WRAP_JOB_LINES: usize = 64;
 ///
 /// 预先断开在界面线程上进行，每 MB 文字约需 4 ms。短行时该行数足以覆盖两屏；
 /// 长行时通常一至两行即可填满所需的显示行。
-const PREVIEW_LINES: usize = 256;
+pub(crate) const PREVIEW_LINES: usize = 256;
 
 /// 主线程预断行单行最多扫描的字符数，避免超级长行（如数 MB 的 SQL INSERT）卡死界面主线程。
 const PREVIEW_MAX_CHARS: usize = 64 * 1024;
@@ -538,7 +539,8 @@ impl Document {
     /// 为每个版本各启动一个任务会使多个任务同时读取整个文件。上一个任务完成
     /// （[`Document::finish_wrap`]）后，下一次调用按最新的设置和版本返回新的任务。
     pub fn take_wrap_job(&mut self) -> Option<WrapJob> {
-        if self.wrap_pending.is_some() {
+        // 间距改变会使全文断行失效。等索引就绪后只断一次，视口仍由 preview_wrap 先行排版。
+        if self.wrap_pending.is_some() || self.spacing_pending.is_some() {
             return None;
         }
         let key = self
@@ -615,14 +617,10 @@ impl Document {
         let Some(key) = self.wrap_wanted else {
             return false;
         };
-        let same = |w: &Wrap| {
-            (w.width, w.rule, w.revision, w.epoch) == (key.width, key.rule, key.revision, key.epoch)
-        };
-        if self
-            .folds
-            .wrap()
-            .is_some_and(|w| (!w.partial && w.rule.advance == key.rule.advance) || same(w))
-        {
+        let same = |w: &Wrap| (w.width, w.rule, w.revision) == (key.width, key.rule, key.revision);
+        if self.folds.wrap().is_some_and(|w| {
+            w.epoch == key.epoch && ((!w.partial && w.rule.advance == key.rule.advance) || same(w))
+        }) {
             return false;
         }
         let end = (first + PREVIEW_LINES).min(self.text.line_count());
@@ -687,7 +685,11 @@ impl Document {
         parts: std::ops::Range<usize>,
     ) -> Option<Arc<LineWindow>> {
         let wrap = self.folds.wrap().filter(|w| w.revision == self.revision)?;
-        if self.wrap_limit_of(line) != usize::MAX || !wrap.breaks_line(line) {
+        // 虚拟宽度只在短行中出现，按整行的提示和间距断开，不能复用只按原文建立的窗口。
+        if self.wrap_limit_of(line) != usize::MAX
+            || !wrap.breaks_line(line)
+            || !self.inlay_gaps(line).is_empty()
+        {
             return None;
         }
         let long = wrap.long_rows(line);
@@ -920,7 +922,7 @@ impl Document {
         window: &LineWindow,
         gaps: Gaps<'_>,
     ) -> Option<BidiParagraph> {
-        if !self.may_have_bidi()
+        if !self.has_non_ascii_text()
             || !gaps.is_empty()
             || window.col != 0
             || !window.ends
@@ -1107,6 +1109,45 @@ mod tests {
         let mut doc = Document::empty(DocumentId(1));
         doc.text = Content::Large(Box::new(large));
         (doc, dir)
+    }
+
+    #[test]
+    fn markdown_spacing_wraps_only_between_visible_neighbors() {
+        let mut doc = Document::from_text(DocumentId(1), "A中A\n中 AI 文\n`中AI文` [中AI文](link)");
+        doc.set_language("notes.md");
+        assert!(doc.sync_markdown_spacing(true).is_none());
+        assert!(doc.inlay_gaps(1).is_empty() && doc.inlay_gaps(2).is_empty());
+
+        // 汉字宽 102 时刚好占满四格；加一个定点单位后，最后一个 A 换行且段首无间距。
+        doc.set_advance(winc_core::text::Advance::measured(102., 64., 1.));
+        doc.ensure_wrap(Some(4), 4);
+        assert_eq!(doc.rows_of(0), 1);
+        assert_eq!(doc.x_in_row_units(0, 3, 4), 4 * SUB);
+        doc.set_advance(winc_core::text::Advance::measured(103., 64., 1.));
+        doc.show_whole_lines(true);
+        assert_eq!(doc.rows_of(0), 2);
+        assert_eq!(doc.x_in_row_units(0, 3, 4), SUB);
+        assert_eq!(doc.pos_in_row_x(1, SUB / 2 + 1, 4), 3);
+
+        // 在文首粘贴整行触发后台解析，原文换行位置跟着行号移动。其间再打开代码围栏，
+        // 先返回的旧结果不能重新排版已经变成代码的正文。
+        doc.show_whole_lines(false);
+        let paste = format!("<!--{}-->\n", "x".repeat(64 * 1024));
+        doc.execute(crate::Command::Insert(paste), 10, 4);
+        let stale = doc.sync_markdown_spacing(true).unwrap();
+        doc.ensure_wrap(Some(4), 4);
+        assert!(doc.inlay_gaps(0).is_empty());
+        assert_eq!(doc.rows_of(1), 2);
+        doc.execute(crate::Command::Insert("```\n".into()), 10, 4);
+        assert!(doc.sync_markdown_spacing(true).is_none());
+        stale();
+        let latest = doc.sync_markdown_spacing(true).unwrap();
+        assert!(doc.inlay_gaps(1).is_empty());
+        latest();
+        assert!(doc.sync_markdown_spacing(true).is_none());
+        doc.ensure_wrap(Some(4), 4);
+        assert!(doc.inlay_gaps(2).is_empty());
+        assert_eq!(doc.rows_of(2), 1);
     }
 
     #[test]

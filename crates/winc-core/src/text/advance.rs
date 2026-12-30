@@ -113,7 +113,7 @@ impl RowX {
         let mut x = start;
         for (col, &c) in chars.iter().enumerate() {
             positions.push(x);
-            x += cursor.at(offset + col) * SUB;
+            x += cursor.units_at(offset + col);
             x += behind.units(c, x, rule);
         }
         positions.push(x);
@@ -125,7 +125,7 @@ impl RowX {
         if !gaps.is_empty()
             || line.len_chars() > super::MAX_LINE_CHARS
             || line.len_chars() == line.len_bytes()
-            || !line.chars().any(super::bidi::directional)
+            || !line.chars().any(super::is_rtl_char)
         {
             return None;
         }
@@ -177,7 +177,7 @@ impl RowX {
             return row.hit(x, false);
         }
         let col = self.col_under(x);
-        let left = self.x_of(col) + gaps.at(offset + col) * SUB;
+        let left = self.x_of(col) + gaps.units_at(offset + col, offset);
         let right = self.x_of(col + 1);
         col + usize::from(x < right && nearer_right(x, left, right))
     }
@@ -207,7 +207,7 @@ impl Units<'_> {
         let mut cursor = GapCursor::new(self.gaps, start);
         let mut behind = Behind::default();
         for (i, c) in chars.enumerate() {
-            at += cursor.at(start + i) * SUB;
+            at += cursor.units_at(start + i);
             at += behind.units(c, at, self.rule);
         }
         at
@@ -225,7 +225,7 @@ impl Units<'_> {
         let mut cursor = GapCursor::new(self.gaps, 0);
         let mut count = 0;
         for (i, c) in chars.enumerate() {
-            at += cursor.at(i) * SUB;
+            at += cursor.units_at(i);
             let width = behind.units(c, at, self.rule);
             if x < at + width {
                 return i + usize::from(!under && nearer_right(x, at, at + width));

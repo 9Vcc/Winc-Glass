@@ -190,7 +190,13 @@ impl App {
             _ => width,
         };
         let place = TopRow::of(doc);
-        // 设置「超长行完整显示」的变化在此生效：各行的宽度和段数随之变化。
+        // 源码间距与整行显示都在断行前生效，行宽和段数可能随之改变。
+        let epoch = doc.inlay_epoch();
+        let spacing = doc.sync_markdown_spacing(self.config.markdown_auto_spacing == Some(true));
+        let spacing_changed = doc.inlay_epoch() != epoch;
+        if spacing_changed && let Some(last) = self.caches.line_widths.widest.get_mut(&doc.id) {
+            last.remeasure = true;
+        }
         let whole = doc.show_whole_lines(self.config.whole_lines == Some(true));
         doc.ensure_wrap(width, tab_width);
         let job = doc.take_wrap_job().map(|job| (doc.id, job));
@@ -200,7 +206,7 @@ impl App {
             doc.preview_wrap(top, 2 * visible);
         }
         let wrapping = doc.is_wrapping();
-        if doc.wrap_width() != before || whole {
+        if doc.wrap_width() != before || whole || spacing_changed {
             place.restore(doc, wrapping);
             self.caches.sticky_cache.clear();
             self.motion.fold_motion = None;
@@ -209,6 +215,15 @@ impl App {
         if let Some((id, job)) = job {
             self.spawn_wrap_job(id, job);
         }
+        if let Some(index) = spacing {
+            self.spawn_then(UserEvent::MarkdownSpaced, index);
+        }
+    }
+
+    /// 收下当前文档的间距结果，在绘制前更新断行和滚动范围。
+    pub(in crate::app) fn poll_markdown_spacing(&mut self) {
+        self.sync_wrap();
+        self.request_redraw();
     }
 
     /// 在后台线程启动大文件断行任务，完成后推入 `caches.wraps` 并唤醒界面。
@@ -1101,6 +1116,8 @@ struct WidthStyle {
 
 /// 每篇文档保留最近测量的行段和滚动经过的最宽行。宽度以定点单位表示，与视口宽度无关。
 struct WidestLine {
+    /// 自动间距变化也影响屏幕外的文字，需要按新间距重新测量最宽行。
+    remeasure: bool,
     style: WidthStyle,
     revision: u64,
     inlays: u64,
@@ -1158,7 +1175,10 @@ impl LineWidths {
         let mut outside = None;
         let mut retained = None;
         if let Some(last) = previous {
-            let same = last.style == style && last.revision == revision && last.epoch == epoch;
+            let same = !last.remeasure
+                && last.style == style
+                && last.revision == revision
+                && last.epoch == epoch;
             if same && last.inlays == inlays && last.segments == segments {
                 return last.units;
             }
@@ -1185,6 +1205,7 @@ impl LineWidths {
         self.widest.insert(
             doc.id,
             WidestLine {
+                remeasure: false,
                 style,
                 revision,
                 inlays,

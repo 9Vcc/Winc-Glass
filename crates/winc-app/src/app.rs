@@ -590,6 +590,8 @@ pub enum UserEvent {
     FindReplaceConfirmed(Arc<winc_editor::ReplaceConfirmation>),
     /// 用户确认了当前文档的 JSON 排版输出量。
     JsonConfirmed(Arc<editor::editing::JsonConfirmation>),
+    /// Markdown 源码的字间距已在后台算好。
+    MarkdownSpaced,
     /// 大文件的后台断行已完成。
     Wrapped,
     /// 当前文档与剪贴板、已保存的版本的比较已在后台完成。
@@ -1266,6 +1268,7 @@ impl App {
             UserEvent::Replaced => self.poll_replace_all(),
             UserEvent::FindReplaced => self.poll_find_replace(),
             UserEvent::SearchExported => self.poll_search_export(),
+            UserEvent::MarkdownSpaced => self.poll_markdown_spacing(),
             UserEvent::Wrapped => self.poll_wraps(),
             UserEvent::Compared => self.poll_compares(),
             UserEvent::FilesCompared => self.poll_file_compares(),

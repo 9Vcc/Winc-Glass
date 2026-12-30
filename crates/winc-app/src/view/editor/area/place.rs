@@ -33,21 +33,21 @@ impl Screen<'_> {
     }
 
     /// 指定段末尾的边界仍取该段的右端。
-    fn boundary(&self, row: &Row<'_>, part: usize, col: usize) -> f32 {
+    fn boundary(&self, row: &Row<'_>, part: usize, col: usize, extra: usize) -> f32 {
         let units = match row.aligned {
             Some((positions, ..)) => positions[col.min(positions.len() - 1)] * text::SUB,
             None => self
                 .row_x(row, part)
                 .x_of(col.saturating_sub(row.breaks.start_of(part))),
         };
-        self.app.metrics.text_x(row.x0).x(units)
+        self.app.metrics.text_x(row.x0).x(units + extra)
     }
 
     /// 返回字符所在段和左边界。
     pub(super) fn place(&self, row: &Row<'_>, pos: usize) -> (usize, f32) {
         let col = pos.saturating_sub(row.line_start).min(row.chars.len());
         let part = row.breaks.row_of(col);
-        (part, self.boundary(row, part, col))
+        (part, self.boundary(row, part, col, 0))
     }
 
     /// 块状光标和标记需要字符左边界。右向左文字的插入光标在字符右侧。
@@ -62,8 +62,10 @@ impl Screen<'_> {
             let x = axis.x(bounds.start);
             return (part, x, axis.x(bounds.end) - x);
         }
-        let left = self.boundary(row, part, col) + row.gaps.at(col) as f32 * self.cell;
-        let width = self.boundary(row, part, col + 1) - left;
+        let start = row.breaks.start_of(part);
+        let gap = row.gaps.units_at(col, start);
+        let left = self.boundary(row, part, col, gap);
+        let width = self.boundary(row, part, col + 1, 0) - left;
         (part, left, if width > 0.0 { width } else { self.cell })
     }
 
@@ -91,10 +93,15 @@ impl Screen<'_> {
                 });
                 continue;
             }
+            let space = if a < b {
+                leading_space(row.gaps, a, row.breaks.start_of(part))
+            } else {
+                0
+            };
             f(
                 row.y + part as f32 * self.lh,
-                self.boundary(row, part, a),
-                self.boundary(row, part, b),
+                self.boundary(row, part, a, space),
+                self.boundary(row, part, b, 0),
             );
         }
     }

@@ -8,6 +8,14 @@ pub(in crate::view) fn caret_rect(x: f32, y: f32, line_height: f32) -> Rect {
     Rect::new(x, y, 2.0, line_height)
 }
 
+/// 选区和标记只有跨过相邻字符才覆盖中间的自动间距，内联提示仍按原来的边界绘制。
+pub(super) fn leading_space(gaps: text::Gaps<'_>, col: usize, start: usize) -> usize {
+    if gaps.is_empty() || col <= start || gaps.at(col) != 0 {
+        return 0;
+    }
+    gaps.units_at(col, start)
+}
+
 /// 返回 `y` 处开始、共 `rows` 段的一行中与 `clip` 相交的段（左闭右开）；`lh` 是行高。
 ///
 /// `y` 为 `f64`：长行的第一段可在屏幕之外数亿像素处，`f32` 分辨不出其中的各段。
@@ -309,13 +317,11 @@ impl WrappedLine {
                     gaps,
                     r.start,
                 );
-                let x_at = |pos: usize| {
-                    app.metrics
-                        .text_x(origin_x)
-                        .x(layout.x_of(pos.saturating_sub(a)))
-                };
-                let x0 = x_at(selection.from().max(a));
-                let mut x1 = x_at(selection.to().min(end));
+                let axis = app.metrics.text_x(origin_x);
+                let from = selection.from().saturating_sub(a);
+                let space = leading_space(gaps, r.start + from, r.start);
+                let x0 = axis.x(layout.x_of(from) + space);
+                let mut x1 = axis.x(layout.x_of(selection.to().min(end) - a));
                 // 选区跨过行尾时多绘制一小截（0.6 个字符宽），表示换行符也被选中。
                 if last && selection.to() > end {
                     x1 += app.metrics.cell * 0.6;
@@ -560,7 +566,12 @@ pub(super) fn draw_selection(
                             } else {
                                 doc.inlay_gaps(line)
                             };
-                            text::Units { rule, gaps }.col_to_cell(slice, col)
+                            let units = text::Units { rule, gaps }.col_to_cell(slice, col);
+                            if pos == selection.from() {
+                                units + leading_space(gaps, col, 0)
+                            } else {
+                                units
+                            }
                         }
                     };
                     app.metrics.text_x(origin_x).x(units)

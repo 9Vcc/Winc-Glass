@@ -149,45 +149,6 @@ impl App {
         }
     }
 
-    /// 连接对话框填写的主机是否是 `target`。
-    pub(super) fn dialog_is_for(&self, target: &Target) -> bool {
-        self.remote.form.as_ref().is_some_and(|(host, port)| {
-            let port = parse_port(port).ok();
-            port.and_then(|port| Target::with_port(host, port)).as_ref() == Some(target)
-        })
-    }
-
-    /// 正在进行的连接是否是连接对话框的那一个。
-    pub(super) fn dialog_connecting(&self) -> bool {
-        let connecting = self.remote.connecting.as_ref();
-        connecting.is_some_and(|target| self.dialog_is_for(target))
-    }
-
-    /// 到 `target` 的连接结束时调用：另一台主机的连接对话框为它的询问让位后还没有恢复时，重新
-    /// 显示。已有别的对话框时不再恢复。
-    pub(super) fn return_connect_dialog(&mut self, target: &Target) {
-        if self.dialog_is_for(target) {
-            return;
-        }
-        let Some((host, port)) = self.remote.form.clone() else {
-            return;
-        };
-        match &self.overlays.form_dialog {
-            Some(dialog) if matches!(dialog.kind, FormKind::Connect) => {}
-            Some(_) => self.remote.form = None,
-            None => self.open_connect_dialog(&host, &port, false),
-        }
-    }
-
-    /// 结束连接对话框，不触发用户取消时的操作。
-    pub(super) fn finish_connect_dialog(&mut self) {
-        self.remote.form = None;
-        self.connect_dialog_steps_aside();
-        if self.remote.stepping {
-            self.close_form_dialog();
-        }
-    }
-
     /// 是否正在连接远端主机，以打开目录 `folder`。
     pub(crate) fn connecting_to(&self, folder: &Path) -> bool {
         let Some(target) = &self.remote.connecting else {

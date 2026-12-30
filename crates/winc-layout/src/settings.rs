@@ -283,6 +283,8 @@ pub enum Setting {
     TextWidth,
     /// Markdown 预览中比正文宽的表格限制在正文宽度以内（`markdown.fitTablesToTextWidth`）。
     MarkdownFitTables,
+    /// Markdown 源码中的中西文自动间距（`markdown.autoSpacing`）。
+    MarkdownAutoSpacing,
     /// 分栏模式下预览所在的一侧。
     SplitPreviewPosition,
     /// Markdown 预览正文的字体（`markdown.font`）。

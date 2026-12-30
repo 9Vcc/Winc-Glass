@@ -342,7 +342,7 @@ impl Document {
     }
 
     /// 纯 ASCII 文档和大文件直接沿用原有的坐标换算。
-    pub(crate) fn may_have_bidi(&self) -> bool {
+    pub(crate) fn has_non_ascii_text(&self) -> bool {
         self.text
             .rope()
             .is_some_and(|rope| rope.len_chars() != rope.len_bytes())
@@ -350,7 +350,7 @@ impl Document {
 
     /// 正文未折行时的双向布局。差异视图、列对齐和超长行仍用逻辑坐标。
     pub fn visual_row(&self, line: usize, tab_width: usize) -> Option<winc_core::text::RowX> {
-        if !self.may_have_bidi() || self.column_separator().is_some() {
+        if !self.has_non_ascii_text() || self.column_separator().is_some() {
             return None;
         }
         winc_core::text::RowX::visual_line(

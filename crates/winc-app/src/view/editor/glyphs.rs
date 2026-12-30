@@ -409,7 +409,7 @@ pub(in crate::view) fn draw_glyph_run(
                 visual.rtl(col - start).then_some(visual),
             )
         } else {
-            let x = axis.x(row.x_of(col - start) + gap.at(col) * text::SUB);
+            let x = axis.x(row.x_of(col - start) + gap.units_at(col));
             if x > clip.right() {
                 break;
             }
@@ -556,10 +556,10 @@ fn ascii_run_end(
     end
 }
 
-/// 返回第 `col` 列之后第一处虚拟宽度所在的列；没有时为 `usize::MAX`。
+/// ASCII 批绘和连字遇到汉字就会停止，只需在整列提示处另行截断。
 fn next_gap(gaps: text::Gaps<'_>, col: usize) -> usize {
-    let after = gaps.0.partition_point(|&(at, _)| at <= col);
-    gaps.0.get(after).map_or(usize::MAX, |&(at, _)| at)
+    let after = gaps.cells.partition_point(|&(at, _)| at <= col);
+    gaps.cells.get(after).map_or(usize::MAX, |&(at, _)| at)
 }
 
 /// 一段连字最多的字符数（字符）：更长的连续符号（如分隔线）分段整形，缓存的键不至过长。

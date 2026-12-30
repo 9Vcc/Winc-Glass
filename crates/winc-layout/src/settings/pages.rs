@@ -345,6 +345,7 @@ impl Setting {
             | S::MarkdownDefaultView
             | S::TextWidth
             | S::MarkdownFitTables
+            | S::MarkdownAutoSpacing
             | S::MarkdownLineNumbers
             | S::MarkdownStrictBreaks
             | S::MarkdownFrontVertical

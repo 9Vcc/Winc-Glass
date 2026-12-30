@@ -747,6 +747,7 @@ impl App {
             | UserEvent::Replaced
             | UserEvent::FindReplaced
             | UserEvent::SearchExported
+            | UserEvent::MarkdownSpaced
             | UserEvent::Wrapped
             | UserEvent::Compared
             | UserEvent::FilesCompared

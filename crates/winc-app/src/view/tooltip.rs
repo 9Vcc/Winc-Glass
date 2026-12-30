@@ -1,6 +1,9 @@
 //! 悬停提示：停留满 `TOOLTIP_DELAY` 后淡入，按目标放在按钮下方、旁边或从鼠标处开始。
 
 mod blame;
+mod log;
+
+pub(in crate::view) use log::fold_all_tip;
 
 use std::borrow::Cow;
 
@@ -105,7 +108,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .or_else(|| button_tip(app))
         .or_else(|| app.page_tip().map(|(rect, tip)| (rect, tip.to_string())))
         .or_else(|| link_tip(app))
-        .or_else(|| log_tip(app))
+        .or_else(|| log::entry_tip(app))
         .or_else(|| app.hits.name_tip.clone())
         .or_else(|| tree_tip(app));
     let Some((button, label)) = tip else {
@@ -381,211 +384,7 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
     })
 }
 
-/// 返回鼠标所在的日志条目（头像、提交图的线段、截短的分支名、文件和提交说明）的提示；鼠标不在
-/// 这些位置上时为 `None`。
-fn log_tip(app: &App) -> Option<(Rect, String)> {
-    use crate::app::git::log::{LogPill, LogTarget};
-    if let Hover::Log(target @ LogTarget::Filter(pill)) = app.pointer.hover {
-        let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
-        let view = app.log_view()?;
-        let values: &[String] = match pill {
-            LogPill::Branch => &view.query.branches,
-            LogPill::Author => &view.query.authors,
-            LogPill::Path => &view.query.paths,
-            _ => &[],
-        };
-        let text =
-            if pill == LogPill::Branch && (1..=5).contains(&view.query.repository_branches.len()) {
-                view.query
-                    .repository_branches
-                    .iter()
-                    .map(|(root, reference)| {
-                        format!("{reference} · {}", app.log_repository_title(root))
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else if (2..=5).contains(&values.len()) {
-                values
-                    .iter()
-                    .map(|s| pill.label(s))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else if pill == LogPill::Repo && (2..=5).contains(&view.repositories.len()) {
-                view.repositories
-                    .iter()
-                    .map(|r| app.log_repository_title(r))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else {
-                git::log::pill_value(app, view, pill)
-            };
-        return Some((rect, text));
-    }
-    Some(match app.pointer.hover {
-        // 日志列表中的作者头像：提示作者名和邮箱。
-        Hover::Log(crate::app::git::log::LogTarget::Avatar(i)) => {
-            let hit = app
-                .hits
-                .log
-                .iter()
-                .find(|(_, t)| *t == crate::app::git::log::LogTarget::Avatar(i));
-            let commit = app.log_view().and_then(|v| v.commits.get(i));
-            match (hit, commit) {
-                (Some(&(rect, _)), Some(c)) => (rect, format!("{} <{}>", c.author, c.email)),
-                _ => return None,
-            }
-        }
-        // 日志列表中名称被截短的单个引用徽章：提示完整名称。
-        Hover::Log(target @ crate::app::git::log::LogTarget::RefBadge(i, idx)) => {
-            if !app.git.log.truncated_badges.contains(&(i, idx)) {
-                return None;
-            }
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let commit = app.log_view()?.commits.get(i)?;
-            let (r, remote) = *commit.labels().get(idx)?;
-            (hit.0, r.label(remote))
-        }
-        // 日志列表中收起的「+N」引用：弹窗未打开时提示全部名称。
-        Hover::Log(target @ crate::app::git::log::LogTarget::RefsMore(i)) => {
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let commit = app.log_view()?.commits.get(i)?;
-            if app
-                .git
-                .log
-                .refs_popover
-                .as_ref()
-                .is_some_and(|p| p.key.matches(commit))
-            {
-                return None;
-            }
-            let names: Vec<String> = (commit.labels().into_iter())
-                .map(|(r, remote)| r.label(remote))
-                .collect();
-            (hit.0, names.join("\n"))
-        }
-        // 分支面板中分支行左侧的收藏星标按钮。
-        Hover::Log(target @ crate::app::git::log::LogTarget::StarBranch(i)) => {
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let rows = app.log_branch_rows();
-            let tip = if app.log_branch_starred(rows.get(i)?) {
-                t!("git-branch-unfavorite")
-            } else {
-                t!("git-branch-favorite")
-            };
-            (hit.0, tip.to_owned())
-        }
-        // 提交图中线段的目标：点击后跳转到的提交。
-        Hover::Log(crate::app::git::log::LogTarget::Line(row, line)) => {
-            let target = crate::app::git::log::LogTarget::Line(row, line);
-            if !app.hits.log.iter().any(|(_, t)| *t == target) {
-                return None;
-            }
-            // 线段的命中框很小，提示放在鼠标下方，不按命中框居中。
-            let (mx, my) = app.mouse();
-            let rect = Rect::new(mx, my + 6.0, 0.0, 0.0);
-            let commit = app
-                .log_line_target(row, line)
-                .and_then(|j| app.log_view().and_then(|v| v.commits.get(j)));
-            let label = match commit {
-                Some(c) => t!(
-                    "workspace-tip-log-go-to",
-                    commit = crate::app::git::log::short(&c.oid),
-                    subject = c.subject.as_str()
-                ),
-                None => t!("workspace-tip-log-target-not-loaded").to_owned(),
-            };
-            (rect, label)
-        }
-        // 日志分支面板中截短了的分支、标签和目录名：提示全名。
-        Hover::Log(crate::app::git::log::LogTarget::BranchRow(i))
-            if app.git.log.long_branches.contains(&i) =>
-        {
-            use crate::app::git::log::{BranchRow, LogTarget};
-            let hit = app
-                .hits
-                .log
-                .iter()
-                .find(|(_, t)| *t == LogTarget::BranchRow(i));
-            let rows = app.log_branch_rows();
-            let row = rows.get(i)?;
-            let name = match row {
-                crate::app::git::log::LogBranchRow::Repository { root, error, .. } => {
-                    Some(error.clone().unwrap_or_else(|| root.display().to_string()))
-                }
-                crate::app::git::log::LogBranchRow::Item { row: item, .. } => match item {
-                    BranchRow::Branch { .. } => app.log_branch(row).map(|b| b.name.clone()),
-                    BranchRow::Tag(index) => app.log_refs(row.root()).1.get(*index).cloned(),
-                    BranchRow::Folder { path, .. } => Some(path.clone()),
-                    _ => None,
-                },
-            };
-            match (hit, name) {
-                (Some(&(rect, _)), Some(name)) => (rect, name),
-                _ => return None,
-            }
-        }
-        // 日志详情中目录被截短或文件被改名的条目：显示完整路径。
-        Hover::Log(crate::app::git::log::LogTarget::File(i))
-            if app.git.log.long_files.contains(&i) =>
-        {
-            let hit = app
-                .hits
-                .log
-                .iter()
-                .find(|(_, t)| *t == crate::app::git::log::LogTarget::File(i));
-            match (hit, app.log_file_tip(i)) {
-                (Some(&(rect, _)), Some(tip)) => (rect, tip),
-                _ => return None,
-            }
-        }
-        Hover::Log(target @ crate::app::git::log::LogTarget::CompareSwap) => {
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            (hit.0, t!("git-compare-swap").to_owned())
-        }
-        Hover::Log(target @ crate::app::git::log::LogTarget::CloseCompare) => {
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            let multi = app
-                .log_view()
-                .and_then(|v| v.compare.as_ref())
-                .is_some_and(|c| c.commits.is_some());
-            let label = if multi {
-                t!("git-log-hint-exit-multi")
-            } else {
-                t!("git-log-hint-exit-compare")
-            };
-            (hit.0, label.to_owned())
-        }
-        // 日志详情里改动的文件一行右端的「全部折叠」「全部展开」。
-        Hover::Log(target @ crate::app::git::log::LogTarget::FilesFoldAll) => {
-            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
-            (hit.0, fold_all_tip(&app.log_file_layout()))
-        }
-        // 日志列表中延伸到右端仍放不下的提交说明：提示整句。
-        Hover::Log(crate::app::git::log::LogTarget::Row(i)) => {
-            let hit = app
-                .hits
-                .log
-                .iter()
-                .find(|(_, t)| *t == crate::app::git::log::LogTarget::Row(i));
-            let commit = app.log_view().and_then(|v| v.commits.get(i));
-            match (hit, commit) {
-                (Some(&(rect, _)), Some(c)) => {
-                    let label = match &c.repository {
-                        Some(root) => format!("{}\n{}", c.subject, root.display()),
-                        None if app.git.log.clipped == Some(i) => c.subject.clone(),
-                        None => return None,
-                    };
-                    (rect, label)
-                }
-                _ => return None,
-            }
-        }
-        _ => return None,
-    })
-}
-
-/// 返回 Git 面板标题行的按钮、日志标签栏右端的「移至面板」、提交历史标题行按钮的提示：对着的
-/// 范围和文字；鼠标不在这些位置上时为 `None`。
+/// Git 面板、日志和提交历史标题行按钮的提示。
 fn git_tip(app: &App) -> Option<(Rect, String)> {
     use crate::app::git::panel::PanelHit;
     let commit_hit = |target| {
@@ -618,59 +417,7 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             let label = winc_layout::with_key(tip, Some(Action::GitShowLog));
             Some((commit_hit(target)?, label))
         }
-        Hover::Log(
-            target @ (crate::app::git::log::LogTarget::Refresh
-            | crate::app::git::log::LogTarget::Fetch
-            | crate::app::git::log::LogTarget::CompareWorktree
-            | crate::app::git::log::LogTarget::CherryPick
-            | crate::app::git::log::LogTarget::LocateHead
-            | crate::app::git::log::LogTarget::BranchesToggle
-            | crate::app::git::log::LogTarget::DetailsToggle
-            | crate::app::git::log::LogTarget::ToggleCommitInfo
-            | crate::app::git::log::LogTarget::Columns
-            | crate::app::git::log::LogTarget::BranchesExpandAll
-            | crate::app::git::log::LogTarget::BranchesCollapseAll),
-        ) => {
-            use crate::app::git::log::LogTarget;
-            let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
-            let label = match target {
-                LogTarget::Refresh => t!("git-log-refresh"),
-                LogTarget::Fetch => t!("menu-git-fetch"),
-                LogTarget::CompareWorktree => t!("menu-log-compare-worktree"),
-                LogTarget::CherryPick => t!("menu-log-cherry-pick"),
-                LogTarget::LocateHead => t!("git-log-locate-head"),
-                LogTarget::BranchesToggle => {
-                    if app.state.log_branches.unwrap_or(true) {
-                        t!("git-log-hide-branches")
-                    } else {
-                        t!("git-log-show-branches")
-                    }
-                }
-                LogTarget::DetailsToggle => {
-                    if app.state.log_details.unwrap_or(true) {
-                        t!("git-log-hide-details")
-                    } else {
-                        t!("git-log-show-details")
-                    }
-                }
-                LogTarget::ToggleCommitInfo => {
-                    if app.log_commit_info_open() {
-                        t!("git-log-hide-commit-info")
-                    } else {
-                        t!("git-log-show-commit-info")
-                    }
-                }
-                LogTarget::Columns => t!("git-log-view-options"),
-                LogTarget::BranchesExpandAll => t!("git-log-expand-branches"),
-                LogTarget::BranchesCollapseAll => t!("git-log-collapse-branches"),
-                _ => return None,
-            };
-            let action = match target {
-                LogTarget::Refresh => Some(Action::GitRefreshLog),
-                _ => None,
-            };
-            Some((rect, winc_layout::with_key(label, action)))
-        }
+        Hover::Log(target) => log::button_tip(app, target),
         _ => None,
     }
 }
@@ -1505,13 +1252,4 @@ fn tip_lines(
         }
     }
     lines
-}
-
-/// 文件列表标题行上「全部折叠」「全部展开」的提示，与按钮当前的作用一致（见
-/// [`crate::app::git::log::dirs_open`]）。
-pub(in crate::view) fn fold_all_tip(rows: &[crate::app::git::log::LogFileRow]) -> String {
-    match crate::app::git::log::dirs_open(rows) {
-        Some(true) => t!("menu-commit-collapse-all").to_owned(),
-        _ => t!("menu-commit-expand-all").to_owned(),
-    }
 }

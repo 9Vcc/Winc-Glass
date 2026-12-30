@@ -214,6 +214,11 @@ impl Screen<'_> {
         let gutter_rows = rows.max(first_part + breaks.rows());
         let gutter_room = (gutter_rows - 1) as f64 * f64::from(lh);
         let gutter_shift = (f64::from(text_rect.y) - y).clamp(0.0, gutter_room);
+        let mut gaps = match (&window, &span, truncated) {
+            (None, None, false) => self.doc.inlay_gaps(line),
+            _ => text::Gaps::NONE,
+        };
+        let mut kept = Vec::new();
         // 仅在选区相交时复用绘制缓冲。换行符在行内不绘制也不占宽度，保留原列号供着色和断行。
         let chars = if let Some(sel) = self.replacing
             && sel.from() < start + chars.len()
@@ -224,16 +229,13 @@ impl Screen<'_> {
             let from = sel.from().saturating_sub(start);
             let to = (sel.to() - start).min(chars.len());
             composing[from..to].fill('\n');
+            gaps = gaps.replacing(from, to, &mut kept);
             &composing[..]
         } else {
             chars
         };
         // 组字文字所在的主光标在这一行时，在光标处为它预留虚拟宽度，其后的文字右移。
         let preedit = self.app.preedit_at(Focus::Editor);
-        let gaps = match (&window, &span, truncated) {
-            (None, None, false) => self.doc.inlay_gaps(line),
-            _ => text::Gaps::NONE,
-        };
         let reserve = (line == self.caret_line && !preedit.is_empty() && aligned.is_none())
             .then(|| self.caret_col.checked_sub(first_col))
             .flatten()
@@ -258,7 +260,7 @@ impl Screen<'_> {
         });
         let mut reserved = Vec::new();
         if ghost_cells.is_some() || reserve.is_some() {
-            reserved.extend_from_slice(gaps.0);
+            reserved.extend_from_slice(gaps.cells);
             if let Some((col, cells)) = ghost_cells {
                 match reserved.binary_search_by_key(&col, |&(at, _)| at) {
                     Ok(i) => reserved[i].1 += cells,
@@ -307,7 +309,7 @@ impl Screen<'_> {
             gaps: if reserved.is_empty() {
                 gaps
             } else {
-                text::Gaps(&reserved)
+                gaps.with_cells(&reserved)
             },
             preedit,
             collapsed: self.doc.folds().is_collapsed(line),
@@ -359,7 +361,7 @@ impl Screen<'_> {
             brackets: bracket_colors,
         };
         let units = self.draw_content_units(frame, &row, style);
-        if !gaps.is_empty() {
+        if !gaps.cells.is_empty() {
             self.draw_inlays(frame, &row, inlay_hits);
             self.draw_swatches(frame, &row, gaps);
         }

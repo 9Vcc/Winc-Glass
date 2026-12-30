@@ -6,8 +6,8 @@ use unicode_bidi::{BidiClass, Level, ParagraphBidiInfo};
 
 use super::{CellRule, Gaps, RowX};
 
-/// 跳过常见的纯左向右文字。方向控制字符也能改变后续文字的显示顺序。
-pub(super) fn directional(c: char) -> bool {
+/// 字符是否需要从右向左排版或指定了从右向左的方向。
+pub fn is_rtl_char(c: char) -> bool {
     matches!(c as u32, 0x0590..=0x08ff | 0x200f..=0x2069 | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff)
         && matches!(
             unicode_bidi::bidi_class(c),
@@ -25,7 +25,7 @@ pub struct BidiParagraph {
 impl BidiParagraph {
     /// 对完整逻辑行判断一次方向，折行后即使一段仅含数字或空白也继承该行的层级。
     pub fn new(chars: &[char]) -> Option<Self> {
-        if chars.len() > super::MAX_LINE_CHARS || !chars.iter().copied().any(directional) {
+        if chars.len() > super::MAX_LINE_CHARS || !chars.iter().copied().any(is_rtl_char) {
             return None;
         }
         Some(Self::analyze(chars))

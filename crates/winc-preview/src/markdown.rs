@@ -1221,6 +1221,7 @@ mod sections;
 pub use list::{ListItems, OrderedList, split_list_items};
 pub use parse_options::{Options, SoftBreaks};
 pub use sections::Section;
+pub use syntax::prose_ranges;
 pub mod reveal;
 #[cfg(test)]
 mod tests;

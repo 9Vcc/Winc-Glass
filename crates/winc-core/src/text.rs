@@ -14,7 +14,7 @@ mod words;
 pub mod wrap;
 
 pub use advance::*;
-pub use bidi::{BidiParagraph, BidiRow};
+pub use bidi::{BidiParagraph, BidiRow, is_rtl_char};
 pub use gaps::*;
 pub use lines::*;
 pub use words::*;

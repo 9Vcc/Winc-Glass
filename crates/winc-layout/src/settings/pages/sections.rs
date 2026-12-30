@@ -292,7 +292,12 @@ fn markdown() -> Vec<Section> {
         ),
         group(
             t!("settings-group-layout"),
-            vec![S::MarkdownDefaultView, S::TextWidth, S::MarkdownFitTables],
+            vec![
+                S::MarkdownDefaultView,
+                S::TextWidth,
+                S::MarkdownFitTables,
+                S::MarkdownAutoSpacing,
+            ],
         ),
         group(
             t!("settings-group-writing"),

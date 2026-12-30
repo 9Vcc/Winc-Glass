@@ -118,9 +118,14 @@ pub(crate) struct Limits<'a> {
 
 impl Limits<'_> {
     /// 第 `line` 行的虚拟宽度。
-    pub fn gaps(&self, line: usize) -> winc_core::text::Gaps<'_> {
-        self.inlays
-            .map_or(winc_core::text::Gaps::NONE, |inlays| inlays.gaps(line))
+    pub fn gaps(
+        &self,
+        line: usize,
+        advance: winc_core::text::Advance,
+    ) -> winc_core::text::Gaps<'_> {
+        self.inlays.map_or(winc_core::text::Gaps::NONE, |inlays| {
+            inlays.gaps(line, advance)
+        })
     }
 
     /// 第 `line` 行的上限（字符）。
