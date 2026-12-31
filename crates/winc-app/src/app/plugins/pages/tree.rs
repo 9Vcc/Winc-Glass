@@ -148,7 +148,7 @@ pub(crate) struct Span {
 }
 
 /// 带样式的文字。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct RichText {
     /// 各段文字连在一起的全文，可以含换行。
     pub text: String,

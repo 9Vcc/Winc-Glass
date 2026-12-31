@@ -136,16 +136,18 @@ impl App {
         ])
     }
 
-    /// 插件 `plugin` 的收缩栏页面 `name` 正在显示时返回它的标识，给出的标签编号 `tab` 须相符。
-    fn shown_section_page(&self, plugin: &str, name: &str, tab: Option<u64>) -> Option<DocumentId> {
+    /// 插件 `plugin` 的收缩栏页面或右侧面板页面 `name` 正在显示时返回它的标识，给出的标签编号
+    /// `tab` 须相符。
+    fn shown_side_page(&self, plugin: &str, name: &str, tab: Option<u64>) -> Option<DocumentId> {
         let doc = self.plugins.as_ref()?.pages.docked(plugin, name)?;
-        (tab.is_none_or(|tab| tab == doc.0) && self.section_page_shown(doc)).then_some(doc)
+        let shown = self.section_page_shown(doc) || self.shown_panel_page() == Some(doc);
+        (tab.is_none_or(|tab| tab == doc.0) && shown).then_some(doc)
     }
 
     /// 核对接收时刻、进程、标签和实际显示的子树，避免排队中的请求移动其他页面的光标。
     ///
-    /// 只滚动（`end` 为 `None`）正在显示的收缩栏页面时，不要求它是最近操作的页面，也不要求它
-    /// 正在接收键盘输入。
+    /// 只滚动（`end` 为 `None`）正在显示的收缩栏页面或右侧面板页面时，不要求它是最近操作的页面，
+    /// 也不要求它正在接收键盘输入。
     pub(super) fn navigate_page(
         &mut self,
         plugin: &str,
@@ -155,10 +157,10 @@ impl App {
         (end, top): (Option<bool>, bool),
         received: Instant,
     ) -> Result<(), Failure> {
-        let section = (end.is_none())
-            .then(|| self.shown_section_page(plugin, name, tab))
+        let side = (end.is_none())
+            .then(|| self.shown_side_page(plugin, name, tab))
             .flatten();
-        let (doc, pane, since) = section
+        let (doc, pane, since) = side
             .map(|doc| (doc, None, received))
             .or_else(|| self.plugins.as_ref()?.pages.interaction)
             .ok_or(Failure::PageDenied)?;
@@ -168,7 +170,7 @@ impl App {
             || page.page != name
             || tab.is_some_and(|tab| tab != doc.0)
             || page.detached()
-            || section.is_none() && self.page_covered()
+            || side.is_none() && self.page_covered()
         {
             return Err(Failure::PageDenied);
         }
@@ -185,10 +187,10 @@ impl App {
                 field: "id",
             }));
         }
-        if (section.is_none() || self.keyboard_page() == Some(doc)) && self.ime_awaiting_commit() {
+        if (side.is_none() || self.keyboard_page() == Some(doc)) && self.ime_awaiting_commit() {
             return Err(Failure::Composing);
         }
-        if section.is_none() && self.page_with_keyboard() != Some(doc)
+        if side.is_none() && self.page_with_keyboard() != Some(doc)
             || pane.is_some_and(|pane| pane != self.editor.panes.focused)
             || page.sidebar && (!self.sidebar_open() || self.shown_sidebar_page() != Some(doc))
             || page.panel && self.shown_panel_page() != Some(doc)

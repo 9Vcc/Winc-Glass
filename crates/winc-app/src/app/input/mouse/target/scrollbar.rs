@@ -40,7 +40,7 @@ impl App {
                 .preview
                 .pages
                 .bars(doc, revision, view)
-                .find(|b| {
+                .filter(|b| {
                     b.clip.contains(x, y)
                         && match b.across {
                             true => y >= b.track.bottom() - SCROLLBAR_HIT,
@@ -48,6 +48,8 @@ impl App {
                         }
                         && popover.is_none_or(|pop| pop.contains(b.clip.x + 1.0, b.clip.y + 1.0))
                 })
+                // 右下角两条轨道的热区重叠，优先抓住指针下的滑块，其余按原顺序命中。
+                .min_by_key(|b| !b.thumb.contains(x, y))
                 .map(|b| match b.across {
                     true => (b.bar, grab(x, b.thumb.x, b.thumb.w)),
                     false => (b.bar, grab(y, b.thumb.y, b.thumb.h)),

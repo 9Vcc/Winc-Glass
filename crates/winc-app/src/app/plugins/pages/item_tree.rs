@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::super::code::FileMark;
-use super::{ButtonImage, NodeKind, PageState, PluginPage};
+use super::{ButtonImage, NodeKind, PageState, PluginPage, Span, SpanStyle};
 
 /// 一个页面中各树形列表合计最多的项数。
 pub(crate) const MAX_TREE_ITEMS: usize = 10_000;
@@ -34,6 +34,8 @@ pub(crate) struct TreeItem {
     pub id: Arc<str>,
     /// 名称。
     pub text: Box<str>,
+    /// 名称的各段样式，最后一段在名称的结尾结束。名称没有分段时为空。
+    pub spans: Box<[Span]>,
     /// 名称之后的淡色说明，没有时为空串。
     pub detail: Box<str>,
     /// 名称之前的图标。
@@ -54,6 +56,18 @@ pub(crate) struct TreeItem {
     pub expandable: bool,
     /// 插件给出的展开状态，没有给出时为 `None`。显示的状态见 [`TreeState`]。
     pub expanded: Option<bool>,
+}
+
+impl TreeItem {
+    /// 依次返回名称的各段文字和样式，名称没有分段时为空。
+    pub(crate) fn runs(&self) -> impl Iterator<Item = (&str, &SpanStyle)> {
+        let mut start = 0;
+        self.spans.iter().map(move |span| {
+            let text = &self.text[start..span.end];
+            start = span.end;
+            (text, &span.style)
+        })
+    }
 }
 
 /// 插件给出的树形列表。
@@ -105,6 +119,7 @@ impl ItemTree {
                 size_of::<TreeItem>()
                     + shared(&item.id)
                     + item.text.len()
+                    + size_of_val(&*item.spans)
                     + item.detail.len()
                     + icon
                     + item.tip.as_deref().map_or(0, shared)

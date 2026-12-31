@@ -305,11 +305,13 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
     let top = area.y + pad_top - scroll;
     layout.placement = (left, area.y + pad_top, frame.scale());
     let editing_room = typing.as_ref().map_or(0, |_| room.min(reserve));
+    let mut stamp = app.page_hit_stamp(doc);
+    (stamp.0, stamp.1) = layout.display_version();
     let mut paint = RowPaint {
         selecting,
         mark: None,
         doc,
-        stamp: app.page_hit_stamp(doc),
+        stamp,
         bars,
         save_offsets: primary && !layout.pending,
         controls,

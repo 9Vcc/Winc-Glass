@@ -165,14 +165,15 @@ fn draw_failed(
     let rect = Rect::new(left, row.bottom() + 8.0, w, BUTTON_H);
     let hovered = app.pointer.hover == Hover::PluginPage(app.hits.plugin_page.len());
     draw_action_button(app, frame, rect, label, ButtonRole::Normal, true, hovered);
-    static RESTART: std::sync::LazyLock<Arc<str>> = std::sync::LazyLock::new(|| Arc::from(""));
-    push_hit(
-        app,
-        (rect, area),
+    let hit = PageHit {
+        stamp: app.page_hit_stamp(doc),
         doc,
-        Arc::clone(&RESTART),
-        HitKind::Button,
-    );
+        id: empty_id(),
+        url: None,
+        kind: HitKind::Button,
+        tip: None,
+    };
+    app.hits.plugin_page.push((rect.intersect(area), hit));
 }
 
 /// 在页面中央绘制启动说明，按窗格宽度复用截短结果。
@@ -205,40 +206,6 @@ fn draw_starting(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, area: Re
     );
     let x = (area.x + (area.w - w) / 2.0).round();
     ui_text(frame, app, x, row, &message, app.palette.text_muted, area);
-}
-
-/// 记下本帧页面 `doc` 上一个命中范围 `rect`（裁剪到 `area`）。
-fn push_hit(
-    app: &mut App,
-    (rect, area): (Rect, Rect),
-    doc: DocumentId,
-    id: Arc<str>,
-    kind: HitKind,
-) {
-    let hit = PageHit {
-        stamp: app.page_hit_stamp(doc),
-        doc,
-        id,
-        url: None,
-        kind,
-        tip: None,
-    };
-    app.hits.plugin_page.push((rect.intersect(area), hit));
-}
-
-/// 记下本帧页面 `doc` 上接收放下的文件的节点 `id` 的可见范围 `rect`（裁剪到 `area`）。
-fn push_drop(app: &mut App, (rect, area): (Rect, Rect), doc: DocumentId, id: Arc<str>) {
-    let stamp = app.page_hit_stamp(doc);
-    let rect = rect.intersect(area);
-    if rect.w > 0.0 && rect.h > 0.0 {
-        let drop = PageDrop {
-            doc,
-            stamp,
-            id,
-            rect,
-        };
-        app.hits.page_drops.push(drop);
-    }
 }
 
 /// 指针是否停在页面可点击容器的可见范围 `rect` 内。容器内的控件命中时也算在容器上。
@@ -416,6 +383,48 @@ fn clipped_with<'a>(
 }
 
 impl RowPaint {
+    /// 按实际绘制的内容记录命中，续排期间这些控件可能来自上一次完整布局。
+    fn hit(&self, id: Arc<str>, kind: HitKind) -> PageHit {
+        PageHit {
+            stamp: self.stamp,
+            doc: self.doc,
+            id,
+            url: None,
+            kind,
+            tip: None,
+        }
+    }
+
+    fn push_hit(&self, app: &mut App, rect: Rect, id: Arc<str>, kind: HitKind) {
+        app.hits
+            .plugin_page
+            .push((rect.intersect(self.area), self.hit(id, kind)));
+    }
+
+    fn push_link(&self, app: &mut App, rect: Rect, target: &LinkTarget) {
+        let hit = match target {
+            LinkTarget::Click(id) => self.hit(id.clone(), HitKind::Link),
+            LinkTarget::Url(url) => PageHit {
+                url: Some(url.clone()),
+                ..self.hit(empty_id(), HitKind::Link)
+            },
+        };
+        app.hits.plugin_page.push((rect.intersect(self.area), hit));
+    }
+
+    /// 只允许向当前页面仍能确认的目标投放文件。
+    fn push_drop(&self, app: &mut App, rect: Rect, id: &Arc<str>) {
+        let rect = rect.intersect(self.area);
+        if rect.w > 0.0 && rect.h > 0.0 {
+            app.hits.page_drops.push(PageDrop {
+                doc: self.doc,
+                stamp: self.stamp,
+                id: id.clone(),
+                rect,
+            });
+        }
+    }
+
     fn highlight(
         &self,
         frame: &mut Frame<'_>,
@@ -553,7 +562,7 @@ fn draw_row(
                         .ring_key()
                         .is_some_and(|key| container_has_focus(&content.rows, key));
                 if !shown {
-                    push_hit(app, (rect, area), doc, empty_id(), HitKind::Inert);
+                    paint.push_hit(app, rect, empty_id(), HitKind::Inert);
                     return;
                 }
             }
@@ -701,12 +710,12 @@ fn draw_row(
             paint.base = base;
             paint.in_card = outer_card;
             if let Some(id) = click {
-                push_hit(app, (rect, area), doc, Arc::clone(id), HitKind::Region);
+                paint.push_hit(app, rect, Arc::clone(id), HitKind::Region);
             } else if *hover_reveal {
-                push_hit(app, (rect, area), doc, empty_id(), HitKind::Inert);
+                paint.push_hit(app, rect, empty_id(), HitKind::Inert);
             }
             if let Some(id) = drop {
-                push_drop(app, (rect, area), doc, Arc::clone(id));
+                paint.push_drop(app, rect, id);
             }
         }
         RowKind::Heading(lines) => {
@@ -769,7 +778,7 @@ fn draw_row(
                 let ring = rect.inset(-2.0, -2.0);
                 super::dialog::focus_outline(frame, ring, RADIUS_ROW + 2.0, accent, paint.ring);
             }
-            push_link(app, (rect, area), doc, target);
+            paint.push_link(app, rect, target);
         }
         RowKind::List { items, indent } => {
             draw_list(app, frame, (items, *indent), (x, y), clip);
@@ -959,19 +968,16 @@ fn draw_row(
                 let ring_area = paint.ring;
                 super::dialog::focus_outline(frame, ring, RADIUS_ROW + 2.0, accent, ring_area);
             }
-            let hit = PageHit {
-                stamp: app.page_hit_stamp(doc),
-                doc,
-                id: Arc::clone(id),
-                url: None,
-                kind: if *disabled {
-                    HitKind::Inert
-                } else {
-                    HitKind::Button
-                },
-                tip: tip.clone(),
+            let kind = if *disabled {
+                HitKind::Inert
+            } else {
+                HitKind::Button
             };
-            app.hits.plugin_page.push((rect.intersect(area), hit));
+            let hit = PageHit {
+                tip: tip.clone(),
+                ..paint.hit(id.clone(), kind)
+            };
+            app.hits.plugin_page.push((button_clip, hit));
         }
         RowKind::Control { .. } => controls::draw(app, frame, paint, &row.kind, rect),
         RowKind::Input {
@@ -983,7 +989,7 @@ fn draw_row(
         } => {
             let rect = controls::label(app, frame, paint, caption, *label, rect);
             if *images && !caption.disabled {
-                push_drop(app, (rect, area), doc, Arc::clone(id));
+                paint.push_drop(app, rect, id);
             }
             let focused = !caption.disabled && paint.typing.as_deref() == Some(&**id);
             if let Some(cache) = paint.wraps.get_mut(&**id)
@@ -1135,23 +1141,6 @@ fn empty_id() -> Arc<str> {
     EMPTY.get_or_init(Arc::default).clone()
 }
 
-/// 记下本帧链接 `target` 的命中范围 `rect`（裁剪到 `area`）。
-fn push_link(app: &mut App, (rect, area): (Rect, Rect), doc: DocumentId, target: &LinkTarget) {
-    let (id, url) = match target {
-        LinkTarget::Click(id) => (id.clone(), None),
-        LinkTarget::Url(url) => (empty_id(), Some(url.clone())),
-    };
-    let hit = PageHit {
-        stamp: app.page_hit_stamp(doc),
-        doc,
-        id,
-        url,
-        kind: HitKind::Link,
-        tip: None,
-    };
-    app.hits.plugin_page.push((rect.intersect(area), hit));
-}
-
 /// 色调 `tone` 所用的颜色。
 pub(super) fn tone_color(app: &App, tone: Tone) -> Color {
     tone.color(&app.palette)
@@ -1286,12 +1275,8 @@ fn draw_code(
         app.hits.plugin_page.push((
             btn_clip,
             PageHit {
-                stamp: paint.stamp,
-                doc: paint.doc,
-                id: Arc::clone(&action.id),
-                url: None,
-                kind: HitKind::Button,
                 tip: action.tooltip.clone(),
+                ..paint.hit(action.id.clone(), HitKind::Button)
             },
         ));
     }

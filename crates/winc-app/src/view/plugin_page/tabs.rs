@@ -82,10 +82,9 @@ pub(super) fn draw_strip(
                 let close_ink = if close_hovered { p.text } else { p.text_dim };
                 icons::close(frame, center(close_rect), 7.0, close_ink, area);
             }
-            push_hit(
+            paint.push_hit(
                 app,
-                (close_rect, area),
-                paint.doc,
+                close_rect,
                 Arc::clone(key),
                 HitKind::TabClose(at as u16, title.mark),
             );
@@ -105,10 +104,9 @@ pub(super) fn draw_strip(
                 );
             }
         }
-        push_hit(
+        paint.push_hit(
             app,
-            (tab, area),
-            paint.doc,
+            tab,
             Arc::clone(key),
             HitKind::Tab(at as u16, title.mark),
         );
@@ -237,11 +235,5 @@ pub(super) fn draw_head(
         let accent = app.palette.accent;
         super::super::dialog::focus_outline(frame, ring, RADIUS_ROW + 2.0, accent, paint.ring);
     }
-    push_hit(
-        app,
-        (rect, area),
-        paint.doc,
-        Arc::clone(key),
-        HitKind::Tab(index, id),
-    );
+    paint.push_hit(app, rect, Arc::clone(key), HitKind::Tab(index, id));
 }

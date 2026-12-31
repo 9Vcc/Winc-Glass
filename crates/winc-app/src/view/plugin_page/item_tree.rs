@@ -3,7 +3,8 @@
 use super::*;
 use crate::app::plugins::code::FileMark;
 use crate::app::plugins::pages::{ItemIcon, TreeItem};
-use crate::plugin_page::TreeRows;
+use crate::plugin_page::{TreeRows, rich_font};
+use crate::view::workspace::panel;
 use crate::view::workspace::sidebar::row::{
     RowIcon, RowMark, TreeRow, label_overflows, tree_label_x, tree_row_pill,
 };
@@ -48,7 +49,7 @@ pub(super) fn draw(
         .and_then(|page| page.view.trees.get_mut(id))
     {
         ringed &= state.selected().is_none();
-        if !paint.background {
+        if !paint.background && paint.save_offsets {
             state.view_h = area.h;
         }
     }
@@ -74,6 +75,8 @@ pub(super) fn draw(
     };
     let shift = -(offset * frame.scale()).round() / frame.scale();
 
+    // 同一列表的可见行共用分段宽度缓冲，纯文本名称不分配空间。
+    let mut widths = Vec::new();
     for (row, item) in rows.iter_from(first) {
         let y = slot.y + row as f32 * TREE_ROW;
         if y >= area.bottom() {
@@ -95,16 +98,12 @@ pub(super) fn draw(
             ringed: ringed && row == 0,
             open: state.is_some_and(|state| state.is_open(item)),
         };
-        let (cut, width) = draw_item(app, frame, paint, rows, (item, place), look);
+        let (cut, width) = draw_item(app, frame, paint, rows, (item, place), look, &mut widths);
         widest = widest.max(width);
 
         let hit = PageHit {
-            stamp: paint.stamp,
-            doc: paint.doc,
-            id: Arc::clone(id),
-            url: None,
-            kind: HitKind::TreeRow(app.hits.page_items.len()),
             tip: item.tip.clone(),
+            ..paint.hit(id.clone(), HitKind::TreeRow(app.hits.page_items.len()))
         };
         let bounds = match flush {
             true => place.rect,
@@ -116,17 +115,18 @@ pub(super) fn draw(
     if !rows.tree.scroll_x {
         return;
     }
-    let state = (app.plugin_page_mut(paint.doc)).and_then(|page| page.view.trees.get_mut(id));
-    if let Some(state) = state {
-        state.widest = (widest, ui);
-    }
     let max = (widest - w).max(0.0);
-    // 列表变宽或内容变短之后，滚动位置随范围收回。
-    if offset > max && paint.save_offsets {
-        if let Some(page) = app.plugin_page_mut(paint.doc) {
-            page.view.sync_offset(id, max, max, false);
+    // 续排时可能仍在绘制旧列表，不能把它的宽度和偏移写入新列表。
+    if paint.save_offsets
+        && let Some(page) = app.plugin_page_mut(paint.doc)
+    {
+        if let Some(state) = page.view.trees.get_mut(id) {
+            state.widest = (widest, ui);
         }
-        app.request_redraw();
+        if offset > max {
+            page.view.sync_offset(id, max, max, false);
+            app.request_redraw();
+        }
     }
     let offset = offset.min(max);
     let track = Rect::new(x, slot.y, w, slot.h).intersect(area);
@@ -163,6 +163,7 @@ fn draw_item(
     rows: &TreeRows,
     (item, place): (&TreeItem, TreeRow),
     look: Look,
+    widths: &mut Vec<f32>,
 ) -> (bool, f32) {
     let p = &*app.palette;
     let (rect, area) = (place.rect, place.clip);
@@ -194,7 +195,21 @@ fn draw_item(
         Some(_) => tree_label_x(rect, place.depth, place.shift),
         None => place.icon_at(app).0,
     };
-    let label_end = label_x + frame.measure(Font::ui(size), &item.text);
+    let mut label_end = label_x;
+    if item.spans.is_empty() {
+        label_end += frame.measure(Font::ui(size), &item.text);
+    } else {
+        widths.clear();
+        for (text, style) in item.runs() {
+            let width = frame.measure(rich_font(size, false, style), text);
+            widths.push(width);
+            label_end += width;
+            // 可横向滚动时需要完整宽度，其余列表量到右边缘即可判定溢出。
+            if !rows.tree.scroll_x && label_end >= rect.right() {
+                break;
+            }
+        }
+    }
     let overflows = look.flush && label_overflows(rect, label_end);
     let limit = match marked {
         true => end - END_GAP,
@@ -240,7 +255,20 @@ fn draw_item(
         None => p.text,
     };
     let clip = Rect::new(area.x, area.y, (right - area.x).max(0.0), area.h).intersect(area);
-    ui_text(frame, app, label_x, rect, &item.text, color, clip);
+    if item.spans.is_empty() {
+        ui_text(frame, app, label_x, rect, &item.text, color, clip);
+    } else {
+        let under = fill.map_or(paint.base, |fill| panel::over(paint.base, fill));
+        draw_runs(
+            app,
+            frame,
+            item,
+            widths,
+            (label_x, rect),
+            (color, under),
+            clip,
+        );
+    }
     let mut content = label_end;
     if !item.detail.is_empty() {
         let x = label_end + DETAIL_GAP;
@@ -267,4 +295,38 @@ fn draw_item(
     }
     let width = content - place.shift - rect.x + rect.right() - limit;
     (content > limit || place.shift < 0.0, width)
+}
+
+/// 从 `x` 起在行 `rect` 中依次绘制 `item` 名称的各段。没有指定字色的段用 `color`，`under` 是行的
+/// 底色。
+fn draw_runs(
+    app: &App,
+    frame: &mut Frame<'_>,
+    item: &TreeItem,
+    widths: &[f32],
+    (mut x, rect): (f32, Rect),
+    (color, under): (Color, Color),
+    clip: Rect,
+) {
+    let size = app.fonts.ui;
+    let baseline = ui_baseline(app, rect, size);
+    for ((text, style), &width) in item.runs().zip(widths) {
+        if x >= clip.right() {
+            break;
+        }
+        let band = Rect::new(x, rect.y, width, rect.h);
+        x += width;
+        if x <= clip.x {
+            continue;
+        }
+        let font = rich_font(size, false, style);
+        let behind = style.bg.map_or(under, |bg| bg.color(&app.palette));
+        if style.bg.is_some() {
+            frame.rect(band.intersect(clip), behind);
+        }
+        let fg = rich::span_color(app, style, color, behind);
+        frame.text(font, (band.x, baseline), text, fg, clip);
+        let rules = (style.underline, style.strike);
+        rich::draw_rules(frame, band, (baseline, size), rules, fg, clip);
+    }
 }

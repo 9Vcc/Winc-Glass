@@ -654,6 +654,14 @@ pub(crate) struct FieldPaint {
     pub geometry: Option<Arc<crate::field::FieldView>>,
 }
 
+/// 续排期间仍在显示的完整布局。命中范围随这些块保留原来的内容和显示状态版本。
+#[derive(Debug)]
+struct Frozen {
+    blocks: Vec<TopBlock>,
+    height: f32,
+    version: (u64, u64),
+}
+
 /// 一个页面的布局。
 #[derive(Debug)]
 pub(crate) struct PageLayout {
@@ -694,7 +702,7 @@ pub(crate) struct PageLayout {
     /// 剩余排版块在下一帧继续。
     pub pending: bool,
     /// 分帧更新期间保留上一帧完整块和高度，避免页面闪烁截断。
-    frozen: Option<(Vec<TopBlock>, f32)>,
+    frozen: Option<Frozen>,
     /// 该版本的可见布局超过窗口额度。
     pub too_large: bool,
     progress: Progress,
@@ -761,16 +769,21 @@ pub(crate) fn heading_line(size: f32) -> f32 {
 }
 
 impl PageLayout {
-    /// 绘制与滚动使用的块列表：分帧排版未完成时沿用上一帧完整内容。
-    pub(crate) fn display_blocks(&self) -> &[TopBlock] {
+    /// 屏幕上各块的内容和显示状态版本，用于核对点击和文件投放的目标。
+    pub(crate) fn display_version(&self) -> (u64, u64) {
         self.frozen
             .as_ref()
-            .map_or(&self.blocks, |(blocks, _)| blocks)
+            .map_or((self.key.revision, self.key.view), |old| old.version)
+    }
+
+    /// 绘制与滚动使用的块列表：分帧排版未完成时沿用上一帧完整内容。
+    pub(crate) fn display_blocks(&self) -> &[TopBlock] {
+        self.frozen.as_ref().map_or(&self.blocks, |old| &old.blocks)
     }
 
     /// 绘制与滚动使用的总高度：分帧排版未完成时沿用上一帧完整高度。
     pub(crate) fn display_height(&self) -> f32 {
-        self.frozen.as_ref().map_or(self.height, |(_, h)| *h)
+        self.frozen.as_ref().map_or(self.height, |old| old.height)
     }
 
     /// 图片库变化后只核对本布局引用的名称。
@@ -810,7 +823,11 @@ impl PageLayout {
             } else if layout.pending {
                 layout.frozen.take()
             } else if content_changed {
-                Some((std::mem::take(&mut layout.blocks), layout.height))
+                Some(Frozen {
+                    blocks: std::mem::take(&mut layout.blocks),
+                    height: layout.height,
+                    version: (layout.key.revision, layout.key.view),
+                })
             } else {
                 None
             }
@@ -1108,8 +1125,8 @@ impl PageLayouts {
                 }
                 true
             });
-            let frozen_stale = layout.frozen.as_ref().is_some_and(|(blocks, _)| {
-                blocks.iter().any(|b| {
+            let frozen_stale = layout.frozen.as_ref().is_some_and(|old| {
+                old.blocks.iter().any(|b| {
                     b.media
                         .is_some_and(|h| b.first >= new.roots.len() || h != new.roots[b.first].hash)
                 })

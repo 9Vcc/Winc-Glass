@@ -95,6 +95,7 @@ impl App {
         let bar = self.preview.pages.bars(doc, revision, view).find(|bar| {
             bar.across
                 && bar.clip.contains(x, y)
+                && (bar.key.as_ref()).is_some_and(|id| !self.has_document_view(doc, id))
                 && popover.is_none_or(|pop| pop.contains(bar.clip.x + 1.0, bar.clip.y + 1.0))
         });
         let Some((id, max)) = bar.and_then(|bar| Some((bar.key.clone()?, bar.max))) else {
@@ -127,6 +128,14 @@ impl App {
                 true => scroll_for_thumb(track.x, track.w, thumb.w, x, grab, hit.max),
                 false => scroll_for_thumb(track.y, track.h, thumb.h, y, grab, hit.max),
             };
+            if hit.across
+                && let Some(key) = hit.key.clone()
+                && self.has_document_view(doc, &key)
+            {
+                self.set_document_x(doc, &key, offset);
+                self.request_redraw();
+                return;
+            }
             let Some(page) = self.plugins.as_mut().and_then(|p| p.pages.get_mut(doc)) else {
                 return;
             };

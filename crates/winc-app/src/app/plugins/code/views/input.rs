@@ -606,6 +606,23 @@ impl App {
         }
     }
 
+    /// 页面 `doc` 中标识为 `id` 的节点是否为文档视图。
+    pub(in crate::app) fn has_document_view(&self, doc: DocumentId, id: &str) -> bool {
+        self.views()
+            .is_some_and(|v| (v.mounts.iter()).any(|m| m.doc == doc && *m.id == *id && !m.retired))
+    }
+
+    /// 把页面 `doc` 中文档视图 `id` 的横向位移设为 `x`。
+    pub(in crate::app) fn set_document_x(&mut self, doc: DocumentId, id: &str, x: f32) {
+        if let Some(m) = self.views_mut().and_then(|v| {
+            (v.mounts.iter_mut()).find(|m| m.doc == doc && *m.id == *id && !m.retired)
+        }) && let Some(book) = &m.book
+        {
+            m.port.x = f64::from(x);
+            m.port.pan(book, 0.);
+        }
+    }
+
     /// 文档获得焦点时优先处理导航键。
     pub(in crate::app) fn document_key(&mut self, doc: DocumentId, key: &Key) -> bool {
         if matches!(key, Key::Named(NamedKey::Tab))

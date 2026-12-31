@@ -621,6 +621,74 @@ fn tree_click_never_lands_on_another_item() {
     delete_for_test(&dir).unwrap();
 }
 
+/// 在同一块中追加足够多的行，让更新后的页面需要分帧排版。
+fn render_long_box(app: &mut App, mut children: Vec<Json>) {
+    children.extend(std::iter::repeat_n(node("separator", &[]), 600));
+    render_nodes(
+        app,
+        vec![node("box", &[("children", Json::Array(children))])],
+    );
+}
+
+/// 分帧更新时仍能看到含小图的旧块，但点击其中的选项不能选中新页面同一位置的其他选项。
+#[test]
+fn a_visible_old_option_cannot_select_its_replacement() {
+    let (mut app, dir) = page_app("plugin-page-old-option");
+    let doc = app.editor.active().unwrap().id;
+    let rows = |second| {
+        let fields = [
+            ("id", text("mode")),
+            ("kind", text("buttons")),
+            ("options", Json::Array(vec![text("A"), text(second)])),
+        ];
+        let svg = text(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#);
+        vec![node("select", &fields), node("svg", &[("source", svg)])]
+    };
+    let old = node("box", &[("children", Json::Array(rows("B")))]);
+    render_nodes(&mut app, vec![old]);
+    paint(&mut app);
+    render_long_box(&mut app, rows("C"));
+    for expected in [0, 1] {
+        paint_once(&mut app);
+        let index = app
+            .hits
+            .plugin_page
+            .iter()
+            .position(|(_, hit)| matches!(hit.kind, HitKind::Option(1, _)))
+            .unwrap();
+        app.click_page_button(index);
+        assert_eq!(
+            app.plugin_page(doc).unwrap().option_cursor("mode"),
+            Some(expected)
+        );
+    }
+    delete_for_test(&dir).unwrap();
+}
+
+/// 同名动画换成更多帧后，键盘可立即定位到新帧，续排期间不能再用旧动画绘制它。
+#[test]
+fn animation_seek_uses_the_replacement_frames_during_layout() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let (mut app, dir) = page_app("plugin-page-animation-update");
+    let doc = app.editor.active().unwrap().id;
+    let animation = |count| {
+        let frame = node("image", &[("key", text("shared"))]);
+        let frames = Json::Array(vec![frame; count]);
+        node("animation", &[("id", text("movie")), ("frames", frames)])
+    };
+    render_nodes(&mut app, vec![animation(2)]);
+    paint(&mut app);
+    render_long_box(&mut app, vec![animation(3)]);
+    app.plugin_page_mut(doc).unwrap().focus = Some("movie".into());
+    app.page_key_in(doc, &Key::Named(NamedKey::ArrowLeft));
+    paint_once(&mut app);
+    assert!(app.preview.pages.current(doc).unwrap().pending);
+    paint_once(&mut app);
+    assert_eq!(app.plugin_page(doc).unwrap().view.anims["movie"].frame, 2);
+    delete_for_test(&dir).unwrap();
+}
+
 /// 按住期间插件更新页面时，松开仍点击按下的控件，不点击已换掉、禁用或移到指针下的控件。
 #[test]
 fn page_clicks_follow_the_pressed_control_across_updates() {

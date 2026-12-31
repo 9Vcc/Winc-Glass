@@ -33,7 +33,7 @@ pub(super) fn draw(
         .and_then(|_| app.ink_toolbar(paint.doc, id));
     let view = toolbar.as_ref().map(|(v, _)| *v);
     let area = toolbar.map_or(area, |bar| {
-        toolbar::draw(app, frame, (paint.doc, id, paint.keyboard), bar, area, clip)
+        toolbar::draw(app, frame, paint, id, bar, area, clip)
     });
     let clip = area.intersect(clip);
     let scale = frame.scale();
@@ -88,7 +88,7 @@ pub(super) fn draw(
             && !paint.background;
         app.paint_ink(view, frame, (focused, paint.background));
     }
-    let (scroll, max, status) = state.unwrap_or((0., 0., Status::Failed));
+    let ([across, (scroll, max)], status) = state.unwrap_or(([(0., 0.); 2], Status::Failed));
     if !matches!(status, Status::Ready) {
         let label = if let Status::Message(ref message) = status {
             message.as_ref()
@@ -108,10 +108,11 @@ pub(super) fn draw(
             ui_text_small(frame, app, r.x + 8., r, label, p.error, clip);
         });
     }
-    if let Some((thumb, look)) = paint
+    let vertical = paint
         .bars
-        .show(app, Some((id, false)), area, clip, scroll, max)
-    {
+        .show(app, Some((id, false)), area, clip, scroll, max);
+    let horizontal = paint.bars.show_across(app, id, clip, across);
+    for (thumb, look) in [vertical, horizontal].into_iter().flatten() {
         frame.within(clip, |frame| draw_thumb(frame, &p, thumb, look));
     }
 }

@@ -731,11 +731,34 @@ pub(super) fn editable_line(text: &str, max: usize) -> String {
 }
 
 fn clean_text(text: &str, max: usize, multiline: bool, tabs: bool, strip_bidi: bool) -> String {
-    let mut chars = text.chars().peekable();
     let mut kept = String::new();
-    for _ in 0..max {
+    append_text(&mut kept, text, max, multiline, tabs, strip_bidi);
+    kept
+}
+
+/// 按 [`plain`] 的规则把 `text` 接到 `kept` 后，返回实际写入的字符数和是否读完。
+pub(super) fn append_plain(
+    kept: &mut String,
+    text: &str,
+    max: usize,
+    multiline: bool,
+) -> (usize, bool) {
+    append_text(kept, text, max, multiline, false, true)
+}
+
+fn append_text(
+    kept: &mut String,
+    text: &str,
+    max: usize,
+    multiline: bool,
+    tabs: bool,
+    strip_bidi: bool,
+) -> (usize, bool) {
+    let mut chars = text.chars().peekable();
+    let mut skipped = 0;
+    for i in 0..max {
         let Some(c) = chars.next() else {
-            break;
+            return (i - skipped, true);
         };
         match c {
             '\r' if multiline => {
@@ -744,12 +767,12 @@ fn clean_text(text: &str, max: usize, multiline: bool, tabs: bool, strip_bidi: b
             }
             '\n' if multiline => kept.push('\n'),
             '\t' if tabs => kept.push('\t'),
-            c if strip_bidi && is_bidi_control(c) => {}
+            c if strip_bidi && is_bidi_control(c) => skipped += 1,
             c if c.is_control() => kept.push(' '),
             c => kept.push(c),
         }
     }
-    kept
+    (max - skipped, chars.next().is_none())
 }
 
 pub(in crate::app::plugins) fn is_bidi_control(c: char) -> bool {

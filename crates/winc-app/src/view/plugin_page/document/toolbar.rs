@@ -279,7 +279,8 @@ fn symbol(
 pub(super) fn draw(
     app: &mut App,
     frame: &mut Frame<'_>,
-    (doc, id, keyboard): (DocumentId, &Arc<str>, bool),
+    paint: &RowPaint,
+    id: &Arc<str>,
     (view, bar): (u64, Toolbar),
     area: Rect,
     clip: Rect,
@@ -333,7 +334,6 @@ pub(super) fn draw(
             );
         }
     }
-    let stamp = app.page_hit_stamp(doc);
     for (i, (b, rect)) in bar.buttons().zip(layout.buttons).enumerate() {
         let hit = rect.intersect(clip);
         if hit.w <= 0. || hit.h <= 0. {
@@ -353,7 +353,7 @@ pub(super) fn draw(
             p.text_muted
         };
         symbol(app, frame, (&bar, b), rect, colour, (enabled, hover), hit);
-        if keyboard && bar.focus == Some(i) {
+        if paint.keyboard && bar.focus == Some(i) {
             crate::view::dialog::focus_outline(
                 frame,
                 rect.inset(1., 1.),
@@ -362,21 +362,16 @@ pub(super) fn draw(
                 clip,
             )
         }
-        app.hits.plugin_page.push((
-            hit,
-            PageHit {
-                stamp,
-                doc,
-                id: id.clone(),
-                url: None,
-                kind: if enabled {
-                    HitKind::Ink(view, b)
-                } else {
-                    HitKind::Inert
-                },
-                tip: Some(tip(&bar, b)),
-            },
-        ))
+        let kind = if enabled {
+            HitKind::Ink(view, b)
+        } else {
+            HitKind::Inert
+        };
+        let button = PageHit {
+            tip: Some(tip(&bar, b)),
+            ..paint.hit(id.clone(), kind)
+        };
+        app.hits.plugin_page.push((hit, button));
     }
     Rect::new(area.x, area.y + h, area.w, (area.h - h).max(0.))
 }

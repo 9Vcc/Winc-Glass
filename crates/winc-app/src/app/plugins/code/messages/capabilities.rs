@@ -397,7 +397,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "tree",
-                    "id selected scrollX items items.id items.text items.detail items.icon items.file items.mark items.count items.tooltip items.expanded items.expandable items.items",
+                    "id selected scrollX items items.id items.text items.spans items.detail items.icon items.file items.mark items.count items.tooltip items.expanded items.expandable items.items",
                 ),
             ]),
         ),
@@ -512,7 +512,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "winc/appearanceChanged",
-                    "dark colors font.family font.weight font.size font.lineHeight page.lineHeight page.codeSize page.codeLine",
+                    "dark colors font.family font.weight font.size font.lineHeight uiFont.size page.lineHeight page.codeSize page.codeLine",
                 ),
                 ("winc/pageResized", "page tab width height"),
                 (

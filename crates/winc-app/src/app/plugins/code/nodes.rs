@@ -15,12 +15,12 @@ mod typeset;
 
 pub(in crate::app::plugins) use media::{decode, image_mime, valid_key};
 
-use super::messages::{MAX_TEXT, clip, openable, plain, valid_id};
+use super::messages::{MAX_TEXT, append_plain, clip, openable, plain, valid_id};
 use crate::app::plugins::pages::controls::{HIGH, InputKeys, InputKind};
 use crate::app::plugins::pages::{
     CodeDocument, LinkTarget, MAX_CODE_INPUTS, MAX_CONTROLS, MAX_DEPTH, MAX_FIELD_TEXT, MAX_INPUTS,
     MAX_METADATA, MAX_NODES, MAX_PAGE_CELLS, MAX_PAGE_TEXT, MAX_TREE_ITEMS, NodeKind, PageNode,
-    RichText, Span, SpanColor, SpanStyle, Tone,
+    RichText, Span, SpanColor, SpanStyle, Tone, record_controls,
 };
 use winc_theme::ANSI_KEYS;
 
@@ -723,30 +723,13 @@ fn kind(item: &Json, id: Option<&str>, reader: &mut Reader) -> Option<NodeKind> 
 fn text_kind(item: &Json) -> Option<NodeKind> {
     let (mono, muted, tone) = (flag(item, "mono"), flag(item, "muted"), tone(item));
     let mut rich = RichText {
-        text: String::new(),
-        controls: Vec::new(),
-        spans: Vec::new(),
         mono,
         muted,
         tone,
+        ..RichText::default()
     };
     if let Some(spans) = item.get("spans") {
-        let mut left = MAX_RICH;
-        for span in spans.as_array()?.iter().take(MAX_SPANS) {
-            let (text, style) = match span {
-                Json::String(text) => (text.as_str(), SpanStyle::default()),
-                span => match span.get("text").and_then(Json::as_str) {
-                    Some(text) => (text, span_style(span)),
-                    None => continue,
-                },
-            };
-            let piece = plain(text, left, true);
-            left -= piece.chars().count();
-            push_span(&mut rich, text, &piece, style);
-            if left == 0 {
-                break;
-            }
-        }
+        push_spans(&mut rich, spans.as_array()?, MAX_RICH, true);
         return Some(NodeKind::Rich(rich));
     }
     let text = item.get("text")?.as_str()?;
@@ -758,38 +741,67 @@ fn text_kind(item: &Json) -> Option<NodeKind> {
             NodeKind::Text(text)
         });
     }
-    push_span(
-        &mut rich,
-        text,
-        &plain(text, MAX_RICH, true),
-        SpanStyle::default(),
-    );
+    push_span(&mut rich, text, SpanStyle::default(), MAX_RICH, true);
     Some(NodeKind::Rich(rich))
 }
 
-/// 在 `rich` 的末尾接上样式为 `style` 的文字 `piece`，与前一段样式相同时并入前一段。
-fn push_span(rich: &mut RichText, source: &str, piece: &str, style: SpanStyle) {
-    if piece.is_empty() {
-        return;
+/// 依次接上 `list` 中的文字段，最多 [`MAX_SPANS`] 段、共 `max` 个字符，返回是否读完。
+/// 只有段落保留换行和链接，树形列表的名称只显示一行，点击作用于整项。
+fn push_spans(rich: &mut RichText, list: &[Json], max: usize, paragraph: bool) -> bool {
+    let mut left = max;
+    for span in list.iter().take(MAX_SPANS) {
+        let (text, style) = match span {
+            Json::String(text) => (text.as_str(), SpanStyle::default()),
+            span => match span.get("text").and_then(Json::as_str) {
+                Some(text) => (text, span_style(span, paragraph)),
+                None => continue,
+            },
+        };
+        let (written, complete) = push_span(rich, text, style, left, paragraph);
+        if !complete {
+            return false;
+        }
+        left -= written;
     }
-    super::super::pages::record_controls(&mut rich.controls, rich.text.len(), source, piece);
-    rich.text.push_str(piece);
+    list.len() <= MAX_SPANS
+}
+
+/// 把 `source` 接到 `rich` 的末尾，与前一段样式相同时并入前一段。按实际写入的字符数
+/// 计入长度，段落中的 `\r\n` 只算一个换行。
+fn push_span(
+    rich: &mut RichText,
+    source: &str,
+    style: SpanStyle,
+    max: usize,
+    paragraph: bool,
+) -> (usize, bool) {
+    let start = rich.text.len();
+    let result = append_plain(&mut rich.text, source, max, paragraph);
     let end = rich.text.len();
+    if end == start {
+        return result;
+    }
+    if paragraph {
+        record_controls(&mut rich.controls, start, source, &rich.text[start..]);
+    }
     match rich.spans.last_mut() {
         Some(last) if style.link.is_none() && last.style == style => last.end = end,
         _ => rich.spans.push(Span { end, style }),
     }
+    result
 }
 
 /// 读取文字段的样式。
-fn span_style(span: &Json) -> SpanStyle {
-    let link = (span.get("link").and_then(Json::as_str)).and_then(|link| {
+fn span_style(span: &Json, links: bool) -> SpanStyle {
+    let link = if links && let Some(link) = span.get("link").and_then(Json::as_str) {
         if openable(link) {
             Some(LinkTarget::Url(Arc::from(link)))
         } else {
             valid_id(link).then(|| LinkTarget::Click(Arc::from(link)))
         }
-    });
+    } else {
+        None
+    };
     SpanStyle {
         fg: color(span.get("fg")),
         bg: color(span.get("bg")),

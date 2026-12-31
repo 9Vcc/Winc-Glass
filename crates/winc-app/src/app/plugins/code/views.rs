@@ -617,7 +617,7 @@ impl App {
         self.plugins.as_mut()?.code.views.as_deref_mut()
     }
 
-    /// 仅在首次可见时挂载，后续绘制只更新视口与可见需求。
+    /// 仅在首次可见时挂载，后续绘制只更新视口与可见需求。返回横向和纵向各自的滚动位置与上限。
     pub(crate) fn paint_document(
         &mut self,
         doc: DocumentId,
@@ -625,7 +625,7 @@ impl App {
         spec: &DocumentSpec,
         position: (Rect, Rect, f32),
         mut draw: impl FnMut(Rect, Paint<'_>),
-    ) -> Option<(f32, f32, Status)> {
+    ) -> Option<([(f32, f32); 2], Status)> {
         let (area, clip, dpr) = position;
         if let Some(v) = self.views()
             && v.mounts.len() >= MOUNTS
@@ -731,8 +731,7 @@ impl App {
         m.port.clip = clip;
         let Some(book) = &m.book else {
             return Some((
-                0.,
-                0.,
+                [(0., 0.); 2],
                 if m.live.as_ref().is_some_and(|l| l.has_error()) {
                     Status::Ready
                 } else if m.failed {
@@ -767,6 +766,7 @@ impl App {
         let scroll = m.port.y as f32;
         let max = m.port.max;
         page.view.sync_offset(id, scroll, max, false);
+        let across = (m.port.x as f32, m.port.max_x(book) as f32);
         let picture = book.picture;
         let mut put = |r, p: Option<&winc_preview::image::Pixels>, background| {
             let page = Paint::Page {
@@ -788,15 +788,14 @@ impl App {
             if old.wait(&m.raster, m.port.scene.iter().any(|s| s.0.is_some())) {
                 views.cache.replay(&old.scene, shift, put);
                 m.port.fallback = Some(old);
-                return Some((scroll, max, Status::Ready));
+                return Some(([across, (scroll, max)], Status::Ready));
             }
             m.release(&old, &mut views.cache);
             views.cache.replay(&m.port.scene, (0., 0.), put);
         }
         m.highlights(&mut views.layers, |r, a, b| draw(r, Paint::Mark(a, b)));
         Some((
-            scroll,
-            max,
+            [across, (scroll, max)],
             if m.failed {
                 m.error.clone().map_or(Status::Failed, Status::Message)
             } else {

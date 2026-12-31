@@ -15,7 +15,7 @@ pub(crate) struct PageBar {
     pub key: Option<Arc<str>>,
     /// 容器是否在末尾跟随新增内容。
     pub end: bool,
-    /// 是否为树形列表的横向滚动条。
+    /// 是否为树形列表或文档视图的横向滚动条。
     pub across: bool,
     /// 完整轨道。
     pub track: Rect,
@@ -44,7 +44,7 @@ pub(crate) struct PageBars {
     pub scroll: PageScroll,
     items: Vec<PageBar>,
     used: usize,
-    active: Option<(Arc<str>, Scrollbar, Reveal)>,
+    active: Option<(Arc<str>, bool, Scrollbar, Reveal)>,
     wake: Option<Instant>,
 }
 
@@ -76,7 +76,7 @@ impl PageBars {
         Some((thumb, look))
     }
 
-    /// 记录可横向滚动的树形列表 `id`，`track` 是它的可见范围。
+    /// 记录可横向滚动的树形列表或文档视图 `id`，`track` 是它的可见范围。
     pub(crate) fn show_across(
         &mut self,
         app: &mut App,
@@ -100,14 +100,15 @@ impl PageBars {
         (scroll, max): (f32, f32),
     ) -> ThumbLook {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
-        let previous = self.items.get(self.used).filter(|b| b.key.as_ref() == key);
+        let previous =
+            (self.items.get(self.used)).filter(|b| b.key.as_ref() == key && b.across == across);
         let (bar, mut reveal) = match previous {
             Some(b) => (b.bar, b.reveal),
             None => self
                 .active
                 .as_ref()
-                .filter(|(id, ..)| Some(id) == key)
-                .map(|(_, bar, reveal)| (*bar, *reveal))
+                .filter(|(id, sideways, ..)| Some(id) == key && *sideways == across)
+                .map(|(.., bar, reveal)| (*bar, *reveal))
                 .unwrap_or_else(|| {
                     (
                         Scrollbar::Page(SERIAL.fetch_add(1, Ordering::Relaxed)),
@@ -154,7 +155,7 @@ impl PageBars {
         self.active = self.items.iter().find_map(|item| {
             let id = item.key.as_ref()?;
             app.scrollbar_active(item.bar)
-                .then(|| (id.clone(), item.bar, item.reveal))
+                .then(|| (id.clone(), item.across, item.bar, item.reveal))
         });
         self.used = 0;
         self.scroll.containers.clear();
@@ -178,9 +179,7 @@ impl PageLayouts {
     ) -> impl Iterator<Item = &PageBar> {
         self.entries
             .iter()
-            .filter(move |layout| {
-                layout.doc == doc && layout.key.revision == revision && layout.key.view == view
-            })
+            .filter(move |layout| layout.doc == doc && layout.display_version() == (revision, view))
             .flat_map(|layout| &layout.bars.items)
     }
 

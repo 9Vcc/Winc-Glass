@@ -7,8 +7,10 @@ use winc_config::Json;
 
 use super::super::marks::file_kind;
 use super::super::messages::{MAX_INTEGER, integer, plain};
-use super::{MAX_TOOLTIP, Reader, flag};
-use crate::app::plugins::pages::{ButtonImage, ItemIcon, ItemTree, MAX_TREE_DEPTH, TreeItem};
+use super::{MAX_TOOLTIP, Reader, flag, push_spans};
+use crate::app::plugins::pages::{
+    ButtonImage, ItemIcon, ItemTree, MAX_TREE_DEPTH, RichText, Span, TreeItem,
+};
 
 /// 项的标识最多的字符数。文件路径可以直接用作标识，因此比节点的标识长。
 pub(in crate::app::plugins::code) const MAX_ITEM_ID: usize = 1024;
@@ -76,7 +78,10 @@ impl<'j> Items<'_, '_, 'j> {
     fn item(&mut self, item: &'j Json, parent: Option<u32>) -> Option<()> {
         let id = (item.get("id")?.as_str())
             .filter(|id| !id.is_empty() && id.chars().nth(MAX_ITEM_ID).is_none())?;
-        let text = self.text(item, "text", MAX_ITEM_TEXT)?;
+        let (text, spans) = match item.get("spans") {
+            Some(spans) => self.spans(spans.as_array()?),
+            None => (self.text(item, "text", MAX_ITEM_TEXT)?, Box::default()),
+        };
         let detail = self.text(item, "detail", MAX_ITEM_TEXT);
         let tip = self.text(item, "tooltip", MAX_TOOLTIP);
         let icon = self.icon(item);
@@ -90,6 +95,7 @@ impl<'j> Items<'_, '_, 'j> {
         self.items.push(TreeItem {
             id,
             text: text.into(),
+            spans,
             detail: detail.unwrap_or_default().into(),
             icon,
             mark: item.get("mark").and_then(Json::as_str).and_then(file_kind),
@@ -123,6 +129,15 @@ impl<'j> Items<'_, '_, 'j> {
             self.reader.dropped += 1;
         }
         Some(plain(text, max, key == "tooltip"))
+    }
+
+    /// 读取分段的名称，返回全文和各段样式。长度限制与 [`Self::text`] 相同，段内的链接略去。
+    fn spans(&mut self, list: &[Json]) -> (String, Box<[Span]>) {
+        let mut rich = RichText::default();
+        if !push_spans(&mut rich, list, MAX_ITEM_TEXT, false) && self.reader.strict {
+            self.reader.dropped += 1;
+        }
+        (rich.text, rich.spans.into())
     }
 
     /// 读取 `item` 的图标：`icon` 优先于 `file`。
