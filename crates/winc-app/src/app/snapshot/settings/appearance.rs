@@ -231,7 +231,10 @@ fn vscode_theme_preview_cancel_save_copy_and_replace() {
     let saved = &loaded.list(true)[loaded.index_of(true, "vscode-evening").unwrap()];
     assert_eq!(*saved.palette, *app.palette);
     assert_eq!(
-        saved.palette.token_style(winc_syntax::TokenKind::String),
+        saved.palette.token_style(
+            winc_syntax::TokenKind::String,
+            winc_syntax::TokenScope::PLAIN
+        ),
         winc_theme::TokenStyle {
             italic: true,
             bold: false

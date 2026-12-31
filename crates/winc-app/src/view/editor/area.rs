@@ -568,9 +568,8 @@ struct HorizontalGuide {
 struct Scratch {
     chars: Vec<char>,
     composing: Vec<char>,
-    /// 按列对齐时各字符的单元格位置和所属的列。
+    /// 按列对齐时各字符的单元格位置。
     cells: Vec<usize>,
-    fields: Vec<usize>,
     tokens: Vec<Token>,
     /// 逐行复用的语义标记合并缓冲区。
     merged_tokens: Vec<Token>,
@@ -626,7 +625,6 @@ impl Scratch {
             chars: Vec::with_capacity(256),
             composing: Vec::new(),
             cells: Vec::new(),
-            fields: Vec::new(),
             tokens: Vec::with_capacity(32),
             merged_tokens: Vec::new(),
             number: String::new(),
@@ -687,8 +685,8 @@ struct Row<'r> {
     parts: Range<usize>,
     /// 自动换行时的分段。
     breaks: Breaks,
-    /// 按列对齐时各字符的单元格位置、所属的列和分隔符。
-    aligned: Option<(&'r [usize], &'r [usize], char)>,
+    /// 按列对齐时各字符的单元格位置。
+    aligned: Option<&'r [usize]>,
     /// 各字符之前内联提示的虚拟宽度；按窗口读取的长行和截断的行没有提示。
     gaps: text::Gaps<'r>,
     /// 组字前同列的内联提示宽度，以及已计入 `gaps` 的组字排版。

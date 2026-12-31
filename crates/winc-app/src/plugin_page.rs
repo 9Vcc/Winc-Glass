@@ -630,9 +630,9 @@ pub(crate) struct CellTokens {
     /// 后台任务是否已提交，任务满额时在以后的帧中重试。
     pub started: bool,
     /// 后台任务写入的逐字节词法类别。
-    pub result: Arc<std::sync::OnceLock<Vec<winc_syntax::TokenKind>>>,
+    pub result: Arc<std::sync::OnceLock<Vec<(winc_syntax::TokenKind, winc_syntax::TokenScope)>>>,
     /// 结果写入之前使用的逐字节词法类别。
-    pub interim: Vec<winc_syntax::TokenKind>,
+    pub interim: Vec<(winc_syntax::TokenKind, winc_syntax::TokenScope)>,
 }
 
 /// 由窗格布局持有的输入框绘制缓存。

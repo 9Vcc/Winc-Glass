@@ -12,7 +12,7 @@ use std::sync::Arc;
 use cpui_render::{Color, Font, FontKind, Frame, Rect, Stroke};
 use winc_preview::image::{Picture, Pixels};
 use winc_preview::markdown::{Alert, Align, Block, Inline, Item as ListItem, SourceMap, Style};
-use winc_syntax::TokenKind;
+use winc_syntax::{TokenKind, TokenScope};
 
 /// 一张图片的状态。
 pub enum ImageSlot {
@@ -704,7 +704,7 @@ pub struct Cx<'a, 'f> {
     /// 正文的字体种类：应用用 `FontSet::add` 注册的正文字体。
     pub prose: FontKind,
     /// 返回语法标记对应的颜色，用于代码的高亮。
-    pub token: &'a dyn Fn(TokenKind) -> Color,
+    pub token: &'a dyn Fn(TokenKind, TokenScope) -> Color,
     /// 编辑区的底色，图的填充色由它与强调色混合得到。
     pub surface: Color,
     /// 强调色。

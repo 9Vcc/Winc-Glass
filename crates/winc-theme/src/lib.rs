@@ -8,6 +8,7 @@ mod glass;
 mod kinds;
 mod list;
 mod palettes;
+mod semantic;
 mod veil;
 pub mod vscode;
 mod winc;
@@ -21,12 +22,13 @@ pub use veil::*;
 pub use winc::*;
 
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 use cpui_render::{Color, FontKind};
 use winc_config::BADGE_COLORS;
 use winc_core::text;
-use winc_syntax::TokenKind;
+use winc_syntax::{TokenKind, TokenScope};
 
 /// 语法色总数和十个基础色之外可单独指定的槽位数。
 const SYNTAX_COUNT: usize = 21;
@@ -47,6 +49,23 @@ impl TokenStyle {
         italic: false,
         bold: false,
     };
+
+    /// 返回 `fontStyle` 的写法，默认样式为空字符串。
+    pub(crate) fn flags(self) -> &'static str {
+        match (self.bold, self.italic) {
+            (true, true) => "bold italic",
+            (true, false) => "bold",
+            (false, true) => "italic",
+            (false, false) => "",
+        }
+    }
+
+    /// 解析主题的 `fontStyle`。只含不支持的修饰词时沿用原有样式，空字符串显式清除样式。
+    pub(crate) fn from_font_style(text: &str) -> (Option<Self>, bool) {
+        let (style, unsupported) = Self::parse_flags(text);
+        let applicable = style != Self::PLAIN || !unsupported;
+        (applicable.then_some(style), unsupported)
+    }
 
     /// 解析以空白分隔的 `italic` / `bold` 修饰词，返回样式以及是否包含不支持的修饰词。
     pub(crate) fn parse_flags(text: &str) -> (Self, bool) {
@@ -266,6 +285,8 @@ pub struct Palette {
     pub syntax_escape: Color,
     /// 各语法槽位对应的字体样式（下标与主题文件 `syntaxStyles` 顺序一致）。
     syntax_styles: [TokenStyle; SYNTAX_COUNT],
+    /// 按细分类别和语言指定的颜色，主题没有指定时为 `None`。
+    semantic: Option<Arc<semantic::SemanticColors>>,
 
     /// 终端默认文字颜色。
     pub terminal_fg: Color,
@@ -732,6 +753,7 @@ impl Palette {
             syntax_macro: syn[19],
             syntax_variant: syn[20],
             syntax_styles: [TokenStyle::PLAIN; SYNTAX_COUNT],
+            semantic: None,
             terminal_fg: syn[0],
             terminal_preedit: t.text,
             terminal_bg: t.card,
@@ -845,8 +867,29 @@ impl Palette {
         color.alpha(self.search_overlay_alpha[usize::from(current)])
     }
 
-    /// 返回语法标记 `kind` 对应的颜色。
-    pub fn token(&self, kind: TokenKind) -> Color {
+    /// 主题是否按细分类别或语言单独指定了颜色。
+    pub fn has_semantic_colors(&self) -> bool {
+        self.semantic.is_some()
+    }
+
+    /// 返回类别为 `kind`、细分类别为 `scope` 的记号的颜色。
+    pub fn token(&self, kind: TokenKind, scope: TokenScope) -> Color {
+        self.semantic
+            .as_ref()
+            .and_then(|semantic| semantic.color(kind, scope))
+            .unwrap_or_else(|| self.kind_color(kind))
+    }
+
+    /// 返回类别为 `kind`、细分类别为 `scope` 的记号的字体样式。未配置时为 [`TokenStyle::PLAIN`]。
+    pub fn token_style(&self, kind: TokenKind, scope: TokenScope) -> TokenStyle {
+        let base = self.kind_style(kind);
+        self.semantic
+            .as_ref()
+            .map_or(base, |semantic| semantic.style(kind, scope, base))
+    }
+
+    /// 返回语法标记 `kind` 在 `colors.syntax` 中对应的颜色。
+    fn kind_color(&self, kind: TokenKind) -> Color {
         match kind {
             TokenKind::Text => self.syntax_text,
             TokenKind::Keyword => self.syntax_keyword,
@@ -881,8 +924,8 @@ impl Palette {
         }
     }
 
-    /// 返回语法标记 `kind` 对应的字体样式；未配置的槽位为 [`TokenStyle::PLAIN`]。
-    pub fn token_style(&self, kind: TokenKind) -> TokenStyle {
+    /// 返回语法标记 `kind` 在 `syntaxStyles` 中对应的字体样式。
+    fn kind_style(&self, kind: TokenKind) -> TokenStyle {
         let index = match kind {
             TokenKind::Text => 0,
             TokenKind::Keyword => 1,

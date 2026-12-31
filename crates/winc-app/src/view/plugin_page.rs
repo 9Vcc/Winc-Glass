@@ -1248,7 +1248,13 @@ fn draw_code(
                 p.selection,
             );
             let at = (x + run.x, baseline);
-            frame.text(font, at, &run.text, p.token(run.kind), text_clip);
+            frame.text(
+                font,
+                at,
+                &run.text,
+                p.token(run.class.0, run.class.1),
+                text_clip,
+            );
         }
     }
     if let Some(action) = action {

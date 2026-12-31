@@ -102,6 +102,7 @@ fn limn_cache_matches_fresh_scan_after_edits() {
             start: 4,
             end: 7,
             kind: TokenKind::Keyword,
+            scope: TokenScope::PLAIN.in_language(LanguageKey::of(language.id)),
         })
     );
 

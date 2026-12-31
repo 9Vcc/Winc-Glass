@@ -21,6 +21,21 @@ fn json_mode_follows_the_directory_across_refresh_and_rename() {
 }
 
 #[test]
+fn removing_the_last_grammar_keeps_the_manual_language() {
+    let mut doc = Document::from_text(DocumentId(1), "fn main() {}");
+    let rust = winc_syntax::by_id("rust").unwrap();
+    doc.choose_language(rust);
+    let registry = winc_syntax::LanguageRegistry::new();
+    let mut types = winc_syntax::FileAssociations::default();
+    types.set_runtime(registry.clone(), std::iter::once(rust.id));
+    doc.update_language(Some(&types));
+    assert!(doc.highlighter.uses_runtime(Some(&registry)));
+    doc.update_language(None);
+    assert_eq!(doc.chosen_language(), Some(rust));
+    assert!(doc.highlighter.uses_runtime(None));
+}
+
+#[test]
 fn indentation_and_line_endings_chosen_in_the_status_bar() {
     let mut doc = Document::from_text(DocumentId(1), "fn a() {\n    b();\n}\n");
     doc.detected_indent = indent::detect(&doc.text);

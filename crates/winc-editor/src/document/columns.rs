@@ -259,6 +259,13 @@ impl Document {
         delimiter
     }
 
+    /// 使用默认分列着色时返回分隔符。插件语法就绪后只替换着色，列对齐与编辑仍按
+    /// [`Self::delimiter`] 分列。
+    pub fn color_delimiter(&self) -> Option<char> {
+        self.delimiter()
+            .filter(|_| !self.highlighter.has_runtime_grammar())
+    }
+
     /// 按语言 `language` 和第一行的内容确定表格的分隔符，规则见 [`Document::delimiter`]。
     fn find_delimiter(&self, language: &str) -> Option<char> {
         let separator = match language {
@@ -429,7 +436,6 @@ impl Document {
                 self.cell_rule(tab_width).with_advance(Advance::GRID),
                 usize::MAX,
                 &mut xs,
-                None,
             );
             for at in &mut xs {
                 *at *= SUB;

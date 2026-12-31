@@ -91,7 +91,7 @@ pub(super) fn lay(
             refs.insert(image.url.as_str(), path);
         }
     }
-    let token = |kind| p.token(kind);
+    let token = |kind, scope| p.token(kind, scope);
     memo.limit_image_edge(crate::app::plugins::pages::MAX_BOX);
     let mut cx = Cx {
         frame: measure.frame,

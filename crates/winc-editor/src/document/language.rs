@@ -66,8 +66,12 @@ impl Document {
             return true;
         }
         let previous = self.highlighter.language();
-        if self.language_chosen && !previous.has_highlighting() && previous.id != "text" {
-            match associations.and_then(|types| types.by_id(previous.id)) {
+        if self.language_chosen && previous.id != "text" {
+            // 最后一份插件规则移除后仍按手选的语言重建高亮器，解除对旧注册表的引用。
+            match associations
+                .unwrap_or(FileAssociations::empty())
+                .by_id(previous.id)
+            {
                 Some(language) => {
                     if !self.matches_language(language, associations) {
                         self.choose_window_language(language, associations);
@@ -128,10 +132,9 @@ impl Document {
         associations: Option<&FileAssociations>,
     ) -> bool {
         std::ptr::eq(language, self.highlighter.language())
-            && (language.has_highlighting()
-                || self
-                    .highlighter
-                    .uses_runtime(associations.and_then(|types| types.registry(language))))
+            && self
+                .highlighter
+                .uses_runtime(associations.and_then(|types| types.registry(language)))
     }
 }
 

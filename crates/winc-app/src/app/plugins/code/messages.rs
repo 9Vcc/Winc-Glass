@@ -29,14 +29,14 @@ use super::selection;
 use super::status::{self, StatusUpdate};
 use super::symbols;
 use super::terminals;
-use crate::app::lsp::{LineToken, token_kind};
+use crate::app::lsp::LineToken;
 use crate::app::plugins::pages::{
     Blob, MAX_BOX, MAX_CELL_TEXT, MAX_DEPTH, MAX_FIELD_TEXT, MAX_FRAMES, MAX_HOTSPOTS, MAX_IMAGE,
     MAX_MARKDOWN, MAX_NODES, MAX_PAGE_CELLS, MAX_PIXELS, MAX_SVG, MAX_TABLE_CELLS,
     MAX_TABLE_COLUMNS, MIN_FRAME_MS, PageNode, PageTree, URL_KEY,
 };
 use winc_i18n::t;
-use winc_syntax::Token;
+use winc_syntax::{Token, semantic_kind};
 
 /// [`LARGE_METHODS`] 的消息正文的字节数上限（4 MiB），告知插件的数值。
 const MAX_BODY: usize = 4 << 20;
@@ -880,7 +880,7 @@ fn set_colors(params: &Json) -> Result<Inbound, Reason> {
         .filter(|kinds| kinds.len() <= MAX_COLOR_KINDS)
         .ok_or_else(|| bad("kinds"))?;
     let kinds = (kinds.iter())
-        .map(|kind| kind.as_str().map(token_kind))
+        .map(|kind| kind.as_str().map(semantic_kind))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| bad("kinds"))?;
     let data = (params.get("data").and_then(Json::as_array))
@@ -897,7 +897,7 @@ fn set_colors(params: &Json) -> Result<Inbound, Reason> {
         };
         let kind =
             integer(Some(&item[3]), 0.0, kinds.len() as f64 - 1.0).ok_or_else(|| bad("data"))?;
-        let Some(kind) = kinds[kind as usize] else {
+        let Some((kind, scope)) = kinds[kind as usize] else {
             dropped += 1;
             continue;
         };
@@ -911,6 +911,7 @@ fn set_colors(params: &Json) -> Result<Inbound, Reason> {
                 start,
                 end: start.saturating_add(length),
                 kind,
+                scope,
             },
         });
     }

@@ -112,8 +112,15 @@ fn a_language_extends_a_built_in_language() {
             .map(|problem| problem.message)
             .collect::<Vec<_>>()
     };
-    let both = messages(r#"{"id":"p","name":"P","extends":"java","grammar":"p.syntax"}"#);
-    assert!(both.len() == 1 && both[0].contains("extends") && both[0].contains("grammar"));
+    for id in ["p", "rust"] {
+        let both = messages(&format!(
+            r#"{{"id":"{id}","extends":"java","grammar":"p.syntax"}}"#
+        ));
+        assert!(
+            both.len() == 1 && both[0].contains("extends") && both[0].contains("grammar"),
+            "{id}"
+        );
+    }
     let unknown = messages(r#"{"id":"p","name":"P","extends":"nonesuch"}"#);
     assert!(unknown.len() == 1 && unknown[0].contains("nonesuch"));
 }

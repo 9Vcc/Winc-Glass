@@ -1,9 +1,12 @@
 //! 用户主题的 JSONC 解析和配色构建。
 
+use std::sync::Arc;
+
 use winc_config::Json;
 use winc_i18n::t;
 
 use super::list::BuiltIn;
+use super::semantic::{Rule, SemanticColors};
 use super::{Color, Palette, TokenStyle, Tokens};
 
 /// 用户主题的标识、显示名、外观及配色。
@@ -243,7 +246,7 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
                 Some(value) => tinted_rows = Some(value),
                 None => problems.push(t!("config-not-bool", name = key.as_str())),
             },
-            "colors" | "syntaxStyles" => {}
+            "colors" | "syntaxStyles" | "semanticTokenColors" => {}
             _ => problems.push(t!("config-unknown-key", key = key.as_str())),
         }
     }
@@ -265,7 +268,10 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
         apply_syntax_styles(&mut tokens.overrides.syntax_styles, styles, &mut problems);
     }
 
-    let palette = base.build(tokens);
+    let mut palette = base.build(tokens);
+    if let Some(rules) = fields.get("semanticTokenColors") {
+        palette.semantic = semantic_colors(rules, &mut problems).map(Arc::new);
+    }
     Ok((
         UserTheme {
             id: id.to_owned(),
@@ -433,27 +439,47 @@ pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens, palette: &Pale
     let style_lines: Vec<String> = SYNTAX_KEYS
         .iter()
         .zip(tokens.overrides.syntax_styles)
-        .filter_map(|(key, style)| {
-            let label = match (style.bold, style.italic) {
-                (true, true) => "bold italic",
-                (true, false) => "bold",
-                (false, true) => "italic",
-                (false, false) => return None,
-            };
-            Some(format!("    \"{key}\": \"{label}\""))
-        })
+        .filter(|(_, style)| *style != TokenStyle::PLAIN)
+        .map(|(key, style)| format!("    \"{key}\": \"{}\"", style.flags()))
         .collect();
-    if style_lines.is_empty() {
-        lines.push(format!("  \"colors\": {{\n{}\n  }}", colors.join(",\n")));
-    } else {
-        lines.push(format!("  \"colors\": {{\n{}\n  }},", colors.join(",\n")));
-        lines.push(format!(
-            "  \"syntaxStyles\": {{\n{}\n  }}",
-            style_lines.join(",\n")
-        ));
-    }
+    let semantic_lines: Vec<String> = palette
+        .semantic
+        .iter()
+        .flat_map(|semantic| &semantic.rules)
+        .map(|rule| format!("    {}", rule.json(hex)))
+        .collect();
+    let groups: Vec<String> = [
+        ("colors", colors),
+        ("syntaxStyles", style_lines),
+        ("semanticTokenColors", semantic_lines),
+    ]
+    .into_iter()
+    .filter(|(_, entries)| !entries.is_empty())
+    .map(|(key, entries)| format!("  \"{key}\": {{\n{}\n  }}", entries.join(",\n")))
+    .collect();
+    lines.push(groups.join(",\n"));
     lines.push("}\n".to_owned());
     lines.join("\n")
+}
+
+/// 读取 `semanticTokenColors`，不认识的选择器和无效的值记入 `problems`。
+fn semantic_colors(value: &Json, problems: &mut Vec<String>) -> Option<SemanticColors> {
+    let Some(fields) = value.as_object() else {
+        problems.push(t!("config-not-object", name = "semanticTokenColors"));
+        return None;
+    };
+    let mut rules = Vec::with_capacity(fields.len());
+    for (selector, value) in fields {
+        let path = format!("semanticTokenColors.{selector}");
+        match Rule::new(selector, value) {
+            Some(rule) if rule.is_empty() => {
+                problems.push(t!("config-custom-theme-invalid-color", name = path));
+            }
+            Some(rule) => rules.push(rule),
+            None => problems.push(t!("config-unknown-key", key = path)),
+        }
+    }
+    SemanticColors::new(rules)
 }
 
 fn apply_syntax_styles(
@@ -520,7 +546,7 @@ fn apply_color(target: &mut Color, value: &Json, path: &str, problems: &mut Vec<
     }
 }
 
-fn parse_color(text: &str) -> Option<Color> {
+pub(super) fn parse_color(text: &str) -> Option<Color> {
     let digits = text.strip_prefix('#')?;
     if !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
         return None;
@@ -845,32 +871,32 @@ mod tests {
         let (theme, problems) = parse_theme("styled", text).unwrap();
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::Keyword),
+            theme.palette.kind_style(winc_syntax::TokenKind::Keyword),
             TokenStyle {
                 italic: true,
                 bold: true
             }
         );
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::Type),
+            theme.palette.kind_style(winc_syntax::TokenKind::Type),
             TokenStyle {
                 italic: false,
                 bold: true
             }
         );
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::Comment),
+            theme.palette.kind_style(winc_syntax::TokenKind::Comment),
             TokenStyle {
                 italic: true,
                 bold: false
             }
         );
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::String),
+            theme.palette.kind_style(winc_syntax::TokenKind::String),
             TokenStyle::PLAIN
         );
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::Number),
+            theme.palette.kind_style(winc_syntax::TokenKind::Number),
             TokenStyle::PLAIN
         );
 
@@ -899,7 +925,7 @@ mod tests {
                 || problems[1].contains("syntaxStyles.unknown")
         );
         assert_eq!(
-            theme.palette.token_style(winc_syntax::TokenKind::Keyword),
+            theme.palette.kind_style(winc_syntax::TokenKind::Keyword),
             TokenStyle {
                 italic: true,
                 bold: false

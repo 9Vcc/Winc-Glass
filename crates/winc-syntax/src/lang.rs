@@ -144,6 +144,28 @@ const RELATED: &[&[&str]] = &[
 ];
 
 impl Language {
+    /// 按 VS Code 的语言标识查找 Winc 内置语言。导入扩展、代码片段和主题时使用同一份对应关系。
+    pub fn from_vscode(id: &str) -> Option<&'static Self> {
+        by_id(match id {
+            "bat" => "batch",
+            "shellscript" => "shell",
+            "javascriptreact" => "javascript",
+            "typescriptreact" => "tsx",
+            "json5" | "snippets" => "json",
+            "tex" => "latex",
+            "proto" | "proto3" => "protobuf",
+            "terraform" => "hcl",
+            "commonlisp" | "lisp" => "common-lisp",
+            "dockercompose" | "github-actions-workflow" => "yaml",
+            "cuda-cpp" => "cpp",
+            "octave" => "matlab",
+            "xsl" => "xml",
+            "pwsh" => "powershell",
+            "plaintext" => "text",
+            _ => id,
+        })
+    }
+
     /// 语言是否具有可用的着色规则。
     pub fn has_highlighting(&self) -> bool {
         let rules = self.base.unwrap_or(self);
@@ -472,7 +494,7 @@ impl FileAssociations {
         &EMPTY
     }
 
-    /// 记录该窗口提供词法规则的插件语言。
+    /// 记录由插件提供词法规则的语言，其中可以有内置语言。
     pub fn set_runtime(
         &mut self,
         registry: LanguageRegistry,
@@ -569,7 +591,12 @@ impl FileAssociations {
 
     /// 是否没有额外的语言或文件类型。
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.languages.is_empty()
+        self.files.is_empty()
+            && self.languages.is_empty()
+            && self
+                .runtime
+                .as_ref()
+                .is_none_or(|runtime| runtime.ids.is_empty())
     }
 
     /// 登记一种文件类型。已有对应语言时保留原值并返回否。

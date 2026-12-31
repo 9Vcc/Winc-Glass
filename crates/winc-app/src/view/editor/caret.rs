@@ -549,7 +549,6 @@ pub(super) fn draw_selection(
                         rule.with_advance(text::Advance::GRID),
                         to,
                         &mut cells,
-                        None,
                     );
                 }
                 // 显示整行的超长行：选区可以超出读到的开头部分，按列索引换算。

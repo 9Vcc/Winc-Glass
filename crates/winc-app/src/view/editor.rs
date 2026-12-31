@@ -42,7 +42,7 @@ use winc_editor::PictureState;
 use winc_editor::Unsupported;
 use winc_i18n::t;
 use winc_preview::image::Source;
-use winc_syntax::TokenKind;
+use winc_syntax::{TokenKind, TokenScope};
 
 use super::*;
 use crate::app::plugins::pages::PageState;

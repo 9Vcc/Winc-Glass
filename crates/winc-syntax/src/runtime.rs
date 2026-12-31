@@ -450,7 +450,7 @@ impl Source {
                     let continued = colors::read(
                         start..end,
                         crate::limn_tokens::color(token.kind),
-                        |span, kind| {
+                        |span, kind, scope| {
                             let flags = if matches!(
                                 kind,
                                 Some(TokenKind::String | TokenKind::Escape | TokenKind::Comment)
@@ -459,7 +459,7 @@ impl Source {
                             } else {
                                 0
                             };
-                            emit(span, kind, flags)
+                            emit(span, kind, flags | scope)
                         },
                     );
                     stopped.set(!continued);

@@ -731,36 +731,30 @@ fn draw_code_tokens(
     let italic_comments = app.italic_comments();
     let mut token = tokens.partition_point(|item| item.end <= offset);
     let mut run_start = 0;
-    let mut run_kind: Option<winc_syntax::TokenKind> = None;
+    let mut run_class: Option<(winc_syntax::TokenKind, winc_syntax::TokenScope)> = None;
     for (col, (byte, _)) in text.char_indices().enumerate() {
         let at = offset + col;
-        while tokens.get(token).is_some_and(|item| item.end <= at) {
-            token += 1;
-        }
-        let kind = tokens
-            .get(token)
-            .filter(|item| item.start <= at)
-            .map_or(winc_syntax::TokenKind::Text, |item| item.kind);
-        if let Some(current) = run_kind
-            && current != kind
+        let class = winc_syntax::Token::class_at(tokens, &mut token, at);
+        if let Some(current) = run_class
+            && current != class
         {
             x = frame.text(
                 editor::token_font(p, current, size, italic_comments),
                 (x, y),
                 &text[run_start..byte],
-                p.token(current),
+                p.token(current.0, current.1),
                 clip,
             );
             run_start = byte;
         }
-        run_kind = Some(kind);
+        run_class = Some(class);
     }
-    if let Some(kind) = run_kind {
+    if let Some(class) = run_class {
         x = frame.text(
-            editor::token_font(p, kind, size, italic_comments),
+            editor::token_font(p, class, size, italic_comments),
             (x, y),
             &text[run_start..],
-            p.token(kind),
+            p.token(class.0, class.1),
             clip,
         );
     }

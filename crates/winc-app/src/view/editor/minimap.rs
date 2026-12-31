@@ -155,6 +155,7 @@ struct MinimapGlyph {
     column: u16,
     width: u8,
     kind: TokenKind,
+    scope: TokenScope,
 }
 
 /// [`MinimapRows`] 的行数回收阈值；超出时保留当前显示的行。
@@ -184,7 +185,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     let doc = &mut app.editor.documents[index];
     let rule = doc.cell_rule(app.editor.tab_width.max(1));
     let segments = doc.folds().segments(first, shown, doc.text().line_count());
-    let delimiter = doc.delimiter();
+    let delimiter = doc.color_delimiter();
     if delimiter.is_none()
         && let (Some(start), Some(end)) = (segments.first(), segments.last())
     {
@@ -316,7 +317,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 break;
             }
             let mut context = doc.highlighter.token_context(line);
-            let open = doc.open_field(line);
+            let open = delimiter.and_then(|_| doc.open_field(line));
             let row_count = doc.rows_of(line);
             let wrapped = row_count > 1;
             let wrap = wrapped.then(|| {
@@ -422,7 +423,8 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                     MAX_LINE_CHARS
                 });
                 if let Some(separator) = delimiter {
-                    winc_syntax::columns::column_tokens(&chars, separator, open, &mut tokens);
+                    doc.highlighter
+                        .column_tokens(&chars, separator, open, &mut tokens);
                 }
                 // 按整行断开的长行只取缩略图范围内的行内窗口；着色只覆盖前
                 // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
@@ -527,7 +529,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
 
 impl MinimapGlyph {
     fn color(&self, palette: &Palette) -> Color {
-        let color = palette.token(self.kind);
+        let color = palette.token(self.kind, self.scope);
         if self.kind == TokenKind::Comment {
             color.alpha(color.a * COMMENT_OPACITY)
         } else {
@@ -568,6 +570,7 @@ fn glyphs(
                     column: (column + k) as u16,
                     width: 1,
                     kind: TokenKind::Comment,
+                    scope: TokenScope::PLAIN,
                 });
             }
             continue;
@@ -575,18 +578,13 @@ fn glyphs(
         if width == 0 || c.is_whitespace() {
             continue;
         }
-        while next < tokens.len() && tokens[next].end <= i {
-            next += 1;
-        }
-        let kind = tokens
-            .get(next)
-            .filter(|token| token.start <= i)
-            .map_or(TokenKind::Text, |token| token.kind);
+        let (kind, scope) = Token::class_at(tokens, &mut next, i);
         f(MinimapGlyph {
             ch: c,
             column: column as u16,
             width: width as u8,
             kind,
+            scope,
         });
     }
 }

@@ -35,7 +35,7 @@ impl Screen<'_> {
     /// 指定段末尾的边界仍取该段的右端。
     fn boundary(&self, row: &Row<'_>, part: usize, col: usize, extra: usize) -> f32 {
         let units = match row.aligned {
-            Some((positions, ..)) => positions[col.min(positions.len() - 1)] * text::SUB,
+            Some(positions) => positions[col.min(positions.len() - 1)] * text::SUB,
             None => self
                 .row_x(row, part)
                 .x_of(col.saturating_sub(row.breaks.start_of(part))),

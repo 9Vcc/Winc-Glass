@@ -882,7 +882,7 @@ pub(in crate::view) fn draw_context(
             .map(|token| Token {
                 start: shown(token.start),
                 end: shown(token.end),
-                kind: token.kind,
+                ..*token
             })
             .collect();
         frame.within(area, |frame| {

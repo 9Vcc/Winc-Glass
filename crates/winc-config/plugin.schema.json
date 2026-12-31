@@ -2347,7 +2347,7 @@
       "properties": {
         "language": false,
         "id": {
-          "description": "Identifier of the new language. It must not name a built-in language.",
+          "description": "Identifier of the new language. A built-in language is allowed with only a grammar, which then replaces the highlighting of that language.",
           "$ref": "#/$defs/identifier"
         },
         "name": {

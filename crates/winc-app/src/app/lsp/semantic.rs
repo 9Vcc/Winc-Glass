@@ -12,7 +12,7 @@ use winc_editor::diff_view::{DiffView, RIGHT, SideRow};
 use winc_lsp::{
     InteractiveRequest, Position, PositionEncoding, Request, SemanticOptions, SemanticTokens,
 };
-use winc_syntax::{Token, TokenKind};
+use winc_syntax::{LanguageKey, Token, TokenKind, TokenScope, semantic_kind};
 
 use super::features::{Feature, Lane};
 use super::*;
@@ -633,6 +633,7 @@ impl App {
         let Some(cache) = entry.latest(doc.revision) else {
             return;
         };
+        let key = doc.highlighter.language_key();
         // 新结果到达之前，旧标记按其后的修改平移；单行修改按字符调整当前行标记。
         let (mapped_line, limit, inline) = if cache.revision == doc.revision {
             (line, usize::MAX, None)
@@ -661,10 +662,16 @@ impl App {
         if let Some(inline) = inline {
             let mut adjusted = Vec::with_capacity(row.len());
             adjust_inline_tokens(row, inline, &mut adjusted);
-            overlay(tokens, merged, &adjusted, from, len);
+            overlay(
+                tokens,
+                merged,
+                &adjusted,
+                key,
+                from..from.saturating_add(len),
+            );
         } else {
             let row = &row[..row.partition_point(|token| token.token.end <= limit)];
-            overlay(tokens, merged, row, from, len);
+            overlay(tokens, merged, row, key, from..from.saturating_add(len));
         }
     }
 
@@ -827,7 +834,6 @@ fn decode(
     if !raw.len().is_multiple_of(5) {
         return None;
     }
-    let kinds: Vec<_> = options.types.iter().map(|name| token_kind(name)).collect();
     let bit = |name| {
         options
             .modifiers
@@ -839,6 +845,41 @@ fn decode(
     let builtin = bit("defaultLibrary");
     let readonly = bit("readonly");
     let inactive = bit("inactive");
+    // 声明和定义用同一选择器。按服务器的图例预先计算位掩码，逐个记号解码时只查表。
+    let declaration = bit("declaration") | bit("definition");
+    let modifiers = [
+        ("defaultLibrary", builtin),
+        ("readonly", readonly),
+        ("declaration", declaration),
+        ("documentation", bit("documentation")),
+        ("controlFlow", bit("controlFlow")),
+    ];
+    let kinds: Vec<_> = options
+        .types
+        .iter()
+        .map(|name| {
+            let (kind, scope) = semantic_kind(name)?;
+            let mut modified: Vec<_> = modifiers
+                .iter()
+                .filter(|(_, mask)| *mask != 0)
+                .filter_map(|(modifier, mask)| {
+                    let scope = semantic_kind(&format!("{name}.{modifier}"))?.1;
+                    Some((*mask, scope))
+                })
+                .collect();
+            if modified.len() > 1 {
+                for (pair, first, second) in TokenScope::combinations() {
+                    let mask = |target| modified.iter().find(|(_, s)| *s == target).map(|m| m.0);
+                    if let (Some(a), Some(b)) = (mask(first), mask(second)) {
+                        modified.insert(0, (a | b, pair));
+                        break;
+                    }
+                }
+            }
+            Some((kind, scope, modified))
+        })
+        .collect();
+    let excluded = semantic_kind("excludedCode").map_or_else(TokenScope::default, |kind| kind.1);
     let mut line = 0_usize;
     let mut col = 0_usize;
     let mut out: Vec<LineToken> = Vec::with_capacity(raw.len() / 5);
@@ -854,11 +895,20 @@ fn decode(
         } else {
             *offset as usize
         };
+        // 同一语义的位可能有多个，只要报告了其中之一就匹配该组。
+        let flags = if bits & declaration != 0 {
+            bits | declaration
+        } else {
+            *bits
+        };
         // 条件编译中未启用的代码按注释着色，不论类别是否认识。标准库来源不改变函数、命名空间等
         // 类别。
-        let mut kind = match kinds.get(*kind as usize) {
-            Some(_) if bits & inactive != 0 => TokenKind::Comment,
-            Some(Some(kind)) => *kind,
+        let (mut kind, scope) = match kinds.get(*kind as usize) {
+            Some(_) if bits & inactive != 0 => (TokenKind::Comment, excluded),
+            Some(Some((kind, scope, modified))) => {
+                let modified = modified.iter().find(|(mask, _)| flags & *mask == *mask);
+                (*kind, modified.map_or(*scope, |(_, scope)| *scope))
+            }
             _ => continue,
         };
         if bits & readonly != 0 && matches!(kind, TokenKind::Variable | TokenKind::Property) {
@@ -893,7 +943,12 @@ fn decode(
         {
             out.push(LineToken {
                 line,
-                token: Token { start, end, kind },
+                token: Token {
+                    start,
+                    end,
+                    kind,
+                    scope,
+                },
             });
         }
     }
@@ -913,46 +968,18 @@ fn decode(
     })
 }
 
-/// 将服务器的标记类别映射到主题槽位，包括标准类别和常用扩展类别中含义明确的几种。
-///
-/// 类型别名、联合和概念按类型着色；内置类型归内建槽位；其余无固定含义的扩展类别保留词法着色。
-pub(in crate::app) fn token_kind(name: &str) -> Option<TokenKind> {
-    use TokenKind as K;
-    Some(match name {
-        "namespace" | "module" => K::Namespace,
-        "type" | "class" | "enum" | "interface" | "struct" | "typeParameter" | "typeAlias"
-        | "typedef" | "union" | "concept" => K::Type,
-        "builtinType" | "primitive" => K::Builtin,
-        "parameter" | "templateParameter" | "macroParameter" => K::Parameter,
-        "variable" => K::Variable,
-        "property" | "event" | "field" => K::Property,
-        "enumMember" => K::Variant,
-        "function" | "method" | "member" => K::Function,
-        "macro" => K::Macro,
-        "keyword" | "modifier" | "selfParameter" | "clsParameter" => K::Keyword,
-        "comment" => K::Comment,
-        "string" | "regexp" | "character" | "header" | "formatSpecifier" => K::String,
-        "escape" => K::Escape,
-        "number" => K::Number,
-        "operator" => K::Operator,
-        "decorator" | "directive" => K::Decorator,
-        "attribute" => K::Attribute,
-        "label" => K::Tag,
-        _ => return None,
-    })
-}
-
-/// 把一行中与显示范围 `from..from + len`（字符，相对行首）相交的标记叠加到词法结果上。
+/// 把一行中与显示范围 `from..end`（字符，相对行首）相交的标记叠加到词法结果上，
+/// 各标记记为属于语言 `key`。
 ///
 /// 范围截止于 [`MAX_LINE_CHARS`]，与词法着色的上限相同；按二分查找定位，只遍历范围内的标记。
 pub(in crate::app) fn overlay(
     tokens: &mut Vec<Token>,
     merged: &mut Vec<Token>,
     row: &[LineToken],
-    from: usize,
-    len: usize,
+    key: LanguageKey,
+    Range { start: from, end }: Range<usize>,
 ) {
-    let to = from.saturating_add(len).min(MAX_LINE_CHARS);
+    let to = end.min(MAX_LINE_CHARS);
     if to <= from {
         return;
     }
@@ -962,7 +989,7 @@ pub(in crate::app) fn overlay(
         .partition_point(|token| token.token.start < to)
         .max(start);
     if start < end {
-        merge(tokens, merged, &row[start..end], from, to - from);
+        merge(tokens, merged, &row[start..end], key, from..to);
     }
 }
 
@@ -971,16 +998,24 @@ fn merge(
     tokens: &mut Vec<Token>,
     merged: &mut Vec<Token>,
     semantic: &[LineToken],
-    from: usize,
-    len: usize,
+    key: LanguageKey,
+    range: Range<usize>,
 ) {
     merged.clear();
     let mut lexer = tokens.drain(..).peekable();
     for item in semantic {
         let mut item = item.token;
-        item.start = item.start.saturating_sub(from);
-        item.end = item.end.saturating_sub(from).min(len);
+        item.start = item.start.saturating_sub(range.start);
+        item.end = item.end.saturating_sub(range.start).min(range.len());
         if item.start >= item.end {
+            continue;
+        }
+        item.scope = item.scope.in_language(key);
+        while let Some(token) = lexer.next_if(|token| token.end <= item.start) {
+            merged.push(token);
+        }
+        // 标点只补上没有词法颜色的位置，运算符等保留原来的颜色。
+        if item.scope.is_punctuation() && lexer.peek().is_some_and(|token| token.start < item.end) {
             continue;
         }
         while let Some(token) = lexer.peek_mut().filter(|token| token.start < item.end) {
@@ -1075,6 +1110,7 @@ fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
             start: 3,
             end: 8,
             kind: TokenKind::Function,
+            scope: TokenScope::PLAIN,
         }
     );
     assert_eq!(
@@ -1083,6 +1119,7 @@ fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
             start: 9,
             end: 13,
             kind: TokenKind::Variable,
+            scope: TokenScope::PLAIN,
         }
     );
 
@@ -1168,6 +1205,7 @@ fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
             start: 17,
             end: 22,
             kind: TokenKind::Variable,
+            scope: TokenScope::PLAIN,
         }
     );
 
@@ -1205,7 +1243,12 @@ fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
 fn inline_semantic_shift_preserves_and_translates_same_line_tokens() {
     let tok = |start, end, kind| LineToken {
         line: 0,
-        token: Token { start, end, kind },
+        token: Token {
+            start,
+            end,
+            kind,
+            scope: TokenScope::PLAIN,
+        },
     };
     // `<AppEmptyState v-if="loadError" />`
     let row = [
@@ -1285,3 +1328,6 @@ fn inline_semantic_shift_preserves_and_translates_same_line_tokens() {
     );
     assert_eq!(out, [tok(2, 11, TokenKind::Variable)]);
 }
+
+#[cfg(test)]
+mod tests;

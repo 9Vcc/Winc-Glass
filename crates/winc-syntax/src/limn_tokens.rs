@@ -260,7 +260,10 @@ fn convert(
             if kind == L::Plain && jsx.as_deref().is_some_and(jsx::Jsx::in_text) {
                 return emit(span, None, NO_BRACKETS);
             }
-            if (language.capitalized_types || state.markup.in_script()) && span.end > first {
+            // GDScript 的节点引用是一个整体，路径中大写开头的节点名不是类型。
+            let node = language.id == "gdscript" && tint == Some(TokenKind::Variable);
+            if !node && (language.capitalized_types || state.markup.in_script()) && span.end > first
+            {
                 return capitalized(source, span, tint, &mut emit);
             }
         }
@@ -341,7 +344,7 @@ fn variable(language: &Language, source: &str, span: &Range<usize>) -> Option<To
     if language.id == "julia" && token.starts_with('@') {
         return Some(TokenKind::Decorator);
     }
-    if matches!(language.id, "arkts" | "cangjie") && token.starts_with('@') {
+    if matches!(language.id, "arkts" | "cangjie" | "gdscript") && token.starts_with('@') {
         return Some(TokenKind::Decorator);
     }
     (token.starts_with(['$', '@', '%', '&', '*'])
