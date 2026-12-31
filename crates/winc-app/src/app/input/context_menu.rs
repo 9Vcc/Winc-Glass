@@ -447,6 +447,7 @@ pub enum MenuCommand {
     ToggleBreakpoint,
     Format,
     FormatSelection,
+    FormatSelectionWith,
     Fix,
     /// 编辑区菜单「比较」中的一项：把整篇文档与剪贴板中的文字比较。
     CompareWithClipboard,
@@ -1090,6 +1091,7 @@ impl MenuCommand {
             MenuCommand::ToggleBreakpoint => Action::ToggleBreakpoint,
             MenuCommand::Format => Action::Format,
             MenuCommand::FormatSelection => Action::FormatSelection,
+            MenuCommand::FormatSelectionWith => Action::FormatSelectionWith,
             MenuCommand::Fix => Action::Fix,
             MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {
                 Action::CompareWithClipboard

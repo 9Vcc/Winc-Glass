@@ -703,7 +703,7 @@ impl Hub {
     }
 
     /// 返回打开 `uri` 的窗口和文档。
-    pub(super) fn owner(&self, key: &ServerKey, uri: &str) -> Option<(Owner, DocumentId)> {
+    pub(in crate::app) fn owner(&self, key: &ServerKey, uri: &str) -> Option<(Owner, DocumentId)> {
         self.servers.get(key)?.owners.get(uri).copied()
     }
 
@@ -725,6 +725,35 @@ impl Hub {
         server.owners.insert(uri, (owner, id));
         self.join(key, owner);
         cached
+    }
+
+    /// 临时为提交前格式化打开尚未在任何窗口中打开的 `uri`，不改动 `owners` 或诊断缓存。
+    pub(in crate::app) fn temp_open(
+        &mut self,
+        key: &ServerKey,
+        uri: String,
+        language: String,
+        text: ropey::Rope,
+    ) -> Option<u64> {
+        let server = self.servers.get(key)?;
+        if !server.live() || server.owners.contains_key(&uri) {
+            return None;
+        }
+        server.client.as_ref()?.did_open(uri, language, 1, text);
+        Some(server.wake)
+    }
+
+    /// 关闭 [`Self::temp_open`] 临时打开的 `uri`；若同一运行实例仍未由任何窗口持有则发送 `didClose`。
+    pub(in crate::app) fn temp_close(&mut self, key: &ServerKey, wake: u64, uri: &str) {
+        let Some(server) = self.servers.get(key) else {
+            return;
+        };
+        if server.wake == wake
+            && !server.owners.contains_key(uri)
+            && let Some(client) = &server.client
+        {
+            client.did_close(uri.to_owned());
+        }
     }
 
     /// 返回后台缓存诊断的版本号，供文件树惰性缓存判断失效。
@@ -764,14 +793,14 @@ impl Hub {
     }
 
     /// 窗口 `owner` 是否使用 `key`。
-    pub(super) fn uses(&self, key: &ServerKey, owner: Owner) -> bool {
+    pub(in crate::app) fn uses(&self, key: &ServerKey, owner: Owner) -> bool {
         self.servers
             .get(key)
             .is_some_and(|server| server.users.contains(&owner))
     }
 
     /// 发起请求并记下发起的窗口，应答只交给该窗口。
-    pub(super) fn request(
+    pub(in crate::app) fn request(
         &mut self,
         key: &ServerKey,
         owner: Owner,

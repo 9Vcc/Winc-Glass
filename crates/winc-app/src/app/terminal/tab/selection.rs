@@ -84,7 +84,7 @@ impl TermTab {
                 },
             ),
         };
-        (from < to).then_some(SelectionRange {
+        (from < to && to.line >= self.history.0).then_some(SelectionRange {
             from,
             to,
             block: s.unit == Unit::Block,

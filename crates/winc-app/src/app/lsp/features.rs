@@ -30,6 +30,8 @@ pub(in crate::app) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_se
 pub(super) enum Lane {
     /// 定义和引用共享跳转位置。
     Navigation,
+    /// 远端按住修饰键悬停时的定义预取，不取消显式跳转。
+    PrefetchDefinition,
     /// 查询鼠标或光标处的说明。
     Hover,
     /// 查询当前调用的签名。
@@ -162,6 +164,8 @@ pub(super) enum Feature {
         /// 发起请求时光标所在的名字。
         name: String,
     },
+    /// 远端按住修饰键悬停时预取定义。
+    PrefetchDefinition(super::prefetch::PrefetchKey),
     /// 查询代码框中名字的定义。
     BoxDefinition,
     /// 重命名代码框中的符号，附带发出请求时服务器已收到的各文档的版本。
@@ -186,6 +190,7 @@ impl Feature {
             Self::Navigate { .. } | Self::BoxDefinition | Self::SwitchSourceHeader => {
                 Lane::Navigation
             }
+            Self::PrefetchDefinition(_) => Lane::PrefetchDefinition,
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
@@ -451,6 +456,7 @@ impl App {
             self.cancel_lsp_rename();
             self.caches.sticky_cache.clear();
             self.outline_source_changed();
+            self.clear_definition_prefetch();
         }
     }
 
@@ -527,6 +533,7 @@ impl App {
         let m = self.lsp_expand_tick(now);
         let l = linked.then(|| self.lsp_linked_tick(now)).flatten();
         let n = highlights.then(|| self.lsp_highlight_tick(now)).flatten();
+        let o = self.lsp_prefetch_tick(now);
         a.into_iter()
             .chain(self.hover_plugin_tick(now))
             .chain(b)
@@ -542,6 +549,7 @@ impl App {
             .chain(l)
             .chain(m)
             .chain(n)
+            .chain(o)
             .chain(manifest)
             .min()
     }
@@ -848,6 +856,11 @@ impl App {
         {
             return;
         }
+        if let Feature::PrefetchDefinition(prefetch_key) = pending.feature
+            && !self.lsp.prefetch.accepts_reply(prefetch_key)
+        {
+            return;
+        }
         if self.resend_content_modified(&key, &pending, &result) {
             return;
         }
@@ -1106,6 +1119,10 @@ impl App {
             }
             return;
         }
+        if let Feature::PrefetchDefinition(prefetch_key) = pending.feature {
+            self.lsp_prefetch_definition_result(key, wake, encoding, prefetch_key, result);
+            return;
+        }
         if in_diff && !self.code_box_owner(pending.doc)
             || !self
                 .shown_document(pending.doc)
@@ -1115,6 +1132,7 @@ impl App {
         }
         match pending.feature {
             Feature::Navigate { .. }
+            | Feature::PrefetchDefinition(_)
             | Feature::Calls { .. }
             | Feature::SemanticFull
             | Feature::SemanticRange(_)

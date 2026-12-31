@@ -34,7 +34,7 @@ pub(super) fn task_step(task: Task) -> LspTaskStep {
 
 /// 语言服务器 `server` 是否就是命令行工具 `tool`，或自己会按该工具的配置处理：`known` 中有同名
 /// 或以其名称开头的服务器声明了该工具。
-fn runs_tool(known: &[Arc<Server>], server: &str, tool: &str) -> bool {
+pub(in crate::app) fn runs_tool(known: &[Arc<Server>], server: &str, tool: &str) -> bool {
     let server = server.to_ascii_lowercase();
     let tool = tool.to_ascii_lowercase();
     server.contains(&tool)

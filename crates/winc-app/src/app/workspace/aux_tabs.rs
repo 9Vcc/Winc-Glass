@@ -491,9 +491,14 @@ impl App {
         self.request_redraw();
     }
 
-    /// 辅助标签离开了面板 `dock`：面板里没有终端、也没有别的辅助标签时收起。
-    fn leave_dock(&mut self, dock: Dock) {
-        if !self.terminal.dock_has_tabs(dock) && !self.has_aux_tabs_in(dock) {
+    /// 面板 `dock` 是否有可显示的实时终端内容（终端模块开启且存在已打开或正在创建的标签）。
+    pub(in crate::app) fn dock_has_terminal_content(&self, dock: Dock) -> bool {
+        self.terminal_enabled() && self.terminal.dock_has_live_tabs(dock)
+    }
+
+    /// 辅助标签离开了面板 `dock`：面板里没有可显示的终端、也没有别的辅助标签时收起。
+    pub(in crate::app) fn leave_dock(&mut self, dock: Dock) {
+        if !self.dock_has_terminal_content(dock) && !self.has_aux_tabs_in(dock) {
             self.set_dock_open(dock, false);
         }
     }

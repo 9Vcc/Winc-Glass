@@ -13,6 +13,8 @@ pub(in crate::app) struct Sections {
     changes: Vec<Change>,
     lines: usize,
     started: Option<Instant>,
+    /// 临时指定用于格式化所选内容的语言；为 `None` 时沿用文档自身的语言。
+    pub(super) language: Option<&'static winc_syntax::Language>,
 }
 
 /// 手动格式化与保存前格式化的时限。
@@ -98,8 +100,28 @@ impl App {
         self.format_current(ranges);
     }
 
+    /// 使用指定语言 `language` 格式化当前选区，不改变文档自身的语言。
+    pub(in crate::app) fn format_selection_as(&mut self, language: &'static winc_syntax::Language) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        if doc.selection.is_empty() {
+            self.flash(t!("cmd-no-selection"));
+            return;
+        }
+        self.format_current_with(vec![doc.selection.range()], Some(language));
+    }
+
     /// 格式化当前文档。空列表表示全文。
     pub(super) fn format_current(&mut self, ranges: Vec<Range<usize>>) {
+        self.format_current_with(ranges, None);
+    }
+
+    fn format_current_with(
+        &mut self,
+        ranges: Vec<Range<usize>>,
+        language: Option<&'static winc_syntax::Language>,
+    ) {
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -112,6 +134,7 @@ impl App {
                 changes: Vec::new(),
                 lines: 0,
                 started: None,
+                language,
             })
         });
         if let Err(e) = self.start(Task::Format, id, false, sections) {

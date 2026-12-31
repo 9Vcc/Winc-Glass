@@ -264,9 +264,7 @@ impl App {
             if self.focus_in_docked_search() {
                 self.set_focus(Focus::Editor);
             }
-            if !self.terminal.dock_has_tabs(dock) && !self.has_aux_tabs_in(dock) {
-                self.set_dock_open(dock, false);
-            }
+            self.leave_dock(dock);
         }
         self.relayout();
         self.request_redraw();

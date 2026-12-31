@@ -104,11 +104,25 @@ impl App {
         }
     }
 
+    /// 返回代码引用使用的路径：位于工作区文件夹内且非绝对路径时使用 `Workspace::labelled_path`
+    /// （根目录保持相对路径，附加目录带上唯一前缀），否则使用完整主机路径；并应用对应的分隔符设置。
+    fn reference_path(&self, path: &Path, absolute: bool) -> String {
+        let workspace = (!absolute)
+            .then_some(self.editor.workspace.as_ref())
+            .flatten()
+            .filter(|ws| ws.folder_of(path).is_some());
+        let (raw, setting) = match workspace {
+            Some(ws) => (ws.labelled_path(path), Setting::CopyRelativePathSeparator),
+            None => (winc_backend::host_text(path), Setting::CopyPathSeparator),
+        };
+        self.path_separator_of(setting).apply(&raw)
+    }
+
     /// 复制代码引用：路径加行号，如 `src/app.rs:12`；选了几行时是 `src/app.rs:12-18`，选区停在
     /// 下一行行首时不算那一行。
     ///
-    /// `absolute` 为 `true`（`⌘L`）时用完整路径，否则用相对于已打开目录的路径，文件不在目录里时
-    /// 仍用完整路径。
+    /// `absolute` 为 `true`（`⌘L`）时用完整路径，否则在多目录窗口中附加目录的文件带上目录前缀，
+    /// 根目录保持相对路径，文件不在任何目录里时仍用完整路径。
     pub(in crate::app) fn copy_reference(&mut self, absolute: bool) {
         if (self.in_combined_current(|app| app.copy_reference(absolute))).is_some() {
             return;
@@ -136,10 +150,7 @@ impl App {
             self.flash(t!("menu-copy-reference-unsaved"));
             return;
         };
-        let path = (!absolute)
-            .then(|| self.relative_path(&path))
-            .flatten()
-            .unwrap_or_else(|| winc_backend::host_text(&path));
+        let path = self.reference_path(&path, absolute);
         let reference = if last > first {
             format!("{path}:{}-{}", first + 1, last + 1)
         } else {
@@ -607,5 +618,58 @@ impl App {
                 .map(Path::to_path_buf);
         }
         self.editor.active().and_then(|d| d.path.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winc_config::PathSeparator;
+
+    #[test]
+    fn copy_reference_prefixes_extra_folders_and_respects_separator() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = winc_config::files::canonicalize(dir.path()).unwrap();
+        let app_root = base.join("app");
+        let lib_root = base.join("lib");
+        let outside = base.join("outside.rs");
+        std::fs::create_dir_all(app_root.join("src")).unwrap();
+        std::fs::create_dir_all(lib_root.join("src")).unwrap();
+        let app_file = app_root.join("src/lib.rs");
+        let lib_file = lib_root.join("src/lib.rs");
+        for file in [&app_file, &lib_file, &outside] {
+            std::fs::write(file, "line1\nline2\nline3\n").unwrap();
+        }
+
+        let mut app = App::for_test(Editor::default(), Config::default());
+        app.open_folder(&app_root);
+        app.editor
+            .workspace
+            .as_mut()
+            .unwrap()
+            .add_folder(&lib_root)
+            .unwrap();
+
+        let copy_at = |app: &mut App, path: &Path, start_line: usize, end_line: usize| {
+            app.open_path(path);
+            let doc = app.editor.active_mut().unwrap();
+            let text = doc.text();
+            let a = text.line_start(start_line);
+            let b = text.line_start(end_line);
+            doc.selection = Selection::new(a, b);
+            app.copy_reference(false);
+            app.clipboard.copied.clone().unwrap()
+        };
+
+        assert_eq!(copy_at(&mut app, &app_file, 1, 1), "src/lib.rs:2");
+        assert_eq!(copy_at(&mut app, &app_file, 1, 3), "src/lib.rs:2-3");
+        assert_eq!(copy_at(&mut app, &lib_file, 1, 1), "lib/src/lib.rs:2");
+        assert_eq!(
+            copy_at(&mut app, &outside, 1, 1),
+            format!("{}:2", winc_backend::host_text(&outside))
+        );
+
+        app.config.copy_relative_path_separator = Some(PathSeparator::Backslash);
+        assert_eq!(copy_at(&mut app, &lib_file, 1, 1), r"lib\src\lib.rs:2");
     }
 }

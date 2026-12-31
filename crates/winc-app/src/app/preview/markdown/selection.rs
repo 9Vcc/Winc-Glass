@@ -271,8 +271,9 @@ impl App {
         Some(layout.text(range.start, range.end))
     }
 
-    /// 若只读 Markdown 预览中的选区包含渲染后的表格，返回兼容 Word / `PowerPoint` 的富文本 HTML 表格。
-    pub(crate) fn markdown_selected_table_html(&self) -> Option<String> {
+    /// 返回只读 Markdown 预览选区对应的富文本 HTML（兼容 Word / `PowerPoint`）；无格式纯文本时
+    /// 返回 `None`。
+    pub(crate) fn markdown_selected_html(&self) -> Option<String> {
         let range = self.markdown_selected_range()?;
         let layout = self.preview.markdown.layout.as_ref()?;
         let parsed = self.preview.markdown.parsed.as_ref()?;
@@ -281,23 +282,40 @@ impl App {
         }
         let first = layout.block_at_offset(range.start)?;
         let last = layout.block_at_offset(range.end - 1)?;
-        if first == last
-            && let winc_preview::markdown::Block::Table(aligns, rows, head) = &parsed.blocks[first]
-        {
+        if first == last {
             let block_start = layout.starts[first];
-            return winc_preview::markdown::to_html::table_selection_to_html(
-                aligns,
-                rows,
-                *head,
+            return winc_preview::markdown::to_html::block_selection_to_html(
+                &parsed.blocks[first],
                 range.start - block_start,
                 range.end - block_start,
             );
         }
-        let visible: Vec<_> = (first..=last)
-            .filter(|&i| layout.blocks[i].block.chars > 0)
-            .map(|i| parsed.blocks[i].clone())
-            .collect();
-        winc_preview::markdown::to_html::blocks_to_rich_table_html(&visible)
+        let mut selected = Vec::with_capacity(last - first + 1);
+        let first_start = layout.starts[first];
+        let first_chars = layout.blocks[first].block.chars;
+        if let Some(block) = winc_preview::markdown::to_html::slice_block(
+            &parsed.blocks[first],
+            range.start - first_start,
+            first_chars,
+        ) {
+            selected.push(block);
+        }
+        for i in (first + 1)..last {
+            if layout.blocks[i].block.chars > 0
+                || matches!(parsed.blocks[i], winc_preview::markdown::Block::Rule(_))
+            {
+                selected.push(parsed.blocks[i].clone());
+            }
+        }
+        let last_start = layout.starts[last];
+        if let Some(block) = winc_preview::markdown::to_html::slice_block(
+            &parsed.blocks[last],
+            0,
+            range.end - last_start,
+        ) {
+            selected.push(block);
+        }
+        winc_preview::markdown::to_html::blocks_to_rich_html(&selected)
     }
 
     /// 返回预览中选区覆盖的 Markdown 原文；没有选中、文档无源码（docx/EPUB/阅读标签）或解析

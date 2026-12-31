@@ -205,13 +205,39 @@ pub(in crate::app) struct CommitTool {
     project: Option<String>,
 }
 
+/// 提交前单个文件的工具选择结果。
+pub(in crate::app) enum CommitPlan {
+    /// 使用外部命令工具执行。
+    Cli(Box<Plan>, Duration),
+    /// 交由运行中的语言服务器执行 `textDocument/formatting`。
+    Lsp,
+    /// 没有可用工具或尚未允许运行项目工具，跳过该步。
+    Skip,
+}
+
 impl CommitTool {
+    /// 返回该工具对应的语言 ID。
+    pub(in crate::app) fn language_id(&self) -> &'static str {
+        self.language.id
+    }
+
+    /// 返回是否显式配置了外部命令（用户设置或项目设置）。
+    pub(in crate::app) fn has_configured(&self) -> bool {
+        self.configured.is_some()
+    }
+
+    /// 返回该步骤是否为格式化（而非修复）。
+    pub(in crate::app) fn is_format(&self) -> bool {
+        self.task == Task::Format
+    }
+
     /// 选择提交前修复或格式化文件 `path` 的工具；没有可用的工具、或需要先征得用户同意时返回
-    /// `None`，该文件不做这一步。
+    /// [`CommitPlan::Skip`]，该文件不做这一步。
     ///
     /// 尚未允许运行的项目工具或项目命令跳过，提交途中不弹出询问；用户此前的选择取自 `state`。
-    /// 提供工具的插件需要的程序用 `formatter` 查找，找不到时同样跳过。`root` 是打开的目录。
-    /// 逐级检查项目中的文件，应在后台线程调用。
+    /// 未配置外部命令且提供了运行中的语言服务器 `lsp` 时，若项目中没有其他工具的迹象（或迹象
+    /// 与服务器自身对应），返回 [`CommitPlan::Lsp`]。提供工具的插件需要的程序用 `formatter`
+    /// 查找，找不到时同样跳过。`root` 是打开的目录。逐级检查项目中的文件，应在后台线程调用。
     pub(in crate::app) fn plan(
         &self,
         survey: &mut Survey,
@@ -219,28 +245,47 @@ impl CommitTool {
         path: &Path,
         root: Option<&Path>,
         state: &winc_config::State,
-    ) -> Option<(Plan, Duration)> {
+        lsp: Option<(
+            &crate::app::lsp::ServerKey,
+            &[std::sync::Arc<winc_config::plugin::Server>],
+        )>,
+    ) -> CommitPlan {
         let bins = self.bins.as_deref();
         let needs = self.needs.as_deref().unwrap_or_default();
         if tool_missing(formatter, (path, root), needs, bins).is_some() {
-            return None;
+            return CommitPlan::Skip;
         }
         let configured = self.configured.as_deref();
-        let mut plan = match configured {
-            Some(command) if self.plugin => {
-                survey.plan_plugin(self.task, self.language, path, root, command, bins)
+        let mut plan = if self.task == Task::Format
+            && configured.is_none()
+            && let Some((server, known)) = lsp
+        {
+            let Ok(plan) = survey.plan(Task::Format, self.language, path, root, None) else {
+                return CommitPlan::Lsp;
+            };
+            if !plan.has_sign() || lsp::runs_tool(known, &server.name(), &plan.tool()) {
+                return CommitPlan::Lsp;
             }
-            _ => survey.plan(self.task, self.language, path, root, configured),
-        }
-        .ok()?;
+            plan
+        } else {
+            let Ok(plan) = (match configured {
+                Some(command) if self.plugin => {
+                    survey.plan_plugin(self.task, self.language, path, root, command, bins)
+                }
+                _ => survey.plan(self.task, self.language, path, root, configured),
+            }) else {
+                return CommitPlan::Skip;
+            };
+            plan
+        };
         if let Some(approval) = approval(&plan, root, self.project.as_deref()) {
             match approval.choice(state) {
                 Some(true) => {}
                 Some(false) if approval.searchable => plan.use_system(),
-                _ => return None,
+                _ => return CommitPlan::Skip,
             }
         }
-        Some((plan, TIMEOUT))
+        CommitPlan::Cli(Box::new(plan), TIMEOUT)
     }
 }
 
@@ -575,7 +620,8 @@ impl App {
                 task = task.key()
             )));
         }
-        let language = doc.highlighter.language();
+        let override_language = range.as_ref().and_then(|r| r.language);
+        let language = override_language.unwrap_or_else(|| doc.highlighter.language());
         let is_large = doc.is_large();
         if task == Task::Format && range.is_none() && is_large {
             if language.id == "json" && is_strict_json_path(doc.path.as_deref()) {
@@ -624,7 +670,7 @@ impl App {
         } else {
             let doc = self.editor.document(id).ok_or(FormatError::Cancelled)?;
             let sent = doc.format_source().map_err(FormatError::Unavailable)?;
-            if configured.is_none() {
+            if configured.is_none() && override_language.is_none() {
                 server = has_signs(task, language.id);
                 let step = lsp::task_step(task);
                 if !server
@@ -635,27 +681,35 @@ impl App {
             }
             LaunchSource::Rope(sent)
         };
-        let path = match doc_path {
-            Some(path) => path,
-            None if language.id == "text" => {
-                return Err(FormatError::Unavailable(
-                    t!("format-unsaved-no-language").to_owned(),
-                ));
-            }
-            // 工具需要读取磁盘上的文件，未保存过的文件在磁盘上不存在。
-            None if configured
+        let path = if override_language.is_some() {
+            let dir = doc_path
                 .as_deref()
-                .is_some_and(Plan::reads_file_from_disk) =>
-            {
-                let (language, task) = (language.name, task.key());
-                let message = t!(
-                    "format-unsaved-reads-disk",
-                    language = language,
-                    task = task
-                );
-                return Err(FormatError::Unavailable(message));
+                .and_then(Path::parent)
+                .or(root.as_deref());
+            unsaved_path(language, dir)
+        } else {
+            match doc_path {
+                Some(path) => path,
+                None if language.id == "text" && configured.is_none() && plugin.is_none() => {
+                    return Err(FormatError::Unavailable(
+                        t!("format-unsaved-no-language").to_owned(),
+                    ));
+                }
+                // 工具需要读取磁盘上的文件，未保存过的文件在磁盘上不存在。
+                None if configured
+                    .as_deref()
+                    .is_some_and(Plan::reads_file_from_disk) =>
+                {
+                    let (language, task) = (language.name, task.key());
+                    let message = t!(
+                        "format-unsaved-reads-disk",
+                        language = language,
+                        task = task
+                    );
+                    return Err(FormatError::Unavailable(message));
+                }
+                None => unsaved_path(language, root.as_deref()),
             }
-            None => unsaved_path(language, root.as_deref()),
         };
         let launch = Launch {
             task,
@@ -1353,7 +1407,12 @@ fn approval(plan: &Plan, root: Option<&Path>, project: Option<&str>) -> Option<A
 fn fit(mut plan: Plan, launch: &Launch, formatter: &Formatter) -> Result<Plan, FormatError> {
     if let (Some(sections), LaunchSource::Rope(text)) = (&launch.range, &launch.source) {
         let range = sections.current();
-        plan.restrict(&FormatRange::new(text, range.start, range.end))?;
+        let format_range = FormatRange::new(text, range.start, range.end);
+        if sections.language.is_some() {
+            plan.restrict_fragment(&format_range)?;
+        } else {
+            plan.restrict(&format_range)?;
+        }
     }
     // 命令中的相对路径指向不存在的程序时直接报错，无需询问能否运行。
     // 远端程序在运行前查找，此处无需额外向远端发送请求。

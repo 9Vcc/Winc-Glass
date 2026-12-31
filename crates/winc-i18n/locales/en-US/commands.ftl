@@ -229,6 +229,7 @@ cmd-list-bookmarks = List Bookmarks
 cmd-clear-bookmarks = Clear All Bookmarks
 cmd-format = Format Document
 cmd-format-selection = Format Selection
+cmd-format-selection-with = Format Selection With...
 cmd-fix = Fix Problems
 cmd-compare-with-clipboard = Compare with Clipboard
 cmd-compare-with-saved = Compare with Saved Version

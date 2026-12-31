@@ -53,6 +53,15 @@ impl App {
     }
 }
 
+/// 对服务器返回的位置列表按 `(uri, start.line, start.character)` 去重并保持原顺序。
+pub(super) fn dedup_locations(locations: &mut Vec<winc_lsp::Location>) {
+    let mut seen = std::collections::HashSet::with_capacity(locations.len());
+    locations.retain(|location| {
+        let start = location.selection.start;
+        seen.insert((location.uri.clone(), start.line, start.character))
+    });
+}
+
 /// 协议导航的目的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Goal {
@@ -106,6 +115,9 @@ pub(super) struct PlacePreviews {
 impl App {
     /// 查询光标处的定义，按需在旁边窗格打开。
     pub(in crate::app) fn lsp_definition(&mut self, beside: bool) -> bool {
+        if self.try_prefetched_definition(beside) {
+            return true;
+        }
         self.lsp_request_places(if beside {
             Goal::DefinitionBeside
         } else {
@@ -391,11 +403,7 @@ impl App {
             _ => Vec::new(),
         };
         // 服务器可能重复报告同一位置，列表中只保留首次出现的一项。
-        let mut seen = std::collections::HashSet::with_capacity(locations.len());
-        locations.retain(|location| {
-            let start = location.selection.start;
-            seen.insert((location.uri.clone(), start.line, start.character))
-        });
+        dedup_locations(&mut locations);
         if goal == Goal::Symbol(NavigationKind::Supertypes)
             && self.lsp_points_at_caret(&locations, encoding)
         {

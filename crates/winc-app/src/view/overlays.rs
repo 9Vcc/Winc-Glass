@@ -289,6 +289,10 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         t!("workspace-picker-recent-files-placeholder")
     } else if app.overlays.picker.snippets() {
         t!("workspace-picker-snippets-placeholder")
+    } else if app.overlays.picker.language_pick()
+        == Some(crate::app::workspace::picker::LanguagePick::FormatSelection)
+    {
+        t!("workspace-picker-format-languages-placeholder")
     } else if app.overlays.picker.languages() {
         t!("workspace-picker-languages-placeholder")
     } else if app.overlays.picker.tab_windows.is_some() {
@@ -774,7 +778,10 @@ fn draw_language_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
         );
         return;
     }
-    let current = app.editor.active().map(|d| d.highlighter.language().id);
+    let current = (app.overlays.picker.language_pick()
+        == Some(crate::app::workspace::picker::LanguagePick::Document))
+    .then(|| app.editor.active().map(|d| d.highlighter.language().id))
+    .flatten();
     let scroll = drawn_scroll(app.overlays.picker.scroll);
     let languages = app.editor.languages();
     for i in parts.visible(scroll, app.overlays.picker.hits.len()) {

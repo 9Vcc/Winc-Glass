@@ -394,10 +394,15 @@ impl Plan {
                 plan.task = self.task;
                 plan.hint = plan.preset_hint(preset, None);
                 plan.indent = self.indent;
-                if let Some(range) = &self.range
-                    && let Err(e) = plan.restrict(range)
-                {
-                    return Some(Err(e));
+                if let Some(range) = &self.range {
+                    let restricted = if self.fragment {
+                        plan.restrict_fragment(range)
+                    } else {
+                        plan.restrict(range)
+                    };
+                    if let Err(e) = restricted {
+                        return Some(Err(e));
+                    }
                 }
                 return Some(Ok(plan));
             }
@@ -445,19 +450,45 @@ impl Plan {
         if !self.is_guess()
             && let Err(unsupported) = self.range_args()
         {
-            if (self.auto.is_some() && self.language.id != "markdown")
-                || self.args.iter().any(|a| a == ESLINT_DRY_RUN)
-            {
+            if self.auto.is_some() && self.language.id != "markdown" {
                 return Err(unsupported);
             }
-            if passes_file(&self.args) || uses_temp_file(&self.args) {
-                let tool = self.tool();
-                let message = t!("format-range-reads-file", tool = tool.as_ref());
-                return Err(FormatError::Unavailable(message));
-            }
+            self.check_fragment_supported()?;
             self.fragment = true;
         }
         self.range = Some(range.clone());
+        Ok(())
+    }
+
+    /// 强制按片段方式只格式化 `range` 这一区段，即使工具本身支持区段参数（用于跨语言格式化
+    /// 混排文本中的选中片段）。
+    ///
+    /// # Errors
+    ///
+    /// 命令处理整个文件（读磁盘上的文件或用临时文件），或输出不是修好的全文时返回
+    /// [`FormatError::Unavailable`]。
+    pub fn restrict_fragment(&mut self, range: &FormatRange) -> Result<(), FormatError> {
+        if !self.is_guess() {
+            self.check_fragment_supported()?;
+        }
+        self.fragment = true;
+        self.range = Some(range.clone());
+        Ok(())
+    }
+
+    fn check_fragment_supported(&self) -> Result<(), FormatError> {
+        if self.args.iter().any(|a| a == ESLINT_DRY_RUN) {
+            let tool = self.tool();
+            return Err(FormatError::Unavailable(t!(
+                "format-no-range",
+                tool = tool.as_ref()
+            )));
+        }
+        if passes_file(&self.args) || uses_temp_file(&self.args) {
+            let tool = self.tool();
+            let message = t!("format-range-reads-file", tool = tool.as_ref());
+            return Err(FormatError::Unavailable(message));
+        }
         Ok(())
     }
 
@@ -549,7 +580,7 @@ impl Survey {
         configured: Option<&str>,
         origin: Origin<'_>,
     ) -> Result<Plan, FormatError> {
-        if language.id == "text" {
+        if language.id == "text" && configured.is_none() {
             return Err(FormatError::Unavailable(
                 t!("format-unknown-language").to_owned(),
             ));

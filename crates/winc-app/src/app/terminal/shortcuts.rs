@@ -58,61 +58,62 @@ impl App {
         stroke: Stroke,
         pending: Option<Stroke>,
     ) -> Lookup {
+        self.lookup_shortcut_in(&winc_keymap::current(), stroke, pending)
+    }
+
+    fn lookup_shortcut_in(
+        &self,
+        bindings: &[winc_keymap::Binding],
+        stroke: Stroke,
+        pending: Option<Stroke>,
+    ) -> Lookup {
         let terminal = self.focus == Focus::Terminal;
         let application = self.config.terminal_application_priority == Some(true);
         let prompt = !terminal || self.terminal_at_prompt();
         let alternate = self.terminal_alternate_screen();
-        winc_keymap::lookup_allowed(
-            &winc_keymap::current(),
-            stroke,
-            pending,
-            self.key_context(),
-            |binding| {
-                let action = binding.action;
-                if action == Action::MarkdownBold {
-                    return !self.bold_yields(binding);
-                }
-                if !terminal {
-                    return true;
-                }
-                // 单按 Ctrl 的复制键只在有选区时生效，否则作为控制字符发给程序。
-                if action == Action::TerminalCopy
-                    && control_char(binding.first)
-                    && !self.terminal_selected()
-                {
-                    return false;
-                }
-                if matches!(action, Action::PreviousCommand | Action::NextCommand)
-                    && !self.terminal.tab().is_some_and(|tab| {
-                        tab.blocks
-                            .iter()
-                            .any(|block| block.output.is_some() && block.prompt >= tab.history.0)
-                    })
-                {
-                    return false;
-                }
-                if binding.double_tap() {
-                    return true;
-                }
-                // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。
-                if application
-                    && action == Action::ToggleTerminalPanel
-                    && control_char(binding.first)
-                {
-                    return false;
-                }
-                (!application || terminal_reserved(action))
-                    && (!terminal_content(action) || prompt)
-                    && (!matches!(
-                        action,
-                        Action::ClearTerminal
-                            | Action::TerminalRecentDirs
-                            | Action::ScrollTerminalTop
-                            | Action::ScrollTerminalBottom
-                    ) || !alternate)
-                    && (binding.second.is_none() || prompt)
-            },
-        )
+        winc_keymap::lookup_allowed(bindings, stroke, pending, self.key_context(), |binding| {
+            let action = binding.action;
+            if action == Action::MarkdownBold {
+                return !self.bold_yields(binding);
+            }
+            if !terminal {
+                return true;
+            }
+            // 单按 Ctrl 的复制键只在有选区且未开启「选中时自动复制」时生效，否则作为控制
+            // 字符发给程序。
+            if action == Action::TerminalCopy
+                && control_char(binding.first)
+                && (!self.terminal_selected() || self.config.terminal_copy_on_select == Some(true))
+            {
+                return false;
+            }
+            if matches!(action, Action::PreviousCommand | Action::NextCommand)
+                && !self.terminal.tab().is_some_and(|tab| {
+                    tab.blocks
+                        .iter()
+                        .any(|block| block.output.is_some() && block.prompt >= tab.history.0)
+                })
+            {
+                return false;
+            }
+            if binding.double_tap() {
+                return true;
+            }
+            // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。
+            if application && action == Action::ToggleTerminalPanel && control_char(binding.first) {
+                return false;
+            }
+            (!application || terminal_reserved(action))
+                && (!terminal_content(action) || prompt)
+                && (!matches!(
+                    action,
+                    Action::ClearTerminal
+                        | Action::TerminalRecentDirs
+                        | Action::ScrollTerminalTop
+                        | Action::ScrollTerminalBottom
+                ) || !alternate)
+                && (binding.second.is_none() || prompt)
+        })
     }
 
     /// 加粗与侧栏开关同键时（VS Code 方案），没有选区就让给侧栏开关。
@@ -196,4 +197,77 @@ fn terminal_content(action: Action) -> bool {
             | Action::NextError
             | Action::PreviousError
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab::{Point, Selection, Unit};
+    use super::*;
+    use winc_config::Config;
+    use winc_editor::Editor;
+
+    #[test]
+    fn ctrl_c_passes_through_when_selection_scrolled_out_or_copy_on_select_is_on() {
+        let mut app = App::for_test(Editor::default(), Config::default());
+        let mut tab = TermTab::new(1, Size::default());
+        tab.history = (100, 124);
+        tab.selection = Some(Selection {
+            anchor: Point { line: 10, col: 0 },
+            head: Point { line: 12, col: 4 },
+            unit: Unit::Char,
+        });
+        assert!(tab.selection_range().is_none());
+
+        app.terminal.tabs.push(tab);
+        app.set_focus(Focus::Terminal);
+        let ctrl_c = Stroke {
+            key: KeyCode::Char('c'),
+            mods: Mods::CTRL,
+        };
+        let bindings = [winc_keymap::Binding {
+            action: Action::TerminalCopy,
+            first: ctrl_c,
+            second: None,
+            when: winc_keymap::When::Terminal,
+        }];
+
+        // 选区已经滚出回滚缓冲：不拦截 `Ctrl+C`。
+        assert!(!app.terminal_selected());
+        assert_eq!(
+            app.lookup_shortcut_in(&bindings, ctrl_c, None),
+            Lookup::None
+        );
+
+        // 可见选区且未开启「选中即复制」：`Ctrl+C` 触发复制。
+        app.terminal.tabs[0].selection = Some(Selection {
+            anchor: Point { line: 105, col: 0 },
+            head: Point { line: 105, col: 4 },
+            unit: Unit::Char,
+        });
+        assert_eq!(
+            app.lookup_shortcut_in(&bindings, ctrl_c, None),
+            Lookup::Run(vec![Action::TerminalCopy])
+        );
+
+        // 调用 `terminal_copy(true)` 且 `selected_text()` 返回 `Ok(None)` 时也会清空残留选区。
+        app.terminal.tabs[0].selection = Some(Selection {
+            anchor: Point { line: 50, col: 0 },
+            head: Point { line: 50, col: 4 },
+            unit: Unit::Char,
+        });
+        app.terminal_copy(true);
+        assert!(app.terminal.tabs[0].selection.is_none());
+
+        // 开启「选中即复制」时，单按 `Ctrl+C` 不再拦截为复制。
+        app.terminal.tabs[0].selection = Some(Selection {
+            anchor: Point { line: 105, col: 0 },
+            head: Point { line: 105, col: 4 },
+            unit: Unit::Char,
+        });
+        app.config.terminal_copy_on_select = Some(true);
+        assert_eq!(
+            app.lookup_shortcut_in(&bindings, ctrl_c, None),
+            Lookup::None
+        );
+    }
 }

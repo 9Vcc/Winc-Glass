@@ -395,3 +395,68 @@ fn a_wide_diagram_opens_and_zooms_in_the_full_view() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn preview_copy_writes_styled_html_for_readonly_and_live_preview() {
+    let md = "# Heading\n\nIntro **bold** end.\n\n- item\n";
+    let (mut app, _dir) = split_markdown(md);
+    let layout = app.preview.markdown.layout.as_ref().unwrap();
+    let shown = layout.text(0, layout.chars());
+    let char_pos = |s: &str| shown[..shown.find(s).unwrap()].chars().count();
+
+    // 只读预览跨块选择：写入带样式 HTML，且不标记为编辑区源码 HTML。
+    app.select_in_markdown(char_pos("Heading"), char_pos("item") + 4);
+    app.preview.markdown.focused = true;
+    app.copy(false);
+    let copied = app.clipboard.copied.clone().expect("plain text copied");
+    let html = app.clipboard.copied_html.clone().expect("styled html");
+    assert!(copied.contains("Heading") && copied.contains("bold") && copied.contains("item"));
+    assert!(
+        html.contains("<h1 ") && html.contains("<strong>bold</strong>") && html.contains("<ul ")
+    );
+    assert!(!app.clipboard.holds_editor_html(&copied));
+
+    // 只读预览段内部分选区：仅输出选中的加粗片段。
+    app.select_in_markdown(char_pos("bold"), char_pos("bold") + 4);
+    app.preview.markdown.focused = true;
+    app.copy(false);
+    let partial_html = app.clipboard.copied_html.clone().expect("partial html");
+    assert!(partial_html.contains("<strong>bold</strong>"));
+    assert!(!partial_html.contains("Intro") && !partial_html.contains("end"));
+
+    // 可编辑预览：复制带格式 Markdown 源码时同时写入富文本 HTML，并保留源码 HTML 标记。
+    let (mut live, live_dir) = live_doc("md-live-rich-copy", md);
+    live.editor.active_mut().unwrap().selection = winc_core::Selection::new(0, md.len());
+    live.copy(false);
+    let live_copied = live.clipboard.copied.clone().expect("live text copied");
+    let live_html = live.clipboard.copied_html.clone().expect("live rich html");
+    assert!(live_html.contains("<h1 ") && live_html.contains("<strong>bold</strong>"));
+    assert!(live.clipboard.holds_editor_html(&live_copied));
+    let _ = std::fs::remove_dir_all(&live_dir);
+}
+
+#[test]
+fn math_array_renders_vertical_and_horizontal_rules() {
+    let md = "$$\nM=\n\\frac1{\\sqrt{20}}\n\\begin{array}{c|cc}\n & |0\\rangle_B & |1\\rangle_B\\\\ \\hline\n|0\\rangle_A&3&1\\\\\n|1\\rangle_A&1&3\n\\end{array}.\n$$\n";
+    let (app, _dir) = split_markdown(md);
+    let layout = app.preview.markdown.layout.as_ref().unwrap();
+    let items = &layout.blocks[0].block.items;
+    assert!(
+        !items.iter().any(
+            |item| matches!(item, winc_typeset::Item::Text { text, .. } if text.contains("\\hline"))
+        ),
+        "\\hline should be rendered as a rule instead of an error node"
+    );
+    assert!(
+        items.iter().any(
+            |item| matches!(item, winc_typeset::Item::Fill { rect, .. } if rect.h > rect.w * 4.0)
+        ),
+        "expected vertical column rule fill"
+    );
+    assert!(
+        items.iter().any(
+            |item| matches!(item, winc_typeset::Item::Fill { rect, .. } if rect.w > rect.h * 4.0)
+        ),
+        "expected horizontal hline fill"
+    );
+}

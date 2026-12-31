@@ -515,6 +515,7 @@ impl App {
                     self.format_selection();
                 }
             }
+            FormatSelectionWith => self.open_format_selection_language_menu(),
             Fix => self.fix_active(),
             CompareWithClipboard => self.compare_with_clipboard(),
             CompareWithSaved => self.compare_with_saved(),

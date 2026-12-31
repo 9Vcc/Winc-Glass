@@ -1169,6 +1169,15 @@ impl Document {
         self.chosen = encoding.or(self.chosen);
     }
 
+    /// 尚未读取的文档是否为普通文本读取（非恢复、非十六进制、无自定义编码、非新建或强制文本）。
+    pub fn is_ordinary_load(&self) -> bool {
+        !self.recovery_pending()
+            && !self.pending_hex
+            && self.chosen.is_none()
+            && !self.pending_new
+            && !self.pending_as_text
+    }
+
     /// 尚未读取的文档在读取时是否把二进制内容也按文本读入（见 [`Document::pending_as_text`]）。
     pub(crate) fn reads_as_text(&self) -> bool {
         self.pending_as_text
@@ -1241,6 +1250,11 @@ impl Document {
             config: FileConfig::default(),
             content: OpenedContent::Hex(Box::new(crate::hex::HexView::open(path))),
         }
+    }
+
+    /// 以普通文本模式读取文件 `path` 并将已读字节计入 `progress`（会访问磁盘或远端，在后台线程调用）。
+    pub fn read_with_progress(path: &Path, progress: &ReadProgress) -> Opened {
+        Self::read(path, false, None, Some(progress))
     }
 
     /// 与 [`Document::read_any`] 相同；`as_text` 为 `true` 时图片和二进制文件也按文本读入

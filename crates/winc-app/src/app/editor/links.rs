@@ -238,6 +238,7 @@ impl App {
             .flatten();
         if self.pointer.link != link {
             self.pointer.link = link;
+            self.update_definition_prefetch();
             self.update_cursor_icon();
             self.request_redraw();
         }

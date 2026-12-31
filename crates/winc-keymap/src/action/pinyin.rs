@@ -259,6 +259,9 @@ impl Action {
             ClearBookmarks => "qingchusuoyoushuqian qcsysq",
             Format => "geshihuawendang gshwd",
             FormatSelection => "geshihuasuoxuanneirong gshsxnr",
+            FormatSelectionWith => {
+                "shiyongzhidingyuyangeshihuasuoxuanneirong syzdyygshsxnr geshihuasuoxuanneirong"
+            }
             Fix => "xiufuwenti xfwt",
             CompareWithClipboard => "yujiantiebanbijiao yjtbbj",
             CompareWithSaved => "yuyibaocundebanbenbijiao yybcdbbbj",

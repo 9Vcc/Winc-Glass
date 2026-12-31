@@ -731,6 +731,8 @@ enum Outcome {
     TodoChecked(usize, PathBuf),
     /// 提交前的修复和格式化做完了：改动了几个文件、几个没能整理，做了哪几步，在哪个仓库里进行的。
     Reformatted(usize, usize, Vec<winc_editor::format::Task>, PathBuf),
+    /// 提交前的 CLI 阶段完成，仍有需要交给运行中语言服务器格式化的文件。
+    ReformatLsp(Box<reformat::CommitLspBatch>),
     /// 写入其他仓库暂存区的一步操作完成，或者失败的原因。
     OtherStaged(Result<(), String>),
     /// 读到了文件在暂存区中的内容：仓库、文件、发出读取时暂存区的版本、内容（不是文本时为
@@ -871,6 +873,8 @@ pub(crate) struct CommitState {
     todo_passed: bool,
     /// 提交前的格式化已经做过，放行下一次提交。
     reformat_passed: bool,
+    /// 正在主线程顺序执行的提交前 LSP 格式化状态。
+    lsp_reformat: Option<reformat::CommitLspState>,
     /// 等待写入其他仓库暂存区的操作：仓库的根目录、暂存还是取消暂存、各个文件。
     other_stage_queue: VecDeque<(PathBuf, bool, StagePaths)>,
     /// 是否有写入其他仓库暂存区的操作正在后台执行。
@@ -998,6 +1002,7 @@ impl CommitState {
         self.targets = None;
         self.todo_passed = false;
         self.reformat_passed = false;
+        self.lsp_reformat = None;
         self.push_after = false;
         self.sync_after = false;
         self.stage_all = StageAll::Unasked;
@@ -1086,6 +1091,7 @@ impl Default for CommitState {
             history_seeded: false,
             todo_passed: false,
             reformat_passed: false,
+            lsp_reformat: None,
             other_stage_queue: VecDeque::new(),
             other_stage_running: false,
             commit_queued: false,

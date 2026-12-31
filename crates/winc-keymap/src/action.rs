@@ -322,6 +322,8 @@ pub enum Action {
     ClearBookmarks,
     Format,
     FormatSelection,
+    /// 选择一种语言来格式化当前选中的内容，不改变文件本身的语言。
+    FormatSelectionWith,
     Fix,
     /// 把当前文档（有选区时是选中部分）与剪贴板中的文字比较。
     CompareWithClipboard,

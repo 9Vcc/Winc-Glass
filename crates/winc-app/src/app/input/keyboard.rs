@@ -1242,6 +1242,7 @@ impl App {
             Key::Named(NamedKey::Delete) => self.edit_field(|f| f.delete(unit, true)),
             _ => {
                 if !cmd
+                    && !(mac && self.pointer.modifiers.control_key())
                     && let Some(text) = &event.text
                     && !text.chars().any(char::is_control)
                 {

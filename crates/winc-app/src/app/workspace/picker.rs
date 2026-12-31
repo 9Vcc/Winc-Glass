@@ -604,7 +604,7 @@ impl App {
             PickerMode::Locations(_) => return self.location_picker_refresh(),
             PickerMode::Folders => return self.folder_picker_refresh(),
             PickerMode::Snippets => return self.snippet_picker_refresh(),
-            PickerMode::Languages => return self.language_picker_refresh(),
+            PickerMode::Languages(_) => return self.language_picker_refresh(),
             PickerMode::Python(_) => return self.python_picker_refresh(),
             PickerMode::TerminalDirs(_) => return self.terminal_dirs_refresh(),
             PickerMode::Notices => return self.notice_history_refresh(),
@@ -971,7 +971,7 @@ impl App {
             PickerMode::Locations(_) => return self.location_picker_accept(),
             PickerMode::Folders => return self.folder_picker_accept(),
             PickerMode::Snippets => return self.snippet_picker_accept(),
-            PickerMode::Languages => return self.language_picker_accept(),
+            PickerMode::Languages(_) => return self.language_picker_accept(),
             PickerMode::Python(_) => return self.python_picker_accept(),
             PickerMode::TerminalDirs(_) => return self.terminal_dirs_accept(),
             PickerMode::Notices => return self.notice_history_accept(),
@@ -1136,6 +1136,15 @@ pub(crate) struct TabWindows {
     pub(crate) rows: Vec<(WindowKey, String)>,
 }
 
+/// 语言选择器的用途。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LanguagePick {
+    /// 更改当前文档的语言。
+    Document,
+    /// 选择一种语言来格式化当前选区，不改变文档本身的语言。
+    FormatSelection,
+}
+
 /// 面板一次只持有一种列表。
 #[derive(Default)]
 pub(in crate::app) enum PickerMode {
@@ -1153,7 +1162,7 @@ pub(in crate::app) enum PickerMode {
     /// 最近的文件。
     RecentFiles,
     /// 语言。
-    Languages,
+    Languages(LanguagePick),
     /// 代码片段。
     Snippets,
     /// Python 解释器。
@@ -1235,7 +1244,14 @@ impl Picker {
     }
     /// 是否列出语言。
     pub(crate) fn languages(&self) -> bool {
-        matches!(self.mode, PickerMode::Languages)
+        matches!(self.mode, PickerMode::Languages(_))
+    }
+    /// 语言选择器的用途；未处于语言选择模式时为 `None`。
+    pub(crate) fn language_pick(&self) -> Option<LanguagePick> {
+        match self.mode {
+            PickerMode::Languages(pick) => Some(pick),
+            _ => None,
+        }
     }
     /// 是否列出代码片段。
     pub(crate) fn snippets(&self) -> bool {

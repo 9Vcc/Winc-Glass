@@ -154,7 +154,7 @@ impl App {
         let dock = self.aux_tab_dock(AuxTab::Debug);
         let open = std::mem::take(&mut self.debug.panel.open);
         self.debug.panel.in_panel = false;
-        if shown || open && !self.terminal.dock_has_tabs(dock) {
+        if shown || open && !self.dock_has_terminal_content(dock) {
             self.after_aux_tab_closed(dock);
         }
     }

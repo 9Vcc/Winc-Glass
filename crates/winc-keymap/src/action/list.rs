@@ -40,6 +40,7 @@ pub const ACTIONS: &[Action] = {
         EditProjectSnippets,
         Format,
         FormatSelection,
+        FormatSelectionWith,
         Fix,
         CompareWithClipboard,
         CompareWithSaved,

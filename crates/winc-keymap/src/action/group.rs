@@ -219,6 +219,7 @@ impl Action {
             | ClearBookmarks
             | Format
             | FormatSelection
+            | FormatSelectionWith
             | Fix
             | CompareWithClipboard
             | CompareWithSaved

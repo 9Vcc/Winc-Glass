@@ -16,6 +16,7 @@ impl App {
         let mut edits = Vec::new();
         let mut shows = Vec::new();
         let mut detached = Vec::new();
+        let mut detached_servers = Vec::new();
         let mut failed = Vec::new();
         let mut notices = Vec::new();
         let mut exited = false;
@@ -32,6 +33,7 @@ impl App {
                 }
                 Delivery::Detached { key, restart } => {
                     exited = true;
+                    detached_servers.push(key.clone());
                     redraw |= active.is_some_and(|id| self.lsp.uses(id, &key));
                     self.workspace_symbols_detached(&key);
                     self.lsp.server_stopped(&key, restart);
@@ -107,6 +109,10 @@ impl App {
                         self.workspace_symbols_answered(wake, id, result);
                         continue;
                     }
+                    if self.commit_reformat_owns_lsp(wake, id) {
+                        self.commit_reformat_lsp_answered(wake, id, result);
+                        continue;
+                    }
                     let Some(session) = self.lsp.sessions.get_mut(&key) else {
                         continue;
                     };
@@ -161,6 +167,9 @@ impl App {
         }
         for id in detached {
             self.forget_lsp_features(id);
+        }
+        for key in detached_servers {
+            self.commit_reformat_lsp_detached(&key);
         }
         for (key, wake) in failed {
             let notice = notices

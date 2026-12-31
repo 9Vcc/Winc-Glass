@@ -72,7 +72,7 @@ impl App {
         if let StatusItem::Plugin(serial) = item {
             return self.code_status_clicked(serial);
         }
-        // 面板开着时点在面板外先关掉它（`click_picker`），再点击一次才展开：点分支名就是开和关。
+        // 面板开着时再次点击会在 `mouse_pressed` / `settle_outside_press` 中直接收起，不再打开。
         if item == StatusItem::Branch {
             return self.open_branch_picker(crate::app::GitAnchor::Status);
         }

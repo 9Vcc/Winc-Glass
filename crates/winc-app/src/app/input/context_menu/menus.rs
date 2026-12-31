@@ -658,6 +658,7 @@ pub fn editor_menu(
     ]);
     if selected {
         menu.push(Item(FormatSelection, editable));
+        menu.push(Item(FormatSelectionWith, editable));
     }
     menu.push(Item(Fix, editable));
     // 有选区时比较选中部分，菜单项的文字随之改变。

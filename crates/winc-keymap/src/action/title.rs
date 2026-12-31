@@ -244,6 +244,7 @@ impl Action {
             ClearBookmarks => t!("cmd-clear-bookmarks"),
             Format => t!("cmd-format"),
             FormatSelection => t!("cmd-format-selection"),
+            FormatSelectionWith => t!("cmd-format-selection-with"),
             Fix => t!("cmd-fix"),
             CompareWithClipboard => t!("cmd-compare-with-clipboard"),
             CompareWithSaved => t!("cmd-compare-with-saved"),

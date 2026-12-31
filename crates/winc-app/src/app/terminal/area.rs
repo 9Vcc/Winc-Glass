@@ -561,7 +561,7 @@ impl App {
     /// 未把终端放回临时展开的空面板时恢复原来的收起状态。
     pub(in crate::app) fn finish_terminal_drag_panel(&mut self) {
         if std::mem::take(&mut self.terminal.drag_opened)
-            && !self.terminal.dock_has_tabs(Dock::Primary)
+            && !self.dock_has_terminal_content(Dock::Primary)
         {
             self.set_terminal_open(false);
             self.terminal.primary.motion = None;

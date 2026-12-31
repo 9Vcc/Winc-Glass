@@ -102,7 +102,11 @@ impl App {
                 self.set_clipboard(text, false);
                 self.flash(winc_i18n::t!("terminal-selection-copied"));
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if clear {
+                    tab.selection = None;
+                }
+            }
             Err(range) => {
                 let id = tab.id;
                 tab.clear_after_copy |= clear;

@@ -94,6 +94,8 @@ pub(crate) struct Loads {
     drafts: HashMap<DocumentId, draft::Draft>,
     /// 「正在读取」的进度条。
     pub(in crate::app) bar: Option<ReadingBar>,
+    /// 由悬停定义预取暂存、等待 `load_in_background` 认领的目标文件读取。
+    pub(in crate::app) prefetched: Option<crate::app::lsp::prefetch::PrefetchedFile>,
 }
 
 /// 「正在读取」的进度条：从 `from` 匀速移到 `to`；没有时钟（关闭了动画效果）时停在 `to`。
@@ -136,6 +138,7 @@ impl Default for Loads {
             progress: HashMap::new(),
             drafts: HashMap::new(),
             bar: None,
+            prefetched: None,
         }
     }
 }
@@ -295,12 +298,46 @@ impl App {
             return;
         };
         let id = job.id();
+        let prefetched = if self.editor.documents[index].is_ordinary_load()
+            && self.editor.documents[index]
+                .path
+                .as_deref()
+                .zip(self.disk.loads.prefetched.as_ref())
+                .is_some_and(|(path, prefetched)| prefetched.matches(path))
+        {
+            self.disk.loads.prefetched.take()
+        } else {
+            None
+        };
+        let mut prefetched = match prefetched {
+            Some(mut file) => match file.take_ready() {
+                Some(opened) => {
+                    self.accept_loaded_file(id, job.with_opened(opened));
+                    return;
+                }
+                None => Some(file),
+            },
+            None => None,
+        };
         let ticket = self.disk.loads.tickets.issue(id);
         if self.editor.active == Some(index) {
             self.disk.loads.since = Some((id, Instant::now()));
         }
-        self.disk.loads.progress.insert(id, job.progress());
         let sender = self.disk.loads.results.0.clone();
+        if let Some(prefetched) = prefetched.take() {
+            let proxy = self.link.proxy.clone();
+            let progress = prefetched.attach(move |opened| {
+                let loaded = job.with_opened(opened);
+                if sender.send((id, ticket, loaded)).is_ok()
+                    && let Some(proxy) = proxy
+                {
+                    let _ = proxy.send_event(UserEvent::Loaded);
+                }
+            });
+            self.disk.loads.progress.insert(id, progress);
+            return;
+        }
+        self.disk.loads.progress.insert(id, job.progress());
         let read = move || {
             let _ = sender.send((id, ticket, job.run()));
         };

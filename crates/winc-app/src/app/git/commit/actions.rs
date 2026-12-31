@@ -990,6 +990,7 @@ impl App {
                 Outcome::Reformatted(count, failed, tasks, root) => {
                     self.reformatted(count, failed, &tasks, &root);
                 }
+                Outcome::ReformatLsp(batch) => self.reformat_lsp_start(*batch),
                 Outcome::IndexText(root, path, version, text) => {
                     self.index_text_arrived(&root, path, version, text);
                 }

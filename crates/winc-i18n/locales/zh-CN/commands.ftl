@@ -229,6 +229,7 @@ cmd-list-bookmarks = 列出书签
 cmd-clear-bookmarks = 清除所有书签
 cmd-format = 格式化文档
 cmd-format-selection = 格式化所选内容
+cmd-format-selection-with = 使用指定语言格式化所选内容
 cmd-fix = 修复问题
 cmd-compare-with-clipboard = 与剪贴板比较
 cmd-compare-with-saved = 与已保存的版本比较

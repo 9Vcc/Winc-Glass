@@ -410,9 +410,9 @@ impl App {
         self.copy_markdown_block_text(text)
     }
 
-    /// 把 Markdown 块原文写入剪贴板；包含表格时一并写入富文本 HTML 以便粘贴到 Office。
+    /// 把 Markdown 块原文写入剪贴板；包含格式或块结构时一并写入富文本 HTML 以便粘贴到 Office。
     fn copy_markdown_block_text(&mut self, text: String) -> bool {
-        let html = winc_preview::markdown::to_html::markdown_source_table_html(&text);
+        let html = winc_preview::markdown::to_html::markdown_source_rich_html(&text);
         self.set_clipboard_code(text, html, false)
     }
 

@@ -678,10 +678,10 @@ impl App {
             self.copy_table();
             return;
         }
-        // 预览中只复制选中的文字（预览只读，剪切也只复制）；若选区包含表格，同时写入富文本 HTML。
+        // 预览中只复制选中的文字（预览只读，剪切也只复制）；选区包含格式或块结构时同时写入富文本 HTML。
         if self.markdown_focused() {
             if let Some(text) = self.markdown_selected_text() {
-                match self.markdown_selected_table_html() {
+                match self.markdown_selected_html() {
                     Some(html) => {
                         self.set_clipboard_rich_html(text, html);
                     }
@@ -731,8 +731,7 @@ impl App {
         }
 
         let html = if self.markdown_live() {
-            winc_preview::markdown::to_html::markdown_source_table_html(&content)
-                .or_else(|| self.build_copy_html(&[range], content.len()))
+            winc_preview::markdown::to_html::markdown_source_rich_html(&content)
         } else {
             self.build_copy_html(&[range], content.len())
         };
