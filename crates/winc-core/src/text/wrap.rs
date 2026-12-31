@@ -252,6 +252,8 @@ pub fn each_break(
     // 当前段开头的字节偏移和字符序号。
     let (mut at, mut col) = (0, 0);
     let mut window: Vec<char> = Vec::new();
+    // 可打印 ASCII 每字节恰好一格。整行确认一次，后续各段只需找断点。
+    let printable = bytes.iter().all(|b| (b' '..=b'~').contains(b));
     while at < bytes.len() {
         let (offset, lead) = match at {
             0 => (0, Some(lead)),
@@ -262,7 +264,10 @@ pub fn each_break(
         let mut want = width / SUB + 1;
         let (chars, len, cut) = loop {
             let end = (at + want).min(bytes.len());
-            let (cut, len, whole) = if bytes[at..end].is_ascii() {
+            let (cut, len, whole) = if printable {
+                let fits = (width - offset) / SUB;
+                (cut_at(&Ascii(&bytes[at..]), lead, fits, fits), None, true)
+            } else if bytes[at..end].is_ascii() {
                 let cut = row_cut(&Ascii(&bytes[at..end]), offset, lead, width, rule, |_| 0);
                 (cut, None, end == bytes.len())
             } else {
@@ -383,6 +388,11 @@ fn row_cut<C: RowChars + ?Sized>(
             fits = end;
         }
     }
+    cut_at(chars, lead, end, fits)
+}
+
+/// 已知首个放不下的位置和能容纳的字符数后，按相同的分词与禁则选择断点。
+fn cut_at<C: RowChars + ?Sized>(chars: &C, lead: Option<usize>, end: usize, fits: usize) -> RowCut {
     if end >= chars.len() {
         return RowCut::Rest;
     }

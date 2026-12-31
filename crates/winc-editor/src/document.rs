@@ -1063,6 +1063,15 @@ impl Document {
         self.highlighter.prepare(&self.text, line)
     }
 
+    /// 预备到屏幕所需的最后一行。大文件按需分析，避免预读不可见行挤掉正文窗口。
+    pub fn prepare_visible_highlight(&mut self, last: usize) -> bool {
+        if self.is_large() {
+            self.prepare_highlight_range(0..last + 1)
+        } else {
+            self.prepare_highlight(last)
+        }
+    }
+
     /// 分析绘制范围内可以从文档开头精确推算的行，返回值同 [`Self::prepare_highlight`]。
     pub fn prepare_highlight_range(&mut self, range: Range<usize>) -> bool {
         self.highlighter.prepare_exact_range(&self.text, range)
@@ -1091,11 +1100,10 @@ impl Document {
         max: usize,
         tab_width: usize,
     ) -> (Vec<Scope>, bool) {
-        // 判断块是否在字符串中，需要 `rows` 及其下方 `SCAN_DOWN` 行（查找块末尾的范围）的高亮状态，
-        // 因此先把高亮推算到那里；编辑区绘制时只推算到第一行。高亮尚不可用时 `settled` 为
-        // `false`，下一帧重新计算。
+        // 普通文档可顺序推进到块末尾。按需读取的大文件只刷新运行时语言，
+        // 让 starts_quoted 按需分析，避免每次滚动都额外读取屏幕下方的窗口。
         let last = rows.last().copied().unwrap_or(0) + scopes::SCAN_DOWN;
-        let settled = self.prepare_highlight(last);
+        let settled = self.prepare_visible_highlight(last);
         let language = self.highlighter.language();
         let (text, highlighter) = (&self.text, &mut self.highlighter);
         let mut quoted = |line| starts_quoted(highlighter, text, line);

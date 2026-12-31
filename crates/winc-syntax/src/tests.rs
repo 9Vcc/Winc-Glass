@@ -8,6 +8,70 @@ mod repairs;
 pub(crate) mod snapshots;
 
 #[test]
+fn bounded_highlighting_caches_the_target_and_preserves_multiline_context() {
+    for size in [256, 257] {
+        let pad = " ".repeat(size * 1024 - 3);
+        let text = Rope::from_str(&format!("{pad}  \n{pad}/*\nlet x = 1; */"));
+        let mut highlighter = Highlighter::new(detect("a.rs"));
+        let mut tokens = Vec::new();
+        highlighter.prepare(&text, 1);
+        assert!(highlighter.known_tokens(1, &mut tokens), "{size} KiB");
+        assert!(tokens.is_empty());
+        highlighter.tokens(&text, 2, &mut tokens);
+        assert_eq!(tokens[0].kind, TokenKind::Comment);
+        assert_eq!(tokens[0].start, 0);
+    }
+
+    // 正文恰好占满窗口，换行符放不下。不能反复缓存空窗口，也不能吞掉下一行。
+    let text = Rope::from_str(&format!(
+        "{}\nlet x = 1;",
+        " ".repeat(limn_cache::EXACT_LIMIT)
+    ));
+    let mut highlighter = Highlighter::new(detect("a.rs"));
+    highlighter.prepare(&text, 0);
+    assert!(highlighter.token_context(0).is_some());
+    let mut tokens = Vec::new();
+    highlighter.tokens(&text, 1, &mut tokens);
+    assert_eq!(tokens[0].kind, TokenKind::Keyword);
+}
+
+#[test]
+fn adjacent_window_continues_a_comment_across_the_byte_limit() {
+    // 首行隔开精确分析。后续每行 4 KiB，跨过预算后缩小回看范围会漏掉注释开头。
+    let mut source = " ".repeat(limn_cache::EXACT_LIMIT + 1);
+    source.push('\n');
+    for line in 1..=128 {
+        let code = if line == 16 { "/*" } else { "let x = 1;" };
+        source.push_str(&format!("{code:<4095}\n"));
+    }
+    let text = Rope::from_str(&source);
+    let mut highlighter = Highlighter::new(detect("a.rs"));
+    highlighter.prepare(&text, 96);
+    let mut tokens = Vec::new();
+    highlighter.tokens(&text, 128, &mut tokens);
+    assert_eq!(tokens[0].kind, TokenKind::Comment);
+}
+
+#[test]
+fn shortening_a_line_restores_lookback_for_cached_tokens() {
+    let pad = " ".repeat(300 * 1024);
+    let mut text = Rope::from_str(&format!(
+        "{}\n{pad}/*\n\n{pad}\nlet x = 1;",
+        " ".repeat(limn_cache::EXACT_LIMIT + 1)
+    ));
+    let mut highlighter = Highlighter::new(detect("a.rs"));
+    let mut tokens = Vec::new();
+    highlighter.tokens(&text, 4, &mut tokens);
+    assert_eq!(tokens[0].kind, TokenKind::Keyword);
+    // 行号不变，先前回看范围之外的注释开头现在落入预算内。
+    let start = text.line_to_char(1);
+    text.remove(start..start + pad.len());
+    highlighter.invalidate_edit(&text, 1, 2, 2);
+    highlighter.tokens(&text, 4, &mut tokens);
+    assert_eq!(tokens[0].kind, TokenKind::Comment);
+}
+
+#[test]
 fn limn_cache_matches_fresh_scan_after_edits() {
     let language = detect("a.rs");
     let mut source = Rope::from_str("fn main() {\r\n\tlet 名字 = 1;\r\n\tlet y = 2;\r\n}\r\n");

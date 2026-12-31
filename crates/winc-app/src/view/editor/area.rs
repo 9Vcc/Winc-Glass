@@ -114,12 +114,16 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
     let mut visible_tokens = Vec::new();
+    let large = doc.is_large();
     for range in &segments {
-        let last = range.end.saturating_sub(1);
-        app.caches.highlight_pending |= !doc.prepare_highlight(last);
+        app.caches.highlight_pending |= !doc.prepare_visible_highlight(range.end - 1);
         for line in range.clone() {
             let mut tokens = Vec::new();
-            doc.highlight_tokens(line, &mut tokens);
+            if large {
+                display_tokens(doc, line, &mut tokens);
+            } else {
+                doc.highlight_tokens(line, &mut tokens);
+            }
             visible_tokens.push(tokens);
         }
     }
@@ -351,9 +355,6 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         let mut visible_tokens = visible_tokens.iter();
         for range in &segments {
             text.visit_lines(range.start, read_cap, |line, line_start, content| {
-                if line >= range.end {
-                    return ControlFlow::Break(());
-                }
                 let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
                 let mut draw = |frame: &mut Frame<'_>| {
                     screen.draw_line(frame, &mut scratch, line, line_start, content, tokens)
@@ -368,7 +369,11 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                         None => draw(frame),
                     }
                 });
-                ControlFlow::Continue(())
+                if line + 1 == range.end {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
             });
         }
 
@@ -916,7 +921,7 @@ impl Screen<'_> {
                 continue;
             }
             if breaks.as_ref().is_none_or(|&(l, _)| l != line) {
-                let whole = (!self.doc.is_long_line(line)).then(|| self.doc.line_breaks(line));
+                let whole = (!self.doc.has_long_rows(line)).then(|| self.doc.line_breaks(line));
                 breaks = Some((line, whole));
             }
             let part = match &breaks {

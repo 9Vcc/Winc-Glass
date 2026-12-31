@@ -55,6 +55,31 @@ use winc_layout::{GIT_LANE, MARK_LANE, Ruler};
 /// 与书签标记同宽，放在书签的位置；诊断说明卡片中的级别圆点同样大小。
 pub(in crate::view) const PROBLEM_DOT: f32 = 6.0;
 
+/// 读取绘制用的着色范围。返回 true 表示超出着色上限，空结果可直接缓存。
+fn display_tokens(
+    doc: &mut winc_editor::Document,
+    line: usize,
+    out: &mut Vec<winc_syntax::Token>,
+) -> bool {
+    if doc.known_highlight_tokens(line, out) {
+        return false;
+    }
+    if doc.is_large() {
+        // 根据行首索引排除超长行，保守扣除 CRLF。后续短行仍按需回看跨行结构。
+        let text = doc.text();
+        let end = if line + 1 < text.line_count() {
+            text.line_start(line + 1)
+        } else {
+            text.end_pos()
+        };
+        if end.saturating_sub(text.line_start(line)) > MAX_LINE_CHARS + 2 {
+            return true;
+        }
+    }
+    doc.highlight_tokens(line, out);
+    false
+}
+
 /// 返回诊断级别的轻重，数值越大越严重；一行有多条诊断时，行号栏按最严重的一条着色。
 ///
 /// 未标明级别的诊断按警告处理。
