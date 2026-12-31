@@ -7,6 +7,24 @@ use crate::app::plugins::page_input::is_page;
 use crate::app::plugins::sidebar_pages::PageTabIcon;
 
 impl App {
+    /// 终端图标与文件图标占同一列，`icon` 为图标左缘和垂直中线。
+    pub(in crate::view) fn draw_editor_terminal_icon(
+        &self,
+        frame: &mut Frame<'_>,
+        document: winc_editor::DocumentId,
+        icon: (f32, f32),
+        clip: Rect,
+    ) {
+        terminal::draw_tab_icon(
+            self,
+            frame,
+            self.editor_terminal_icon(document),
+            (icon.0 + icons::FILE_WIDTH / 2.0, icon.1),
+            self.editor.active().is_some_and(|doc| doc.id == document),
+            clip,
+        );
+    }
+
     /// 以 `center` 为中心绘制插件页面的标签图标。
     pub(crate) fn draw_page_tab_icon(
         &self,
@@ -86,8 +104,11 @@ struct TabLabel {
 /// 标签文本右侧到标签右沿的宽度（逻辑像素）：文本后的间隔 6、关闭按钮 16、右内边距 6。
 pub(in crate::view) const TAB_TAIL: f32 = 6.0 + 16.0 + 6.0;
 
-/// 标签中除文本以外的部分的宽度（逻辑像素）：左内边距 10、文件图标、间隔 7，以及 [`TAB_TAIL`]。
-const TAB_CHROME: f32 = 10.0 + icons::FILE_WIDTH + 7.0 + TAB_TAIL;
+/// 带图标的标签文字到左沿的距离（逻辑像素）：左内边距、图标和间隔。
+pub(in crate::view) const TAB_ICON_INSET: f32 = 10.0 + icons::FILE_WIDTH + 7.0;
+
+/// 标签中除文本以外的部分的宽度（逻辑像素）。
+const TAB_CHROME: f32 = TAB_ICON_INSET + TAB_TAIL;
 
 /// 文件名与上级目录名之间的间距（逻辑像素）。
 const TAB_FOLDER_GAP: f32 = 6.0;
@@ -426,11 +447,13 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
                 let c = (icon.0 + icons::FILE_WIDTH / 2.0, icon.1);
                 icons::git(frame, c, 1.0, p.accent, clip);
                 icon.0 + icons::FILE_WIDTH + 7.0
-            } else if ghost.terminal {
-                icons::terminal(
+            } else if let Some(terminal) = &ghost.terminal {
+                terminal::draw_tab_icon(
+                    app,
                     frame,
+                    terminal.clone(),
                     (icon.0 + icons::FILE_WIDTH / 2.0, icon.1),
-                    p.text_muted,
+                    ghost.active,
                     clip,
                 );
                 icon.0 + icons::FILE_WIDTH + 7.0
@@ -710,12 +733,7 @@ fn draw_tab(
         icons::git(frame, c, 1.0, p.accent, view);
         icon.0 + icons::FILE_WIDTH + 7.0
     } else if doc.terminal {
-        icons::terminal(
-            frame,
-            (icon.0 + icons::FILE_WIDTH / 2.0, icon.1),
-            p.text_muted,
-            view,
-        );
+        app.draw_editor_terminal_icon(frame, doc.id, icon, view);
         icon.0 + icons::FILE_WIDTH + 7.0
     } else if is_page(doc) {
         let c = (icon.0 + icons::FILE_WIDTH / 2.0, icon.1);

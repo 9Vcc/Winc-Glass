@@ -72,6 +72,8 @@ pub(crate) struct RunEntry {
     pub debug: bool,
     /// 由代码插件经 `winc/openTerminal` 打开，不是任何运行配置，也不能再次运行。
     pub code: bool,
+    /// 插件创建终端时指定的图标，程序退出后与输出一同保留。
+    pub(in crate::app) icon: Option<crate::app::plugins::sidebar_pages::PageTabSymbol>,
     /// 由代码插件管理的终端，值为插件的标识，见 `terminal/managed.rs`。
     pub managed: Option<String>,
     /// 本次运行确认的环境文件快照。交给终端后不随标签保留。
@@ -89,6 +91,7 @@ impl RunEntry {
             latex_root: None,
             debug: false,
             code: false,
+            icon: None,
             managed: None,
             file_env: None,
         }
@@ -1365,7 +1368,14 @@ impl App {
     /// 编号是 `id` 的运行配置标签的程序退出了：不在眼前时用标签上的小点提醒，失败时再提示一声。
     pub(super) fn run_tab_exited(&mut self, id: u16, code: i32, signal: Option<u8>) {
         self.debug_build_exited(id, code);
-        let instance = self.terminal.by_id(id).map(|tab| tab.instance);
+        let seen = self.terminal_pane_in_front(id);
+        let instance = self.terminal.by_id(id).map(|tab| {
+            // 代码插件自己接收退出通知，未读点仍和普通运行标签一样取实际退出码。
+            if !seen && !tab.stopped && tab.run.is_some() {
+                tab.unseen = Some(code != 0);
+            }
+            tab.instance
+        });
         self.code_terminal_exited(id, instance, Some(code), signal);
         if self.code_owns_terminal(id, instance) {
             return;
@@ -1379,16 +1389,11 @@ impl App {
             self.plugin_command_installed(&command, Some(folder));
         }
         let lsp = self.lsp_enabled();
-        let t = &mut self.terminal;
-        let seen = t.group_shown(t.group_at) && t.index_of(id) == Some(t.active);
-        let Some(tab) = t.by_id(id).filter(|tab| !tab.stopped) else {
+        let Some(tab) = self.terminal.by_id(id).filter(|tab| !tab.stopped) else {
             return;
         };
         let Some(run) = &tab.run else { return };
         self.preview.latex.plugin_run(run);
-        if !seen {
-            tab.unseen = Some(code != 0);
-        }
         if let Some(server) = run.install.clone() {
             if !lsp {
                 return;

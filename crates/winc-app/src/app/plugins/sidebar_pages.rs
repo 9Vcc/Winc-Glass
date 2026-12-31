@@ -24,9 +24,13 @@ pub(crate) enum PageTabIcon<'a> {
     Symbol(PageTabSymbol),
 }
 
-/// 非文件页面的标签图标，关闭标签时保留至淡出结束。
-#[derive(Debug, Clone)]
+/// 插件页面和终端的标签图标，关闭标签时保留至淡出结束。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PageTabSymbol(Option<PageIcon>);
+
+fn icon_edge(frame: &cpui_render::Frame<'_>) -> u32 {
+    (VIEW_ICON_EDGE * frame.scale()).round().max(1.0) as u32
+}
 
 /// 以 `center` 为中心绘制图标位图 `pixels`，长边为 [`VIEW_ICON_EDGE`]。
 fn draw_icon_pixels(
@@ -172,10 +176,8 @@ impl App {
         }
     }
 
-    /// 同 [`App::draw_page_tab_symbol`]，但 SVG 图标立即栅格化。用于 macOS 只绘制一次的系统菜单图片，
-    /// 图标不超过 16 KB。
-    #[cfg(target_os = "macos")]
-    pub(crate) fn draw_menu_symbol(
+    /// 终端中的 SVG 保留原色，内置图标随主题着色。与插件页面共用图标尺寸与栅格缓存。
+    pub(crate) fn draw_terminal_plugin_icon(
         &self,
         frame: &mut cpui_render::Frame<'_>,
         symbol: &PageTabSymbol,
@@ -183,12 +185,14 @@ impl App {
         color: cpui_render::Color,
         clip: Rect,
     ) {
-        if let Some(PageIcon::Svg(svg)) = &symbol.0 {
-            let edge = (VIEW_ICON_EDGE * frame.scale()).round().max(1.0) as u32;
-            let pixels = svg.tinted_now(edge, color);
-            draw_icon_pixels(frame, &pixels, center, clip);
-        } else {
-            self.draw_page_tab_symbol(frame, symbol, center, color, clip);
+        let Some(PageIcon::Svg(svg)) = &symbol.0 else {
+            return self.draw_page_tab_symbol(frame, symbol, center, color, clip);
+        };
+        let edge = icon_edge(frame);
+        match svg.natural(self, edge) {
+            IconPixels::Ready(pixels) => draw_icon_pixels(frame, &pixels, center, clip),
+            IconPixels::Pending => {}
+            IconPixels::Failed => crate::icons::terminal(frame, center, color, clip),
         }
     }
 
@@ -204,7 +208,7 @@ impl App {
     ) {
         match icon {
             PageIcon::Svg(svg) => {
-                let edge = (VIEW_ICON_EDGE * frame.scale()).round().max(1.0) as u32;
+                let edge = icon_edge(frame);
                 let IconPixels::Ready(pixels) = svg.coloured(self, edge, color) else {
                     return;
                 };

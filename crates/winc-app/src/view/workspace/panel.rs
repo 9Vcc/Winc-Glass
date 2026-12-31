@@ -1358,6 +1358,13 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                     with_key(t!("workspace-tip-close-tab"), Some(Action::CloseTab)),
                 ));
             }
+            if doc.terminal
+                && let Some(text) = app
+                    .editor_terminal_tab(doc.id)
+                    .and_then(terminal_tips::tab_tip)
+            {
+                return Some((hit.tab, text));
+            }
             let title = doc.name();
             let path = (doc.path.as_deref())
                 .or_else(|| {

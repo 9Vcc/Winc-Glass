@@ -14,6 +14,7 @@ use super::super::{
     DEFAULT_HEIGHT, DEFAULT_WIDTH, Dock, MIN_HEIGHT, MIN_WIDTH, Request, TerminalPanel, grid_slack,
 };
 use super::*;
+use crate::app::plugins::sidebar_pages::PageTabSymbol;
 
 /// 插件要打开的终端。
 pub(in crate::app) struct PluginTerminal {
@@ -25,6 +26,8 @@ pub(in crate::app) struct PluginTerminal {
     pub(in crate::app) env: Vec<(String, String)>,
     /// 标签上显示的名字。
     pub(in crate::app) title: String,
+    /// 插件为此终端指定的图标。
+    pub(in crate::app) icon: Option<PageTabSymbol>,
     /// 是否切到新标签并把焦点交给它。
     pub(in crate::app) show: bool,
     /// 作为受管终端打开时插件的标识。
@@ -112,6 +115,7 @@ impl App {
         let label = config.name.clone();
         let entry = RunEntry {
             code: true,
+            icon: spec.icon,
             managed: spec.managed,
             ..RunEntry::new(spec.cwd, config)
         };

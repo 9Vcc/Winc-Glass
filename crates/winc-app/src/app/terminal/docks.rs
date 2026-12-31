@@ -291,22 +291,6 @@ impl App {
         }
         self.terminal.dock_mut(dock).open = open;
         if open {
-            // 打开时各栏正在看的标签就在眼前，它们的未读点不需要保留。
-            let t = &mut self.terminal;
-            if t.dock_visible(dock) {
-                if selected && let Some(tab) = t.tab_mut() {
-                    tab.mark_seen();
-                }
-                for (at, group) in t.groups.iter_mut().enumerate() {
-                    if at != t.group_at
-                        && group.dock == dock
-                        && group.editor.is_none()
-                        && let Some(tab) = group.tabs.get_mut(group.active)
-                    {
-                        tab.mark_seen();
-                    }
-                }
-            }
             if selected {
                 self.drop_other_tab_state();
             }

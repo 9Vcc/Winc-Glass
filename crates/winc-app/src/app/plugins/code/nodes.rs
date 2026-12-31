@@ -67,6 +67,16 @@ impl PageIcons {
         }
     }
 
+    /// 标签上的内置图标按主题描边，SVG 图标与页面节点共用解析缓存。
+    pub(super) fn symbol(&self, value: &Json) -> Option<super::PageIcon> {
+        if value.as_str()?.starts_with("winc:") {
+            let icon = winc_config::plugin::ButtonIcon::from_json(value)?;
+            super::PageIcon::from_manifest(&icon, None)
+        } else {
+            self.get(value).map(super::PageIcon::Svg)
+        }
+    }
+
     fn get(&self, value: &Json) -> Option<ButtonImage> {
         let name = value.as_str().filter(|s| s.len() <= 1024)?;
         let mut current = self.current.borrow_mut();

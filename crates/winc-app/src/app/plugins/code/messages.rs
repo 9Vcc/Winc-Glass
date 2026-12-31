@@ -144,6 +144,10 @@ const NOTIFICATIONS: &[(&str, Handler)] = &[
 /// 读取一条插件发来的请求的参数的函数。
 type RequestHandler = fn(&Json) -> Result<Request, Reason>;
 
+/// 和页面节点一样，在进程的读取线程中解析插件图标的请求。
+type IconRequestHandler = fn(&Json, &PageIcons) -> Result<Request, Reason>;
+const ICON_REQUESTS: &[(&str, IconRequestHandler)] = &[(terminals::OPEN, terminals::open)];
+
 /// Winc 应答的请求：方法名与解析函数，在 `winc/initialize` 中告知插件。
 const REQUESTS: &[(&str, RequestHandler)] = &[
     ("winc/focus", |params| navigate(params, true)),
@@ -153,7 +157,6 @@ const REQUESTS: &[(&str, RequestHandler)] = &[
     ("winc/setSelection", selection::set_selection),
     ("winc/scrollEditor", selection::scroll_editor),
     ("winc/run", host::run),
-    ("winc/openTerminal", terminals::open),
     ("winc/terminalOutput", terminals::output),
     ("winc/waitTerminal", terminals::wait),
     ("winc/killTerminal", terminals::kill),
@@ -443,7 +446,7 @@ pub(super) enum Inbound {
     Suggest(super::ghost::Suggestion),
     /// 各文件的问题。
     SetDiagnostics(DiagnosticsUpdate),
-    /// 方法不在 [`REQUESTS`] 中的请求。
+    /// 方法不在 [`REQUESTS`] 或 [`ICON_REQUESTS`] 中的请求。
     Request {
         /// 请求的标识。
         id: Json,
@@ -530,6 +533,10 @@ pub(super) fn decode_with_icons(
         Inbound::Update {
             node: Some(node), ..
         } => node.metadata_bytes(),
+        Inbound::Call {
+            request: Ok(Request::Terminal(terminals::TerminalRequest::Open(open))),
+            ..
+        } => open.icon_bytes(),
         _ => 0,
     };
     Parsed {
@@ -592,17 +599,24 @@ fn parse_message(body: &str, icons: &PageIcons) -> Result<Inbound, Reason> {
         None | Some(Json::Null) => {}
         Some(id @ (Json::Number(_) | Json::String(_))) => {
             let id = id.clone();
-            let Some(&(name, handler)) = REQUESTS.iter().find(|(name, _)| *name == method) else {
-                return Ok(Inbound::Request {
-                    id,
-                    method: clip(method, MAX_METHOD),
-                });
-            };
             let params = message.get("params").unwrap_or(&Json::Null);
+            let (name, request) =
+                if let Some(&(name, handler)) = REQUESTS.iter().find(|(name, _)| *name == method) {
+                    (name, handler(params))
+                } else if let Some(&(name, handler)) =
+                    ICON_REQUESTS.iter().find(|(name, _)| *name == method)
+                {
+                    (name, handler(params, icons))
+                } else {
+                    return Ok(Inbound::Request {
+                        id,
+                        method: clip(method, MAX_METHOD),
+                    });
+                };
             return Ok(Inbound::Call {
                 id,
                 method: name,
-                request: handler(params),
+                request,
             });
         }
         Some(_) => return Err(Reason::BadId),

@@ -71,6 +71,15 @@ fn quoted(word: &str) -> String {
     }
 }
 
+/// 命令行中程序的名字（不含目录），跳过开头的环境变量赋值。
+pub(super) fn command_program(command: &str) -> Option<&str> {
+    let word = command
+        .split_whitespace()
+        .find(|word| !word.contains('='))?;
+    let name = word.rsplit(['/', '\\']).next()?.trim_matches(['"', '\'']);
+    (!name.is_empty()).then_some(name)
+}
+
 /// 返回命令 `command` 的程序名：去掉目录和 `.exe`。
 fn program_name(command: &str) -> String {
     let words = command_words(command);

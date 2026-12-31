@@ -54,13 +54,15 @@ mod reads;
 mod registry;
 mod risks;
 
-/// 插件命令运行记录与机密缓存（独立于插件模块开关存续）。
+/// 插件模块关闭后仍需使用的窗口状态。
 #[derive(Default)]
 pub(crate) struct PluginRuntime {
     /// 保存与命令触发的插件运行记录。
     pub(crate) command_runs: save_commands::SaveCommands,
     /// 插件机密设置是否已保存的缓存。
     pub(crate) secrets: secrets::SecretCache,
+    /// 终端标签可以比所属插件存活得更久，仍需按窗口缩放比例绘制图标。
+    rasters: std::sync::OnceLock<Arc<Mutex<interface::Rasters>>>,
 }
 pub(crate) mod requires;
 pub(crate) mod running;
@@ -135,10 +137,8 @@ struct CatalogAssets {
     icons: Vec<Option<interface::Icon>>,
     /// 各页面的 SVG 图标，顺序同清单中的页面。
     page_icons: Vec<Option<interface::Icon>>,
-    /// 各文件图标条目的 SVG 图标，顺序同清单中的条目。
-    file_icons: Vec<Option<interface::Icon>>,
-    /// 各目录图标条目的 SVG 图标，顺序同清单中的条目。
-    directory_icons: Vec<Option<interface::Icon>>,
+    /// 按名称匹配的图标，加载时按文件路径去重。
+    named_icons: interface::NamedIcons,
 }
 
 /// 一个安装目录及其清单读取结果。
@@ -782,6 +782,7 @@ impl App {
             self.clear_plugin_ui_interaction(true);
             self.close_plugin_module();
             if let Some(mut plugins) = self.plugins.take() {
+                self.plugin_runtime.rasters.take();
                 self.remove_plugin_problems(plugins.problems);
                 if let Some(syntax) = plugins.syntax.take() {
                     syntax.clear();

@@ -12,6 +12,28 @@ fn manifest(contributes: &str) -> String {
 }
 
 #[test]
+fn rejected_agent_icon_does_not_claim_names() {
+    let text = manifest(
+        r#"{"agentIcons":[
+            {"icon":"winc:terminal","names":["Pi.EXE"]},
+            {"icon":"winc:cloud","names":["other","pi"]},
+            {"icon":"../outside.svg","names":["other"]},
+            {"icon":"icons/other.svg","names":["Other.cmd"]}
+        ]}"#,
+    );
+    let plugin = Plugin::parse(&text, "0.2.500").unwrap();
+    assert_eq!(plugin.problems.len(), 2);
+    assert_eq!(plugin.agent_icons.len(), 2);
+    assert_eq!(plugin.agent_icons[0].names, ["pi"]);
+    assert_eq!(plugin.agent_icons[0].icon, ButtonIcon::Builtin("terminal"));
+    assert_eq!(plugin.agent_icons[1].names, ["other"]);
+    assert_eq!(
+        plugin.agent_icons[1].icon,
+        ButtonIcon::File("icons/other.svg".into())
+    );
+}
+
+#[test]
 fn bare_targets_name_commands_of_the_same_plugin() {
     let text = manifest(
         r#"{

@@ -1535,6 +1535,7 @@ settings-plugin-provides-languages = 语言
 settings-plugin-provides-types = 文件类型
 settings-plugin-provides-file-icons = 文件图标
 settings-plugin-provides-directory-icons = 文件夹图标
+settings-plugin-provides-agent-icons = 编程助手图标
 settings-plugin-provides-themes = 主题
 settings-plugin-provides-localizations = 界面语言
 settings-plugin-provides-settings = 设置

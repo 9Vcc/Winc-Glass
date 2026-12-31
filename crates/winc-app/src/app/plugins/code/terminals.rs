@@ -11,9 +11,11 @@ use winc_config::plugin::{CommandSave, Permission, changes_tool_setup};
 use winc_pty::protocol::{Line, Marks};
 
 use super::messages::{self, MAX_INTEGER, MAX_TITLE, Reason, Request};
+use super::nodes::PageIcons;
 use super::place::{FileRef, read_file_ref};
 use super::*;
 use crate::app::plugins::save_commands::documents_to_save;
+use crate::app::plugins::sidebar_pages::PageTabSymbol;
 use crate::app::terminal::run::PluginTerminal;
 
 /// 一个进程同时持有的终端数，已退出但尚未释放的也计入。
@@ -34,7 +36,7 @@ pub(super) const MAX_OUTPUT: usize = 1 << 20;
 /// `winc/pasteTerminalText` 的文字的字节数上限（64 KiB）。
 pub(super) const MAX_PASTE: usize = 64 << 10;
 
-const OPEN: &str = "winc/openTerminal";
+pub(super) const OPEN: &str = "winc/openTerminal";
 const PASTE: &str = "winc/pasteTerminalText";
 const SHOW: &str = "winc/showTerminal";
 
@@ -52,12 +54,24 @@ pub(super) struct Open {
     env: Vec<(String, String)>,
     /// 标签上显示的名字，没有时取命令行。
     title: Option<String>,
+    /// 显式指定的标签图标。缺省时由终端按程序识别。
+    icon: Option<PageIcon>,
     /// 是否切到新标签并把焦点交给它。
     show: bool,
     /// 是否与插件的其他受管终端合占一个标签，关闭标签时程序继续运行。
     managed: bool,
     /// 启动前保存哪些文档。
     save: CommandSave,
+}
+
+impl Open {
+    /// 解析图标后需要额外计入收件箱的存储量。
+    pub(super) fn icon_bytes(&self) -> usize {
+        match &self.icon {
+            Some(PageIcon::Svg(icon)) => icon.bytes(),
+            _ => 0,
+        }
+    }
 }
 
 /// 等待文档保存的 `winc/openTerminal` 请求。
@@ -341,7 +355,7 @@ fn closed() -> Failed {
 }
 
 /// 读取 `winc/openTerminal` 的参数。
-pub(super) fn open(params: &Json) -> Result<Request, Reason> {
+pub(super) fn open(params: &Json, icons: &PageIcons) -> Result<Request, Reason> {
     let method = OPEN;
     let bad = |field| Reason::BadParams { method, field };
     let argv = argv::read(params, method)?;
@@ -368,13 +382,19 @@ pub(super) fn open(params: &Json) -> Result<Request, Reason> {
         Some(_) => return Err(bad("title")),
     };
     let show = messages::optional_bool(params, method, "show")?.unwrap_or(true);
+    let managed = messages::optional_bool(params, method, "managed")?.unwrap_or(false);
+    let icon = match params.get("icon") {
+        None | Some(Json::Null) => None,
+        Some(value) => Some(icons.symbol(value).ok_or_else(|| bad("icon"))?),
+    };
     Ok(Request::Terminal(TerminalRequest::Open(Open {
         argv,
         cwd,
         env,
         title,
+        icon,
         show,
-        managed: messages::optional_bool(params, method, "managed")?.unwrap_or(false),
+        managed,
         save,
     })))
 }
@@ -574,6 +594,7 @@ impl App {
             cwd: path,
             env: open.env,
             title,
+            icon: open.icon.map(PageTabSymbol::of),
             show: open.show,
             managed: open.managed.then(|| plugin.to_owned()),
         };

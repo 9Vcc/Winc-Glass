@@ -6,6 +6,7 @@
 //! [`find`]，命令块在 [`blocks`]，链接在 [`link`]，编辑器交互在 [`editor`]，进程在 [`helper`]，
 //! 光标的形状和闪烁在 [`cursor`]。
 
+mod agent;
 mod area;
 mod blocks;
 mod cursor;
@@ -62,6 +63,7 @@ use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
 use winc_theme::{Palette, TOP_BAR, TOP_BAR_END};
 
+pub(crate) use agent::Agent;
 pub(crate) use blocks::{ErrorNav, format_duration};
 pub(crate) use docks::{Dock, DockState};
 pub(crate) use find::{FIND_OPTIONS_MIN, FindPart, TermFind};
@@ -71,7 +73,7 @@ pub(crate) use pointer::BlockHit;
 pub(crate) use recent_dirs::TerminalDirs;
 #[cfg(test)]
 pub(crate) use tab::SelectionRange;
-pub(crate) use tab::{SETTLE, TabEnd, TabMark, TermSplit, TermTab, ViewRow};
+pub(crate) use tab::{SETTLE, TabEnd, TabIcon, TabMark, TabSymbol, TermSplit, TermTab, ViewRow};
 
 /// 面板在下面时的默认高度（逻辑像素，含标签栏）。
 pub(crate) const DEFAULT_HEIGHT: f32 = 242.0;
@@ -346,7 +348,7 @@ impl TerminalPanel {
 
     /// 返回面板之外也可见的状态和标签栏内容的摘要，用于判断一批消息是否改变了界面。
     ///
-    /// 标签名和结束状态显示在面板或编辑器标签栏里；未读标记同时显示在状态栏。
+    /// 标签名、程序图标和结束状态显示在面板或编辑器标签栏里；未读标记同时显示在状态栏。
     pub(in crate::app) fn visible_state(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -362,9 +364,19 @@ impl TerminalPanel {
         for at in 0..self.group_count() {
             (self.editor_at(at), self.group_shown(at)).hash(&mut hasher);
             for tab in self.group_tabs(at) {
-                tab.group_mark().hash(&mut hasher);
                 if self.group_shown(at) || self.editor_at(at).is_some() {
-                    (tab.id, tab.label(), tab.ended).hash(&mut hasher);
+                    for pane in tab.panes() {
+                        (
+                            pane.id,
+                            pane.label(),
+                            pane.ended,
+                            pane.agent_names(),
+                            pane.mark(),
+                        )
+                            .hash(&mut hasher);
+                    }
+                } else {
+                    tab.group_mark().hash(&mut hasher);
                 }
             }
         }
@@ -395,6 +407,19 @@ impl TerminalPanel {
             | FromHelper::Disconnected { .. }
             | FromHelper::Kept { .. }
             | FromHelper::Remote { .. } => false,
+        }
+    }
+
+    /// 终端选择器中的一项，按会话列表的顺序取分屏。
+    pub(in crate::app) fn picker_session(
+        &self,
+        index: usize,
+        pane: Option<usize>,
+    ) -> Option<&TermTab> {
+        let tab = self.tabs.get(index)?;
+        match pane {
+            Some(at) => tab.split_order().nth(at),
+            None => Some(tab),
         }
     }
 
@@ -1101,7 +1126,6 @@ impl App {
                 self.blur_terminal_tab();
             }
             self.terminal.active = index;
-            self.terminal.tabs[index].mark_seen();
             self.terminal_activated();
             self.request_redraw();
         }
@@ -1147,17 +1171,46 @@ impl App {
         if t.link.as_ref().is_some_and(|link| Some(link.tab) != id) {
             t.link = None;
         }
-        // 面板开着时正在看的标签就在眼前，未读点不需要保留。
-        if t.group_shown(t.group_at)
-            && let Some(tab) = t.tabs.get_mut(t.active)
-        {
-            tab.mark_seen();
+    }
+
+    /// 面板展开时，第一栏也可能正在显示搜索结果等辅助标签。
+    fn terminal_group_exposed(&self, group: usize) -> bool {
+        self.terminal.group_shown(group) && !self.aux_tab_shown_in_group(group)
+    }
+
+    /// 窗口在前台时，只有正在显示的标签的前台窗格才直接消费提醒。
+    fn terminal_pane_in_front(&self, id: u16) -> bool {
+        self.window.focused
+            && self.terminal.tab().is_some_and(|tab| tab.id == id)
+            && self.terminal_group_exposed(self.terminal.group_at)
+    }
+
+    /// 窗口回到前台、显示终端或切换标签时，只清除各栏当前展示的窗格的未读提醒。
+    fn mark_visible_terminals_seen(&mut self) {
+        if !self.window.focused {
+            return;
+        }
+        for at in 0..self.terminal.group_count() {
+            if !self.terminal_group_exposed(at) {
+                continue;
+            }
+            let t = &mut self.terminal;
+            let tab = if at == t.group_at {
+                t.tab_mut()
+            } else {
+                let group = &mut t.groups[at];
+                group.tabs.get_mut(group.active)
+            };
+            if let Some(tab) = tab {
+                tab.mark_seen();
+            }
         }
     }
 
     /// 换了正在看的标签：把它攒着的额度发出去，马上拿到最新的一帧。
     fn terminal_activated(&mut self) {
         self.drop_other_tab_state();
+        self.mark_visible_terminals_seen();
         self.sync_run_config_with_active_tab();
         let t = &mut self.terminal;
         let (Some(client), Some(tab)) = (&t.client, t.tabs.get_mut(t.active)) else {

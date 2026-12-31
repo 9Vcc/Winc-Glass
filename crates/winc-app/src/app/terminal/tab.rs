@@ -5,6 +5,7 @@
 //! 清屏以后行号全部重来（帧的 `full`），选区和缓存一起清掉；网格上的行按「显示行」数，折起的命令块
 //! 只占一行（[`ViewRow`]），`scroll` 是往上翻的显示行数。
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -238,6 +239,8 @@ pub(crate) struct TermTab {
     pub unseen: Option<bool>,
     /// 程序报告的状态（OSC 7501），见 [`TermTab::mark`]。
     pub status: Option<ProgramStatus>,
+    /// 状态是否属于当前程序。返回 shell 后仍可保留已完成程序的提醒。
+    pub(super) status_current: bool,
     /// 程序报告完成或出错以后用户已经看过这个标签：不再为它亮点。
     pub status_seen: bool,
     /// 面板上放得下几行（0 表示和屏幕一样）。
@@ -297,6 +300,33 @@ pub(crate) struct TermSplit {
 /// 慢的提示符（要查 `git` 状态的）超过它就先在行首画出来。
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// 标签所代表的会话或分屏组。组图标标出焦点所在的位置。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum TabSymbol {
+    /// 普通终端。
+    #[default]
+    Shell,
+    /// 正在运行的编程助手。
+    Agent(super::Agent),
+    /// 插件显式指定或按程序名注册的图标。
+    Plugin(crate::app::plugins::sidebar_pages::PageTabSymbol),
+    /// 分屏个数、前台窗格的序号和排列方向。
+    Split {
+        count: usize,
+        at: usize,
+        vertical: bool,
+    },
+}
+
+/// 标签和关闭动画共用的图标与状态点。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TabIcon {
+    /// 标签左侧的图形。
+    pub symbol: TabSymbol,
+    /// 右下角的提醒。
+    pub mark: Option<TabMark>,
+}
+
 /// 标签上状态点的种类，按要紧的程度从高到低。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TabMark {
@@ -318,10 +348,10 @@ impl TermTab {
     }
 
     /// 标签里的各个终端，按排列顺序。
-    pub(crate) fn split_order(&self) -> Vec<&TermTab> {
-        let mut all: Vec<&TermTab> = self.split.iter().flat_map(|s| &s.others).collect();
-        all.insert(self.pane_at().min(all.len()), self);
-        all
+    pub(crate) fn split_order(&self) -> impl Iterator<Item = &TermTab> {
+        let others = self.split.as_ref().map_or(&[][..], |s| &s.others[..]);
+        let (before, after) = others.split_at(self.pane_at());
+        before.iter().chain(std::iter::once(self)).chain(after)
     }
 
     /// shell 在该标签中的排列位置，即 `split_order` 中的下标。
@@ -388,6 +418,7 @@ impl TermTab {
             folded: Vec::new(),
             unseen: None,
             status: None,
+            status_current: false,
             status_seen: false,
             shown: 0,
             resizing: None,
@@ -526,6 +557,34 @@ impl TermTab {
         (!uri.is_empty()).then_some(uri)
     }
 
+    /// 单个会话的图标，包括分屏组里的各个窗格。
+    pub(crate) fn pane_icon(&self, app: &super::App) -> TabIcon {
+        TabIcon {
+            symbol: self.session_symbol(app),
+            mark: self.mark(),
+        }
+    }
+
+    /// 代表整个标签的图标，不以当前程序代替整组。
+    pub(crate) fn tab_icon(&self, app: &super::App, vertical: bool) -> TabIcon {
+        match &self.split {
+            None => self.pane_icon(app),
+            Some(split) => TabIcon {
+                symbol: TabSymbol::Split {
+                    count: self.pane_count(),
+                    at: split.at,
+                    vertical,
+                },
+                mark: self.group_mark(),
+            },
+        }
+    }
+
+    /// 命令可能先于画面到达。标签图标和提醒按最新一批命令判断，滚动和选区仍用当前帧。
+    pub(super) fn latest_blocks(&self) -> &[Block] {
+        self.early_blocks.as_deref().unwrap_or(&self.blocks)
+    }
+
     /// 标签上的状态点：程序在等用户处理、出错或失败、完成了还没看、正在运行；都没有时为
     /// `None`。
     pub fn mark(&self) -> Option<TabMark> {
@@ -537,8 +596,12 @@ impl TermTab {
             (_, Some(true)) => Some(TabMark::Failed),
             (Some(StatusState::Done), _) if unread => Some(TabMark::Finished),
             (_, Some(false)) => Some(TabMark::Finished),
+            _ if self.ended.is_some() => None,
             (Some(StatusState::Working), _) => Some(TabMark::Busy),
-            _ => self.busy().map(|_| TabMark::Busy),
+            _ => match (self.run.as_ref(), self.latest_blocks().last()) {
+                (None, Some(block)) => block.running().then_some(TabMark::Busy),
+                _ => self.busy().map(|_| TabMark::Busy),
+            },
         }
     }
 
@@ -577,21 +640,15 @@ impl TermTab {
 
     /// 标签上的状态点：拆分时取各个终端里最要紧的一个（见 [`Self::mark`]）。
     pub fn group_mark(&self) -> Option<TabMark> {
-        let others = self.split.iter().flat_map(|s| &s.others);
-        std::iter::once(self)
-            .chain(others)
-            .filter_map(Self::mark)
-            .min()
+        self.panes().filter_map(Self::mark).min()
     }
 
     /// 标签的悬停提示：拆分时取各个终端里最要紧的程序状态（见 [`Self::status_text`]）。
     pub fn group_status_text(&self) -> Option<String> {
-        let others = self.split.iter().flat_map(|s| &s.others);
-        std::iter::once(self)
-            .chain(others)
-            .filter(|tab| tab.status_text().is_some())
-            .min_by_key(|tab| tab.mark())
-            .and_then(Self::status_text)
+        self.panes()
+            .filter_map(|pane| Some((pane.mark(), pane.status_text()?)))
+            .min_by_key(|(mark, _)| (mark.is_none(), *mark))
+            .map(|(_, text)| text)
     }
 
     /// 用户看到了这个标签：命令结束的点、程序报告的完成和出错都不再亮。
@@ -620,12 +677,40 @@ impl TermTab {
         self.is_plain_shell() && self.busy().is_none()
     }
 
-    /// 里面有程序在运行时返回它的名字（关标签前要确认）：shell 报了正在运行的命令，或者前台进程
-    /// 不是 shell 本身。
-    pub fn busy(&self) -> Option<&str> {
+    /// 返回提示符或断开后，结束程序的身份与临时状态，保留完成或失败的提醒。
+    pub(super) fn end_program_status(&mut self) {
+        self.status_current = false;
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| !matches!(status.state, StatusState::Done | StatusState::Error))
+        {
+            self.status = None;
+        }
+    }
+
+    /// 没有 shell 集成时，前台进程切回 shell 也表示程序已经结束。
+    pub(super) fn set_process(&mut self, name: String) {
+        if Self::foreground_program(&name).is_none()
+            && Self::foreground_program(&self.process).is_some()
+        {
+            self.end_program_status();
+        }
+        self.process = name;
+    }
+
+    /// 从前台进程名中排除交互式 shell 自身。
+    pub(super) fn foreground_program(name: &str) -> Option<&str> {
         const SHELLS: &[&str] = &[
             "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu",
         ];
+        let name = name.trim_start_matches('-');
+        (!name.is_empty() && !SHELLS.contains(&name)).then_some(name)
+    }
+
+    /// 里面有程序在运行时返回它的名字（关标签前要确认）：shell 报了正在运行的命令，或者前台进程
+    /// 不是 shell 本身。
+    pub fn busy(&self) -> Option<&str> {
         // 伪终端断开时程序可能还在运行，关掉标签会结束它们，仍然要确认。
         if matches!(self.ended, Some(TabEnd::Exited(_))) {
             return None;
@@ -642,8 +727,7 @@ impl TermTab {
             // 仅在 shell 集成上报了运行中的命令块或任务终端时才需要确认。
             return None;
         }
-        let process = self.process.trim_start_matches('-');
-        (!process.is_empty() && !SHELLS.contains(&process)).then_some(process)
+        Self::foreground_program(&self.process)
     }
 
     /// 标签上显示的名字：用户起的名字、程序设的标题、前台进程名，都没有时是「终端」。远端主机
@@ -660,6 +744,23 @@ impl TermTab {
         } else {
             winc_i18n::t!("terminal-tab-default-name")
         }
+    }
+
+    /// 分屏标签的名称：两个不同的名称并列，其他情况在当前名称后注明窗格总数。
+    pub(crate) fn tab_label(&self) -> Cow<'_, str> {
+        let count = self.pane_count();
+        if count == 1 {
+            return Cow::Borrowed(self.label());
+        }
+        if count == 2 {
+            let mut panes = self.split_order().map(Self::label);
+            if let (Some(a), Some(b)) = (panes.next(), panes.next())
+                && a != b
+            {
+                return Cow::Owned(format!("{a} · {b}"));
+            }
+        }
+        Cow::Owned(format!("{} ({count})", self.label()))
     }
 
     /// 设程序的标题（OSC 0、2）。

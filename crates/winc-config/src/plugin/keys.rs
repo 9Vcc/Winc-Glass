@@ -64,6 +64,7 @@ pub const CONTRIBUTION_FIELDS: &[&str] = &[
     "languages",
     "fileIcons",
     "directoryIcons",
+    "agentIcons",
     "grammarFragments",
     "settings",
     "inputs",
@@ -93,6 +94,9 @@ pub const FILE_ICON_FIELDS: &[&str] = &["icon", "extensions", "fileNames"];
 
 /// 目录图标条目的键。
 pub const DIRECTORY_ICON_FIELDS: &[&str] = &["icon", "directoryNames"];
+
+/// 终端程序图标条目的键。
+pub const AGENT_ICON_FIELDS: &[&str] = &["icon", "names"];
 
 /// 声明新语言的语言条目的键。
 pub const LANGUAGE_DEFINITION_FIELDS: &[&str] = &[

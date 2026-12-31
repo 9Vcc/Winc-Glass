@@ -591,6 +591,8 @@ impl App {
             self.terminal.resync = true;
             return;
         }
+        // 关闭或切走辅助标签也会露出终端，不一定重新激活原来的标签。
+        self.mark_visible_terminals_seen();
         let waiting = !self.terminal.want.is_empty() || !self.terminal.run_queue.is_empty();
         let revealing = !self.terminal.want.is_empty()
             || self.terminal.run_queue.iter().any(|start| !start.quiet);
@@ -1144,7 +1146,7 @@ impl App {
             } => self.terminal_blocks(id, blocks, early),
             FromHelper::Process { tab: id, name } => {
                 if let Some(tab) = t.by_id(id) {
-                    tab.process = name;
+                    tab.set_process(name);
                 }
             }
             FromHelper::Exited {
@@ -1157,6 +1159,7 @@ impl App {
                 let t = &mut self.terminal;
                 if let Some(tab) = t.by_id(id) {
                     tab.ended = Some(TabEnd::Exited(code));
+                    tab.end_program_status();
                     if std::mem::take(&mut tab.rerun) {
                         again.clone_from(&tab.run);
                     }
@@ -1179,11 +1182,12 @@ impl App {
             }
             FromHelper::Disconnected { tab: id } => {
                 // 面板保存、在看别的标签时看不到标签栏上的说明：提示一声，标签上留红点。
-                let seen = t.group_shown(t.group_at) && t.index_of(id) == Some(t.active);
+                let seen = self.terminal_pane_in_front(id);
                 let mut instance = None;
-                if let Some(tab) = t.by_id(id) {
+                if let Some(tab) = self.terminal.by_id(id) {
                     instance = Some(tab.instance);
                     tab.ended = Some(TabEnd::Disconnected);
+                    tab.end_program_status();
                     if !seen {
                         tab.unseen = Some(true);
                     }

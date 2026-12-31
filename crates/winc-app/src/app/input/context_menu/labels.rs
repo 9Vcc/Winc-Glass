@@ -340,25 +340,17 @@ impl App {
                 }
             }
             MenuCommand::PickTerminal(index, pane) => {
-                let Some(tab) = self.terminal.tabs.get(index) else {
+                let Some(session) = self.terminal.picker_session(index, pane) else {
                     return MenuLabel::plain("");
                 };
-                match pane {
-                    None => MenuLabel {
-                        title: tab.label().to_owned(),
-                        subtitle: tab.group_status_text(),
-                        tooltip: None,
+                let label = session.label();
+                MenuLabel {
+                    title: match pane {
+                        Some(at) => format!("{} · {label}", at + 1),
+                        None => label.to_owned(),
                     },
-                    Some(at) => {
-                        let Some(p) = tab.split_order().get(at).copied() else {
-                            return MenuLabel::plain("");
-                        };
-                        MenuLabel {
-                            title: format!("{} · {}", at + 1, p.label()),
-                            subtitle: p.status_text(),
-                            tooltip: None,
-                        }
-                    }
+                    subtitle: session.status_text(),
+                    tooltip: None,
                 }
             }
             MenuCommand::Zoom(i) => MenuLabel {

@@ -191,8 +191,8 @@ pub struct TabGhost {
     pub icon: String,
     /// 是日志标签（画 Git 的图标）。
     pub log: bool,
-    /// 是终端标签（画终端图标）。
-    pub terminal: bool,
+    /// 关闭前的终端图标，淡出时会话可能已被移除。
+    pub(crate) terminal: Option<crate::app::terminal::TabIcon>,
     /// 非文件页面在关闭前使用的图标。
     pub page: Option<crate::app::plugins::sidebar_pages::PageTabSymbol>,
     /// 关掉时是当前标签（凸起的底色跟着淡出）。

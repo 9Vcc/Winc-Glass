@@ -33,9 +33,7 @@ impl App {
         &self,
         document: winc_editor::DocumentId,
     ) -> Option<bool> {
-        let t = &self.terminal;
-        let at = (0..t.group_count()).find(|&at| t.editor_at(at) == Some(document))?;
-        self.terminal_keeps_running(t.group_tabs(at).first()?.id)
+        self.terminal_keeps_running(self.editor_terminal_tab(document)?.id)
     }
 
     /// 设置正在用的一栏中的终端 `id` 关闭工作区后是否保持运行，结果由 [`Self::terminal_kept`]

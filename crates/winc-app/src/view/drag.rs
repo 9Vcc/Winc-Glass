@@ -87,7 +87,7 @@ pub(super) fn draw_tab_drag(app: &App, frame: &mut Frame<'_>) {
     };
     if doc.terminal {
         let (card, icon_x, cy) = draw_move_card(app, frame, &name);
-        icons::terminal(frame, (icon_x + 6.0, cy), app.palette.text_muted, card);
+        app.draw_editor_terminal_icon(frame, doc.id, (icon_x, cy), card);
     } else if crate::app::plugins::page_input::is_page(doc) {
         let (card, x, cy) = draw_drag_card(app, frame, name);
         app.draw_page_tab_icon(frame, doc, (x + 7.5, cy), app.palette.text_muted, card);

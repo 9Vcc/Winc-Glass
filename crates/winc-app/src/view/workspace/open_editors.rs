@@ -169,7 +169,11 @@ fn draw_rows(
             } else {
                 (row.x + ICON, row.x + LABEL)
             };
-            let _ = draw_file_icon(frame, app, (icon_x, cy), &name, clip);
+            if doc.terminal {
+                app.draw_editor_terminal_icon(frame, id, (icon_x, cy), clip);
+            } else {
+                draw_file_icon(frame, app, (icon_x, cy), &name, clip);
+            }
 
             // 右端区域：悬停显示关闭按钮，未悬停且有未保存修改时显示圆点。
             let close_rect = Rect::new(

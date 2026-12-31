@@ -558,7 +558,7 @@ impl App {
             name,
             icon,
             log: doc.log.is_some(),
-            terminal: doc.terminal,
+            terminal: doc.terminal.then(|| self.editor_terminal_icon(doc.id)),
             page,
             active: self.editor.active == Some(index),
             fade,

@@ -51,8 +51,8 @@ pub(in crate::app) struct CodePage {
     pub(in crate::app::plugins) icon: Option<PageIcon>,
 }
 
-/// 侧栏页面在视图切换中的图标。
-#[derive(Debug, Clone, PartialEq)]
+/// 插件页面与终端标签共用的图标。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::app::plugins) enum PageIcon {
     /// Winc 内置的线条图标。
     Line(crate::icons::Icon),
@@ -204,7 +204,16 @@ pub(in crate::app) fn resolve(
                 section: page.section,
                 panel: page.panel,
                 dock: page.dock,
-                icon: page_icon(installed, row, page.icon.as_ref()),
+                icon: page.icon.as_ref().and_then(|icon| {
+                    PageIcon::from_manifest(
+                        icon,
+                        installed
+                            .assets
+                            .page_icons
+                            .get(row)
+                            .and_then(Option::as_ref),
+                    )
+                }),
             })
             .collect(),
         settings: Json::object(settings),
@@ -222,17 +231,16 @@ pub(in crate::app) fn resolve(
     })
 }
 
-/// 清单中第 `row` 个页面的图标 `icon`：内置图标直接使用，SVG 图标取读取插件时读入的结果。
-fn page_icon(
-    installed: &InstalledPlugin,
-    row: usize,
-    icon: Option<&ButtonIcon>,
-) -> Option<PageIcon> {
-    match icon? {
-        ButtonIcon::Builtin(name) => interface::builtin_icon(name).map(PageIcon::Line),
-        ButtonIcon::File(_) => (installed.assets.page_icons.get(row).cloned())
-            .flatten()
-            .map(PageIcon::Svg),
+impl PageIcon {
+    /// 清单中的内置图标直接绘制，SVG 复用加载插件时读取的资源。
+    pub(in crate::app::plugins) fn from_manifest(
+        icon: &ButtonIcon,
+        svg: Option<&interface::Icon>,
+    ) -> Option<Self> {
+        match icon {
+            ButtonIcon::Builtin(name) => interface::builtin_icon(name).map(Self::Line),
+            ButtonIcon::File(_) => svg.cloned().map(Self::Svg),
+        }
     }
 }
 

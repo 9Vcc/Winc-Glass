@@ -162,7 +162,7 @@ impl App {
     /// 第 `group` 栏正在显示辅助标签（而不是终端）。
     pub(crate) fn aux_tab_shown_in_group(&self, group: usize) -> bool {
         let dock = self.terminal.group_dock(group);
-        self.aux_tab_group(group) && self.shown_aux_tab_in(dock).is_some()
+        self.shown_aux_tab_in(dock).is_some() && self.aux_tab_group(group)
     }
 
     /// 面板 `dock` 改为显示终端：其中的辅助标签不再显示。面板收着时同样换下，否则面板打开后

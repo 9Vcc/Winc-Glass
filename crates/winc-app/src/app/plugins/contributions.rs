@@ -46,6 +46,7 @@ pub(in crate::app) struct Contributions {
     pub(crate) localizations: Vec<LoadedLocalization>,
     pub(in crate::app) files: FileAssociations,
     pub(super) file_icons: super::file_icons::FileIcons,
+    agent_icons: BTreeMap<String, sidebar_pages::PageTabSymbol>,
     /// 格式化命令及条目中的 `formatOnSave`。
     format: ToolTable<(String, Option<bool>)>,
     fix: ToolTable<String>,
@@ -428,11 +429,39 @@ impl CatalogAssets {
         self.snippets = CatalogSnippets::load(folder, plugin);
         self.icons = interface::load_icons(folder, plugin);
         self.page_icons = interface::load_page_icons(folder, plugin);
-        (self.file_icons, self.directory_icons) = interface::load_file_icons(folder, plugin);
+        self.named_icons = interface::load_named_icons(folder, plugin);
     }
 }
 
 impl Contributions {
+    /// 与文件图标一样，同名时保留第一个可用的图标，在后来的插件上报告冲突。
+    fn add_agent_icons(
+        &mut self,
+        plugin: &Plugin,
+        icons: &[Option<interface::Icon>],
+        problems: &mut Vec<String>,
+    ) {
+        use std::collections::btree_map::Entry;
+        let mut taken = Vec::new();
+        for (entry, svg) in plugin.agent_icons.iter().zip(icons) {
+            let Some(icon) = code::PageIcon::from_manifest(&entry.icon, svg.as_ref()) else {
+                continue;
+            };
+            let symbol = sidebar_pages::PageTabSymbol::of(icon);
+            for name in &entry.names {
+                match self.agent_icons.entry(name.clone()) {
+                    Entry::Vacant(place) => {
+                        place.insert(symbol.clone());
+                    }
+                    Entry::Occupied(_) => taken.push(name.clone()),
+                }
+            }
+        }
+        if !taken.is_empty() {
+            problems.push(conflict("agentIcons", &super::provides::listed(&taken)));
+        }
+    }
+
     pub(super) fn collect(
         plugins: &Plugins,
         config: &Config,
@@ -690,10 +719,11 @@ impl Contributions {
             }
             out.file_icons.add(
                 plugin,
-                &installed.assets.file_icons,
-                &installed.assets.directory_icons,
+                &installed.assets.named_icons.files,
+                &installed.assets.named_icons.directories,
                 problems,
             );
+            out.add_agent_icons(plugin, &installed.assets.named_icons.agents, problems);
             super::editor_defaults::add(
                 &mut out.editor,
                 plugin,
@@ -820,6 +850,25 @@ impl Contributions {
 impl App {
     pub(in crate::app) fn contributions(&self) -> Option<&Contributions> {
         self.plugins.as_ref().map(|plugins| &plugins.active)
+    }
+
+    /// 名称已去掉启动脚本后缀。清单使用小写键，常见的纯小写进程名可直接查找。
+    pub(in crate::app) fn plugin_agent_icon(
+        &self,
+        name: &str,
+    ) -> Option<sidebar_pages::PageTabSymbol> {
+        let icons = &self.contributions()?.agent_icons;
+        if icons.is_empty() || name.len() > plugin::MAX_AGENT_NAME {
+            return None;
+        }
+        if !name.bytes().any(|b| b.is_ascii_uppercase()) {
+            return icons.get(name).cloned();
+        }
+        let mut buf = [0; plugin::MAX_AGENT_NAME];
+        let key = &mut buf[..name.len()];
+        key.copy_from_slice(name.as_bytes());
+        key.make_ascii_lowercase();
+        icons.get(std::str::from_utf8(key).ok()?).cloned()
     }
 
     pub(in crate::app) fn plugin_tool(
@@ -1063,9 +1112,12 @@ impl App {
             .map(|current| current.themes.as_slice())
             .unwrap_or_default()
             != old.themes;
-        let icons_changed = active.map_or(old.file_icons != Default::default(), |current| {
-            current.file_icons != old.file_icons
-        });
+        let icons_changed = match active {
+            Some(current) => {
+                current.file_icons != old.file_icons || current.agent_icons != old.agent_icons
+            }
+            None => old.file_icons != Default::default() || !old.agent_icons.is_empty(),
+        };
         let localizations_changed = active
             .map(|current| current.localizations.as_slice())
             .unwrap_or_default()
