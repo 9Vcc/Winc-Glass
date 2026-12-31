@@ -13,7 +13,9 @@ fn options_metacharacters_and_separators_are_rejected() {
         "host$(id)",
         "host/path",
         "host\\path",
-        "主机",
+        "主机\u{202e}abc",
+        "主机\u{3000}名",
+        "用户@host",
     ] {
         assert_eq!(Target::new(text), None, "{text:?}");
     }

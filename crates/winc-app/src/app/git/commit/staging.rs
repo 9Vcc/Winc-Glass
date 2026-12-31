@@ -720,8 +720,7 @@ pub(super) fn flip_staged(entry: &mut Entry, on: bool, touched: &mut StagePaths)
     }
 }
 
-/// 按磁盘上的内容暂存或取消暂存文件 `path` 的一段改动（或其中一行），写入暂存区；`kind` 是这段
-/// 改动所在的差异，决定它相对哪两份内容。
+/// 按 `kind` 选取差异两侧的版本，暂存或取消暂存文件 `path` 的一段改动（或其中一行）。
 ///
 /// 新文件的内容全部取消暂存后移出暂存区，恢复为未跟踪。改名的文件在 `HEAD` 中的版本按改名前的
 /// 路径 `from` 读取，新路径在暂存区中没有内容时，暂存区一侧同样取改名前的版本，暂存之后把改名前的
@@ -749,16 +748,19 @@ fn write_part(
         index = git.index_content(root, from, &cancel)?;
         unstaged_from = index.is_some().then(|| from.to_path_buf());
     }
-    let disk = winc_backend::fs::read(path)
-        .map_err(|e| t!("git-read-file-failed", name = &name, error = e.to_string()))?;
     let fresh = head.is_none();
-    let text = |bytes: Vec<u8>| {
+    let text = |bytes| {
         String::from_utf8(bytes).map_err(|_| t!("git-stage-partial-not-utf8", name = &name))
     };
-    let (mut head, mut disk) = (text(head.unwrap_or_default())?, text(disk)?);
-    let mut index = match index {
-        Some(bytes) => text(bytes)?,
-        None => String::new(),
+    let mut head = text(head.unwrap_or_default())?;
+    let mut index = text(index.unwrap_or_default())?;
+    // 「暂存的更改」两侧都是 Git 中的版本，工作区的正文和编码与取消暂存无关。
+    let mut disk = if kind == DiffKind::Staged {
+        String::new()
+    } else {
+        let bytes = winc_backend::fs::read(path)
+            .map_err(|e| t!("git-read-file-failed", name = &name, error = e.to_string()))?;
+        text(bytes)?
     };
     let right = if kind == DiffKind::Staged {
         &index
@@ -786,11 +788,14 @@ fn write_part(
     if bom {
         next.insert(0, '\u{feff}');
     }
-    git.stage_content(root, path, next.into_bytes())?;
-    match unstaged_from {
-        Some(from) if on => git.stage_deletions(root, &[from]),
-        _ => Ok(()),
+    if !on {
+        return git.replace_index_content(root, path, next.into_bytes());
     }
+    git.stage_content(root, path, next.into_bytes())?;
+    if let Some(from) = unstaged_from {
+        git.stage_deletions(root, &[from])?;
+    }
+    Ok(())
 }
 
 /// 暂存区视图下的更改菜单项：暂存、取消暂存与回滚。

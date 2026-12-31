@@ -437,6 +437,13 @@ impl LineWindow {
 /// 预先断行时只索引长行的开头，与完整结果的字符数不同。没有行内索引的行，字符数为 0。
 pub(crate) type WindowKey = (usize, u64, usize, CellRule, usize, usize, usize);
 
+/// 软换行处的插入点也是下段起点。找指针下的字符或上下移动时，位置须留在目标段内。
+enum RowHit {
+    Boundary,
+    Character,
+    Vertical,
+}
+
 impl Document {
     /// 当前文档的全文断行是否改走后台任务（大文件或行数达到 [`WRAP_ASYNC_LINES`] 的 `Rope` 文档）。
     fn wraps_in_background(&self) -> bool {
@@ -898,7 +905,7 @@ impl Document {
             .folds
             .skip_ghost_row(row as isize, delta)
             .clamp(0, last as isize) as usize;
-        Some(self.row_hit(row, units, rule, false))
+        Some(self.row_hit(row, units, rule, RowHit::Vertical))
     }
 
     /// 返回字符在显示行内的定点位置，长行只读取所在窗口。
@@ -957,31 +964,17 @@ impl Document {
         self.folds.row_of(line) + self.part_of(line, col)
     }
 
-    /// 返回第 `row` 个显示行中距行首 `cell` 个显示列处的位置（字符偏移）；
-    /// 落在一个字符中间时取较近的一侧。
-    ///
-    /// 不是该行最后一段时，结果最多取到该段最后一个字符之前，否则光标会绘制在下一段的开头。
-    pub fn pos_in_row(&self, row: usize, cell: usize, tab_width: usize) -> usize {
-        self.row_hit(
-            row,
-            cell * SUB,
-            self.cell_rule(tab_width)
-                .with_advance(winc_core::text::Advance::GRID),
-            false,
-        )
-    }
-
-    /// 返回显示行内距离定点位置最近的光标位置。
+    /// 返回显示行内距离定点位置最近的光标位置，软换行的段尾和下一段开头是同一位置。
     pub fn pos_in_row_x(&self, row: usize, x: usize, tab_width: usize) -> usize {
-        self.row_hit(row, x, self.cell_rule(tab_width), false)
+        self.row_hit(row, x, self.cell_rule(tab_width), RowHit::Boundary)
     }
 
     /// 返回显示行内覆盖定点位置的字符位置。
     pub fn pos_under_x(&self, row: usize, x: usize, tab_width: usize) -> usize {
-        self.row_hit(row, x, self.cell_rule(tab_width), true)
+        self.row_hit(row, x, self.cell_rule(tab_width), RowHit::Character)
     }
 
-    fn row_hit(&self, row: usize, x: usize, rule: CellRule, under: bool) -> usize {
+    fn row_hit(&self, row: usize, x: usize, rule: CellRule, hit: RowHit) -> usize {
         if self
             .folds
             .ghost_rows()
@@ -997,7 +990,6 @@ impl Document {
         let (line, part) = self.line_and_part(row);
         let window = self.window_at(line, part);
         let (range, indent) = window.row(part);
-        let last = window.is_last(part);
         let gaps = self.inlay_gaps(line);
         let offset = window.col + range.start;
         let layout = if let Some(para) = self.bidi_paragraph(line, &window, gaps) {
@@ -1006,12 +998,11 @@ impl Document {
             RowX::segment(&window.chars[range.clone()], indent, rule, gaps, offset)
         };
         let mut col = range.start
-            + if under {
-                layout.col_under(x)
-            } else {
-                layout.segment_col(x, gaps, offset)
+            + match hit {
+                RowHit::Character => layout.col_under(x),
+                RowHit::Boundary | RowHit::Vertical => layout.segment_col(x, gaps, offset),
             };
-        if !last {
+        if !matches!(hit, RowHit::Boundary) && !window.is_last(part) {
             col = col.min(range.end.saturating_sub(1)).max(range.start);
         }
         let pos = self.text.line_col_to_pos(line, window.col + col);
@@ -1020,7 +1011,7 @@ impl Document {
 
     /// 将段内定点位置换算为行号和整行内的定点位置，供列选择使用。
     ///
-    /// 与 [`Self::pos_in_row`] 不同，行的最后一段中超出行尾的列予以保留。
+    /// 与 [`Self::pos_in_row_x`] 不同，行的最后一段中超出行尾的列予以保留。
     pub fn column_in_row_units(&self, row: usize, x: usize, tab_width: usize) -> (usize, usize) {
         let (line, col) = self
             .text
@@ -1062,7 +1053,13 @@ impl Document {
         if row as usize >= self.row_count() {
             return Some((self.text.end_pos(), goal));
         }
-        Some((self.pos_in_row_x(row as usize, goal, tab_width), goal))
+        let pos = self.row_hit(
+            row as usize,
+            goal,
+            self.cell_rule(tab_width),
+            RowHit::Vertical,
+        );
+        Some((pos, goal))
     }
 
     /// 返回自动换行时「行首」「行尾」命令（`end` 为 `true` 时是行尾）的目标位置（字符偏移）。
@@ -1113,6 +1110,18 @@ mod tests {
         let mut doc = Document::empty(DocumentId(1));
         doc.text = Content::Large(Box::new(large));
         (doc, dir)
+    }
+
+    #[test]
+    fn soft_wrap_click_reaches_the_break_while_up_stays_on_the_target_row() {
+        let mut doc = Document::from_text(DocumentId(1), "http://example");
+        doc.ensure_wrap(Some(9), 4);
+        assert_eq!(doc.pos_in_row_x(0, 8 * SUB, 4), 7);
+        assert_eq!(doc.pos_in_row_x(1, 0, 4), 7);
+        assert_eq!(doc.pos_under_x(0, 8 * SUB, 4), 6);
+        doc.execute(crate::Command::DocEnd { extend: false }, 10, 4);
+        doc.execute(crate::Command::MoveUp { extend: false }, 10, 4);
+        assert_eq!(doc.selection.head, 6);
     }
 
     #[test]

@@ -852,13 +852,13 @@ impl Git {
     pub fn fetch_unattended(&self, root: &Path) -> Result<String, String> {
         self.require_trust(root)?;
         let args = ["fetch", "--all", "--prune"];
-        self.run_prepared(root, &args, Vec::new(), OPERATION_TIMEOUT, |command| {
-            command
-                .env("GIT_ASKPASS", "false")
-                .env("SSH_ASKPASS", "false")
-                .env("SSH_ASKPASS_REQUIRE", "force");
-            remote::no_sign_in_window(command);
-        })
+        self.run_prepared(
+            root,
+            &args,
+            Vec::new(),
+            OPERATION_TIMEOUT,
+            remote::unattended,
+        )
     }
 
     /// 把 `paths` 的当前状态加入暂存区（`git add --all`），已删除的文件记为删除。
@@ -961,15 +961,6 @@ impl Git {
         let online = online(args.iter().map(AsRef::as_ref));
         let mut command = self.command_with(root, online);
         self.ask_through(root, &mut command);
-        // 本机的 `git`（不是远端主机上的）在联网的命令上跟随系统的代理设置；暂存、提交
-        // 这些不联网的命令不读系统设置，不为它们多跑一个进程。
-        if online && !winc_backend::is_remote(root) {
-            if self.plugin {
-                crate::proxy::apply(&mut command);
-            } else {
-                crate::proxy::apply_for(&mut command, crate::proxy::Scope::Git);
-            }
-        }
         prepare(&mut command);
         command.args(args).stderr(Stdio::piped());
         // 命令一开始就记下，输出随到随记：开着的输出标签不用等命令结束。
@@ -1126,6 +1117,16 @@ impl Git {
                     .env("GIT_ALLOW_PROTOCOL", "none");
             }
         }
+        // 本机的 `git`（不是远端主机上的）在联网的命令上跟随系统的代理设置；暂存、提交
+        // 这些不联网的命令不读系统设置，不为它们多跑一个进程。
+        if online && !winc_backend::is_remote(root) {
+            if self.plugin {
+                crate::proxy::apply(&mut command);
+                remote::plugin_transport(&mut command);
+            } else {
+                crate::proxy::apply_for(&mut command, crate::proxy::Scope::Git);
+            }
+        }
         command
     }
 
@@ -1162,17 +1163,17 @@ impl Git {
 
     /// 返回普通文件在 `git` 中的模式：可执行文件为 `100755`，其余为 `100644`。
     ///
-    /// 文件系统没有可执行位或 `core.fileMode` 为假时沿用暂存区中记录的模式。`tracked` 记下
-    /// 这项设置，供同一仓库的下一个文件使用。
+    /// 暂存时用 `tracked` 缓存 `core.fileMode`。取消暂存时不传，直接沿用索引中的模式。
     fn file_mode(
         &self,
         root: &Path,
         path: &Path,
         relative: &OsStr,
-        tracked: &std::cell::OnceCell<bool>,
+        tracked: Option<&std::cell::OnceCell<bool>>,
         cancel: &Cancel,
     ) -> Result<&'static str, String> {
-        if let Ok(meta) = winc_backend::fs::metadata(path)
+        if let Some(tracked) = tracked
+            && let Ok(meta) = winc_backend::fs::metadata(path)
             && let Some(unix) = meta.unix
             && *tracked.get_or_init(|| self.enabled(root, "core.fileMode", cancel))
         {
@@ -1191,7 +1192,11 @@ impl Git {
         // 情况下磁盘上的普通文件已经取代了链接。
         Ok(match entry.get(..7) {
             Some(b"100755 ") => "100755",
-            Some(b"120000 ") if !self.enabled(root, "core.symlinks", cancel) => "120000",
+            Some(b"120000 ")
+                if tracked.is_none() || !self.enabled(root, "core.symlinks", cancel) =>
+            {
+                "120000"
+            }
             _ => "100644",
         })
     }

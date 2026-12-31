@@ -340,6 +340,7 @@ workspace-remote-dialog-invalid-port = Invalid port
 workspace-remote-connection-failed = SSH connection failed
 workspace-remote-key-permissions = SSH ignored the key due to open permissions.
 workspace-remote-publickey-failed = Public key rejected. Check username and key.
+workspace-remote-host-characters = The SSH client rejected this host name. Add an ASCII alias on the same Host line in your SSH config and connect using that alias.
 workspace-remote-auth-failed = SSH authentication failed.
 workspace-remote-host-key-changed = Host key changed. Verify the host first.
 workspace-remote-host-key-failed = Host key verification failed.

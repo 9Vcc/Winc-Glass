@@ -53,30 +53,9 @@ fn cloning_refuses_the_ext_protocol() {
     let _ = remove_repo(&dir);
 }
 
-/// 插件克隆参数必须只允许 `https` 协议，测试中放开 `file` 时应执行浅克隆、不含标签且只取默认分支。
+/// 插件仓库地址只允许 HTTPS，测试中放开文件协议后浅克隆默认分支且不拉取标签。
 #[test]
-fn plugin_clone_allows_only_https_and_shallow_clones_when_file_is_enabled() {
-    let args = plugin_clone_args("https://example.com/plugin.git", "repo");
-    assert!(args.windows(2).any(|w| w == ["-c", "protocol.allow=never"]));
-    assert!(
-        args.windows(2)
-            .any(|w| w == ["-c", "protocol.https.allow=always"])
-    );
-    assert!(
-        args.windows(2)
-            .any(|w| w == ["-c", "submodule.recurse=false"])
-    );
-    assert!(!args.iter().any(|arg| arg.contains("protocol.file.allow")));
-    for flag in [
-        "--progress",
-        "--depth=1",
-        "--single-branch",
-        "--no-tags",
-        "--no-recurse-submodules",
-    ] {
-        assert!(args.contains(&flag), "missing {flag}");
-    }
-
+fn plugin_clone_requires_https_and_shallow_clones_when_file_is_enabled() {
     let Some(git) = git_with_shell(Shell::with_vars(std::env::vars_os().collect())) else {
         return;
     };

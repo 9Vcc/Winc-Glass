@@ -28,7 +28,7 @@ use std::time::Instant;
 use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
 use winit::window::CursorIcon;
 
-use winc_core::{Lines, Selection, movement};
+use winc_core::{Lines, Selection};
 
 use crate::app::{
     App, Click, DOUBLE_CLICK, Drag, Focus, Hover, MenuCommand, TreeDrag, WindowControl,

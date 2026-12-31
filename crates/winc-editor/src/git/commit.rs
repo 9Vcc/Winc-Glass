@@ -604,6 +604,21 @@ impl Git {
         self.stage_contents(root, [(path, content)])
     }
 
+    /// 取消部分暂存时只更新索引中的正文，不把工作区里单独修改的执行权限一同暂存。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Git::stage_content`]。
+    pub fn replace_index_content(
+        &self,
+        root: &Path,
+        path: &Path,
+        content: Vec<u8>,
+    ) -> Result<(), String> {
+        self.require_trust(root)?;
+        self.stage_one(root, path, content, None)
+    }
+
     /// 依次登记各个文件的内容（见 [`Git::stage_content`]），仓库的设置只读一次。
     ///
     /// # Errors
@@ -617,7 +632,7 @@ impl Git {
         self.require_trust(root)?;
         let tracked = std::cell::OnceCell::new();
         (files.into_iter())
-            .try_for_each(|(path, content)| self.stage_one(root, path, content, &tracked))
+            .try_for_each(|(path, content)| self.stage_one(root, path, content, Some(&tracked)))
     }
 
     fn stage_one(
@@ -625,7 +640,7 @@ impl Git {
         root: &Path,
         path: &Path,
         content: Vec<u8>,
-        tracked: &std::cell::OnceCell<bool>,
+        tracked: Option<&std::cell::OnceCell<bool>>,
     ) -> Result<(), String> {
         let cancel = Cancel::default();
         let relative = slash_path(root, path)?;
@@ -640,12 +655,15 @@ impl Git {
         };
         let mode = self.file_mode(root, path, &relative, tracked, &cancel)?;
         let mut command = self.command(root);
-        command
-            .args(["update-index", "--add", "--cacheinfo"])
-            .arg(joined_arg(&[
-                OsStr::new(&format!("{mode},{oid},")),
-                &relative,
-            ]));
+        command.arg("update-index");
+        // 取消暂存只修改已有条目，期间已被移出索引的文件不能重新加入。
+        if tracked.is_some() {
+            command.arg("--add");
+        }
+        command.arg("--cacheinfo").arg(joined_arg(&[
+            OsStr::new(&format!("{mode},{oid},")),
+            &relative,
+        ]));
         self.run(&mut command, OPERATION_TIMEOUT, &cancel)?;
         Ok(())
     }

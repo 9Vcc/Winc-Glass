@@ -19,8 +19,9 @@ pub(crate) struct BidiHit {
     pub(crate) wrap: Option<(usize, usize)>,
     pub(crate) line: usize,
     pub(crate) part: usize,
-    /// 当前段可放置光标的字符偏移，软换行处的行尾属于下一段。
+    /// 当前段起点的字符偏移。
     pub(crate) start: usize,
+    /// 悬停命中的上限，软换行处不命中下一段的字符。
     pub(crate) last: usize,
     pub(crate) layout: winc_core::text::RowX,
 }

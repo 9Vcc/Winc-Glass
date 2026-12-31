@@ -330,7 +330,7 @@ fn matching_files(pattern: &Path) -> Vec<PathBuf> {
             entry
                 .file_name()
                 .to_str()
-                .is_some_and(|found| wild(name, found))
+                .is_some_and(|found| winc_syntax::glob_matches(name, found, false))
         })
         .map(|entry| entry.path())
         .collect();
@@ -338,32 +338,10 @@ fn matching_files(pattern: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// 是否名字 `name` 与通配的写法 `pattern` 相符：`*` 是任意多个字符，`?` 是一个字符。
-fn wild(pattern: &str, name: &str) -> bool {
-    let (pattern, name): (Vec<char>, Vec<char>) =
-        (pattern.chars().collect(), name.chars().collect());
-    // `reach[i]`：写法的当前前缀能否与名字的前 `i` 个字符相符。
-    let mut reach = vec![false; name.len() + 1];
-    reach[0] = true;
-    for symbol in pattern {
-        let mut next = vec![false; name.len() + 1];
-        next[0] = reach[0] && symbol == '*';
-        for i in 1..=name.len() {
-            next[i] = match symbol {
-                '*' => reach[i] || next[i - 1],
-                '?' => reach[i - 1],
-                other => reach[i - 1] && other == name[i - 1],
-            };
-        }
-        reach = next;
-    }
-    reach[name.len()]
-}
-
 /// 返回 `ssh` 配置 `text` 中关键字为 `keyword`（小写）的各行的参数，按出现的顺序。
 fn arguments(text: &str, keyword: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for line in text.lines() {
+    for line in text.trim_start_matches('\u{feff}').lines() {
         // 关键字与参数之间是空白，或一个 `=`（两侧可有空白）。
         let line = line.trim();
         let split = line.find(|c: char| c.is_whitespace() || c == '=');
@@ -380,6 +358,7 @@ fn arguments(text: &str, keyword: &str) -> Vec<String> {
         });
         found.extend(
             words
+                .take_while(|word| !word.starts_with('#'))
                 .map(|word| word.trim_matches('"'))
                 .filter(|word| !word.is_empty())
                 .map(str::to_owned),
@@ -487,6 +466,22 @@ enum Signal {
 /// 连接状况变化的通知。
 type Notify = Arc<dyn Fn(Signal) + Send + Sync>;
 
+/// Windows OpenSSH 通过窄字符环境变量读取 `SSH_ASKPASS`，安装目录中的中文可能丢失。
+/// 只给这个 ssh 子进程设置工作目录，程序名显式带当前目录，避免从 PATH 启动同名程序。
+#[cfg(any(windows, test))]
+fn windows_askpass(command: &mut Command, program: &Path) {
+    if let (Some(dir), Some(name)) = (program.parent(), program.file_name())
+        && !dir.as_os_str().as_encoded_bytes().is_ascii()
+        && name.as_encoded_bytes().is_ascii()
+    {
+        command
+            .current_dir(dir)
+            .env("SSH_ASKPASS", Path::new(".").join(name));
+    } else {
+        command.env("SSH_ASKPASS", program);
+    }
+}
+
 /// 建立到 `target` 的连接并登记。`ssh` 的输入请求交给 `login` 中的端点，没有时不允许它提问，其中的
 /// 标志是 `Passwords::filled`。连接状况变化时调用 `notify`。
 #[allow(clippy::too_many_arguments)]
@@ -522,9 +517,10 @@ fn connect(
     };
     let prepare = |mut command: Command| {
         if let Some(askpass) = &askpass {
+            #[cfg(windows)]
+            windows_askpass(&mut command, &askpass.program);
             // `SSH_ASKPASS_REQUIRE` 使 `ssh` 不依赖控制终端。
             command
-                .env("SSH_ASKPASS", &askpass.program)
                 .env("SSH_ASKPASS_REQUIRE", "force")
                 .env(ASKPASS_ENDPOINT, &askpass.endpoint);
             remote::set_askpass_display(&mut command);
@@ -661,6 +657,9 @@ fn login_error(error: &str) -> Option<&str> {
     let mut key_error = None;
     let mut denied = None;
     for line in diagnostic_lines(error) {
+        if line == "hostname contains invalid characters" {
+            return Some(t!("workspace-remote-host-characters"));
+        }
         if line.starts_with("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED") {
             return Some(t!("workspace-remote-host-key-changed"));
         }

@@ -281,6 +281,7 @@ workspace-remote-dialog-starting = 正在启动服务程序…
 workspace-remote-dialog-invalid-host = 主机名无效
 workspace-remote-dialog-invalid-port = 端口无效
 workspace-remote-connection-failed = SSH 连接失败
+workspace-remote-host-characters = SSH 客户端不接受此主机名。请在 SSH 配置中为该主机的 Host 行添加英文别名，再用别名连接。
 workspace-remote-key-permissions = 私钥文件权限过宽，SSH 已忽略该密钥。
 workspace-remote-publickey-failed = 公钥认证失败，请检查用户名和密钥。
 workspace-remote-auth-failed = SSH 身份验证失败。

@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::app::PICKER_ROW;
+use crate::app::diff::SelectUnit;
 use crate::app::scroll::{ScrollTarget, set_scroll_line};
 
 impl App {
@@ -239,7 +240,7 @@ impl App {
             Drag::Picture { at } => self.drag_picture(x, y, at),
             Drag::TerminalSelect | Drag::TerminalMouse(_) => self.terminal_mouse_drag(x, y),
             Drag::None if self.terminal_group_focused_at(x, y) => self.terminal_mouse_hover(x, y),
-            Drag::Select { by_word, origin } => self.drag_select(x, y, by_word, origin),
+            Drag::Select { unit, origin, add } => self.drag_select(x, y, unit, origin, add),
             Drag::SelectSwitch {
                 origin,
                 units,
@@ -257,17 +258,18 @@ impl App {
                     if shift || Self::alt_drag_selects_columns() {
                         self.select_columns(origin, Some((x, y)));
                     } else if self.toggle_cursor(pos) {
-                        let unit = crate::app::diff::SelectUnit::Char;
+                        let unit = SelectUnit::Char;
                         let origin = (pos, pos);
-                        self.start_text_drag(Drag::AddSelect { unit, origin });
-                        self.drag_add_selection(x, y, unit, origin);
+                        self.start_text_drag(Drag::Select {
+                            unit,
+                            origin,
+                            add: true,
+                        });
+                        self.drag_select(x, y, unit, origin, true);
                     } else {
                         self.end_pointer_drag();
                     }
                 }
-            }
-            Drag::AddSelect { unit, origin } => {
-                self.drag_add_selection(x, y, unit, origin);
             }
             Drag::MoveText { press, at, .. } => self.drag_text(x, y, press, at),
             Drag::DiffSelect { unit, origin, add } => {
@@ -839,7 +841,7 @@ impl App {
         if held {
             self.drag_columns(x, y, units);
         } else {
-            self.drag_select(x, y, false, (origin, origin));
+            self.drag_select(x, y, SelectUnit::Char, (origin, origin), false);
         }
     }
 
@@ -874,24 +876,23 @@ impl App {
     }
 
     /// 处理拖选：鼠标拖到编辑区上下边缘之外时自动滚动。
-    ///
-    /// `by_word` 为 `true` 时按词扩展选区；`origin` 为拖选起始范围的起点和终点（字符偏移）。
-    fn drag_select(&mut self, x: f32, y: f32, by_word: bool, origin: (usize, usize)) {
+    fn drag_select(&mut self, x: f32, y: f32, unit: SelectUnit, origin: (usize, usize), add: bool) {
         let t = self.layout.text;
         let scrolled = self.scroll_while_dragging(Some(x), y);
 
-        if let Some(pos) = self.pos_at(
+        if let Some(pos) = self.text_hit(
             x.clamp(t.x, t.right()),
             y.clamp(t.y, (t.bottom() - 1.0).max(t.y)),
+            unit == SelectUnit::Word,
         ) && let Some(doc) = self.editor.active_mut()
         {
-            doc.selection = if !by_word {
-                Selection::new(origin.0, pos)
-            } else if pos < origin.0 {
-                Selection::new(origin.1, movement::word_at(doc.text(), pos).0)
+            let (anchor, head) = unit.extend(doc.text(), origin, pos);
+            let selection = Selection::new(anchor, head);
+            if add {
+                doc.set_primary(selection);
             } else {
-                Selection::new(origin.0, movement::word_at(doc.text(), pos).1)
-            };
+                doc.selection = selection;
+            }
         }
 
         // 只有拖出边缘并随之滚动时，才需要重新计算横向可滚动的范围

@@ -263,12 +263,23 @@ static IDENTITIES: Mutex<Option<HashMap<Target, String>>> = Mutex::new(None);
 /// 登记连接 `target` 时使用的密钥文件 `key`（`ssh -i`）；`None` 或空的路径去掉登记，由用户的
 /// `ssh` 配置和 agent 决定。此后为该目标构造的 `ssh` 命令都带上它。
 ///
-/// 路径原样交给 `ssh`，其中开头的 `~` 由 `ssh` 展开；这里不读取文件。
+/// 相对路径以输入时的工作目录为准，避免启动 askpass 或终端时切换目录后选错文件。
+/// 开头的 `~` 仍由 `ssh` 展开。这里不读取文件。
 pub fn set_identity(target: &Target, key: Option<&str>) {
+    let key = key.filter(|key| !key.is_empty()).map(|key| {
+        if !key.starts_with('~')
+            && Path::new(key).is_relative()
+            && let Ok(path) = std::path::absolute(key)
+            && let Ok(absolute) = path.into_os_string().into_string()
+        {
+            return absolute;
+        }
+        key.to_owned()
+    });
     let mut keys = IDENTITIES.lock().unwrap_or_else(PoisonError::into_inner);
     let keys = keys.get_or_insert_default();
-    match key.filter(|key| !key.is_empty()) {
-        Some(key) => keys.insert(target.clone(), key.to_owned()),
+    match key {
+        Some(key) => keys.insert(target.clone(), key),
         None => keys.remove(target),
     };
 }

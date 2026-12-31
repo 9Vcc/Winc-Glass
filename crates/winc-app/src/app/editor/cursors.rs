@@ -133,32 +133,6 @@ impl App {
         winc_keymap::current_preset() == winc_keymap::Preset::Idea
     }
 
-    /// `⌥` 拖动：从按下时选中的 `origin`（起点，终点）按 `unit` 选到鼠标所在处，作为新增的选区，
-    /// 其余选区不变。
-    pub(in crate::app) fn drag_add_selection(
-        &mut self,
-        x: f32,
-        y: f32,
-        unit: SelectUnit,
-        origin: (usize, usize),
-    ) {
-        let t = self.layout.text;
-        let scrolled = self.scroll_while_dragging(Some(x), y);
-        if let Some(pos) = self.pos_at(
-            x.clamp(t.x, t.right()),
-            y.clamp(t.y, (t.bottom() - 1.0).max(t.y)),
-        ) && let Some(doc) = self.editor.active_mut()
-        {
-            let (anchor, head) = unit.extend(doc.text(), origin, pos);
-            doc.set_primary(Selection::new(anchor, head));
-        }
-        if scrolled {
-            self.clamp_scroll();
-        }
-        self.reset_blink();
-        self.request_redraw();
-    }
-
     /// 只保留主光标（`Esc`）；只有一个光标或改动卡片打开时不处理，返回 `false`，按键交给编辑区。
     pub(in crate::app) fn remove_secondary_cursors(&mut self) -> bool {
         if self.git.changes.popup.is_some() {
@@ -193,7 +167,11 @@ impl App {
         let origin = unit.around(doc.text(), pos);
         doc.add_selection(Selection::new(origin.0, origin.1));
         self.cursors_changed();
-        self.start_text_drag(Drag::AddSelect { unit, origin });
+        self.start_text_drag(Drag::Select {
+            unit,
+            origin,
+            add: true,
+        });
     }
 
     /// 返回窗口坐标 (`x`, `y`)（逻辑像素）处的（行，显示列），用于列选择。

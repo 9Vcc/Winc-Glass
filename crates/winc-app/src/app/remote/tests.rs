@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn windows_askpass_keeps_the_program_and_relative_key_on_their_original_paths() {
+    let program = Path::new("D:/软件/Winc/winc portable.exe");
+    let target = Target::new("askpass-relative-key").unwrap();
+    let key = "keys/id_ed25519";
+    remote::set_identity(&target, Some(key));
+    let mut command = remote::ssh_command(&target, "server", remote::Ssh::default());
+    remote::set_identity(&target, None);
+    windows_askpass(&mut command, program);
+    let identity = command
+        .get_args()
+        .skip_while(|arg| *arg != "-i")
+        .nth(1)
+        .unwrap();
+    assert_eq!(Path::new(identity), std::path::absolute(key).unwrap());
+    let helper = command
+        .get_envs()
+        .find_map(|(key, value)| value.filter(|_| key == "SSH_ASKPASS"))
+        .unwrap();
+    assert!(helper.as_encoded_bytes().is_ascii());
+    assert!(Path::new(helper).starts_with("."));
+    assert_eq!(command.get_current_dir().unwrap().join(helper), program);
+}
+
+#[test]
 fn ssh_warnings_take_precedence_over_the_final_authentication_error() {
     let denied = "user@host: Permission denied (publickey).";
     let warning = format!(
@@ -22,6 +46,10 @@ fn ssh_warnings_take_precedence_over_the_final_authentication_error() {
     );
     let other = "user@host: Connection closed";
     assert!(login_error(denied).is_some());
+    assert_eq!(
+        connection_summary("hostname contains invalid characters\r\n"),
+        t!("workspace-remote-host-characters")
+    );
     assert!(login_error(other).is_none());
 }
 
@@ -154,7 +182,7 @@ fn destinations_split_into_a_host_and_a_folder() {
 
 #[test]
 fn hosts_come_from_the_host_lines_of_the_ssh_configuration() {
-    let config = "\
+    let config = "\u{feff}Host 72服务器 阿里云 # 生产环境
 # comment
 Host devbox
   HostName 10.0.0.5
@@ -169,7 +197,15 @@ Include extra
 Host -oProxyCommand=x a;b
 ";
     // 通配和取反的规则、重复的名字、不能作为 `ssh` 主机参数的名字都不列出。
-    assert_eq!(config_hosts(config), ["devbox", "staging", "prod"]);
+    assert_eq!(
+        config_hosts(config),
+        ["72服务器", "阿里云", "devbox", "staging", "prod"]
+    );
+    let (host, folder) = parse_destination("me@阿里云:2222:/srv").unwrap();
+    assert_eq!(
+        (&*host.host(), host.port(), folder),
+        ("me@阿里云", Some(2222), "/srv")
+    );
     assert!(config_hosts("").is_empty());
     // `Include` 的参数和通配的文件名。
     let config = "Include config.d/* \"~/My Hosts/extra\"\ninclude=one\nHost x\n";
@@ -177,9 +213,6 @@ Host -oProxyCommand=x a;b
         arguments(config, "include"),
         ["config.d/*", "~/My Hosts/extra", "one"]
     );
-    assert!(wild("*.conf", "work.conf") && wild("*", "anything") && wild("a?c", "abc"));
-    assert!(!wild("*.conf", "work.conf.bak") && !wild("a?c", "ac") && !wild("", "x"));
-    assert!(wild("", "") && wild("**", ""));
 }
 
 /// 经真实的 `ssh` 连接并取得主目录：需要环境变量 `WINC_TEST_SSH_TARGET`（免输入即可登录的

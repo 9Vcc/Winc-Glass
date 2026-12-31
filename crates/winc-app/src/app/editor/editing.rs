@@ -484,7 +484,8 @@ impl App {
         self.text_hit(x, y, true)
     }
 
-    fn text_hit(&self, x: f32, y: f32, under: bool) -> Option<usize> {
+    /// 按词选取和跳转需要指针下的字符，按字选取需要最近的插入点。两者在折行处不同。
+    pub(in crate::app) fn text_hit(&self, x: f32, y: f32, under: bool) -> Option<usize> {
         let doc = self.editor.active()?;
         let t = self.layout.text;
         let row = (f64::from((y - t.y) / self.fonts.line_height) + doc.scroll_line)
@@ -502,12 +503,11 @@ impl App {
         if !self.hits.bidi.is_empty() {
             let (line, part) = doc.line_and_part(row);
             if let Some(hit) = self.hits.bidi_hit(doc, line, part) {
-                let col = if under {
-                    hit.layout.col_under(units)
+                let pos = if under {
+                    (hit.start + hit.layout.col_under(units)).min(hit.last)
                 } else {
-                    hit.layout.col_at(units)
+                    hit.start + hit.layout.col_at(units)
                 };
-                let pos = (hit.start + col).min(hit.last);
                 return Some(winc_core::movement::snap_to_grapheme(doc.text(), pos));
             }
         }

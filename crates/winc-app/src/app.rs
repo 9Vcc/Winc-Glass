@@ -629,12 +629,11 @@ enum Drag {
         from: (f32, f32),
         rect: Rect,
     },
-    /// 拖选文字。
-    ///
-    /// `by_word` 表示双击后按词扩展；`origin` 是起点（按词时是起始词的范围）。
+    /// 从按下时的 `origin` 按 `unit` 扩展选区。`add` 表示 ⌥ 拖选，保留其余选区。
     Select {
-        by_word: bool,
+        unit: diff::SelectUnit,
         origin: (usize, usize),
+        add: bool,
     },
     /// 无修饰键的单击拖选：按住 `⇧⌥`（IDEA 方案中也可以只按 `⌥`）时改为从按下处框选一列，松开后
     /// 回到普通拖选。
@@ -661,11 +660,6 @@ enum Drag {
         origin: (f32, f32),
         pos: usize,
         shift: bool,
-    },
-    /// `⌥` 拖动：添加一个选区，按 `unit` 扩展，`origin` 是按下时选中的范围（字符偏移）。
-    AddSelect {
-        unit: diff::SelectUnit,
-        origin: (usize, usize),
     },
     /// 在选中的文字上按下（见 `App::press_on_selection`）：`press` 是按下处的窗口坐标，`at` 是
     /// 没有拖动就松开时放置光标的位置（字符偏移），`moving` 表示已越过阈值、正在拖动文字。
@@ -900,7 +894,6 @@ impl Drag {
                 | Drag::SelectLine { .. }
                 | Drag::Columns { .. }
                 | Drag::AltClick { .. }
-                | Drag::AddSelect { .. }
                 | Drag::MoveText { .. }
         )
     }
