@@ -37,9 +37,10 @@ const RECENT_BRANCHES: usize = 5;
 pub(in crate::app::git) const SCATTERED: u32 = 1000;
 
 /// 分支、位置选择器从哪里展开。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum GitAnchor {
     /// 提交视图的分支行下方。
+    #[default]
     Branch,
     /// 提交视图的位置行下方。
     Location,

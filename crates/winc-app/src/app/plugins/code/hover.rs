@@ -13,8 +13,8 @@ use super::*;
 /// 请求的方法名。
 const METHOD: &str = "winc/hover";
 
-/// 解读应答正文 `body`，没有给出内容时返回 `None`。
-fn parse_reply(body: &str) -> Result<Option<Vec<Markup>>, String> {
+/// 解读应答正文 `body`，插件明确回复 `null` 时保留当前说明。
+fn parse_reply(body: &str) -> Result<Vec<Markup>, String> {
     let bad = || t!("plugin-log-code-hover-bad-reply").to_owned();
     if body.len() > MAX_REPLY {
         return Err(t!("plugin-log-code-completion-too-large").to_owned());
@@ -24,10 +24,10 @@ fn parse_reply(body: &str) -> Result<Option<Vec<Markup>>, String> {
         let reason = error.get("message").and_then(Json::as_str).unwrap_or("");
         return Err(clip(reason, messages::MAX_TEXT));
     }
-    let result = match message.get("result") {
-        None | Some(Json::Null) => return Ok(None),
-        Some(result) => result,
-    };
+    let result = message.get("result").ok_or_else(bad)?;
+    if matches!(result, Json::Null) {
+        return Ok(Vec::new());
+    }
     let contents = (result.get("contents").and_then(Json::as_array)).ok_or_else(bad)?;
     let item = |item: &Json| {
         let kind = match item.get("kind")?.as_str()? {
@@ -38,8 +38,11 @@ fn parse_reply(body: &str) -> Result<Option<Vec<Markup>>, String> {
         let value = item.get("value")?.as_str()?.to_owned();
         Some(Markup { kind, value })
     };
-    let contents = contents.iter().map(item).collect::<Option<_>>();
-    contents.map(Some).ok_or_else(bad)
+    contents
+        .iter()
+        .map(item)
+        .collect::<Option<_>>()
+        .ok_or_else(bad)
 }
 
 /// 发给插件的一段说明 `item`。指定语言的源码写成 Markdown 代码块。
@@ -64,22 +67,18 @@ fn brief(item: &Markup) -> Json {
 
 impl App {
     /// 转换文档 `doc` 的说明、且正在跟踪它的插件，按插件标识排序。
-    pub(in crate::app) fn code_hover_providers(&self, doc: &Document) -> Vec<(Arc<str>, u64)> {
-        let Some(plugins) = self.plugins.as_ref() else {
-            return Vec::new();
-        };
+    pub(in crate::app) fn code_hover_providers(
+        &self,
+        doc: &Document,
+    ) -> impl Iterator<Item = (&str, u64)> {
         let language = doc.highlighter.language().id;
-        (plugins.active.code.iter())
-            .filter(|(_, spec)| {
+        self.document_plugins(doc)
+            .filter(move |(_, spec, _)| {
                 spec.hover
                     .iter()
                     .any(|each| each == "*" || each == language)
             })
-            .filter_map(|(name, _)| {
-                let generation = self.code_document_generation(name, doc)?;
-                Some((Arc::from(name.as_str()), generation))
-            })
-            .collect()
+            .map(|(name, _, generation)| (name, generation))
     }
 
     /// 请插件 `plugin` 转换文档 `id` 中字符位置 `at` 处的说明 `contents`，返回插件进程的启动序号
@@ -126,7 +125,7 @@ impl App {
             );
             self.code_log(plugin, &line);
         }
-        self.lsp_hover_transformed(i, outcome.ok().flatten());
+        self.lsp_hover_transformed(i, outcome.ok());
         true
     }
 }

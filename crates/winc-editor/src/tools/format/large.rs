@@ -2,6 +2,42 @@
 
 use super::*;
 
+impl Document {
+    /// 当前大文件是否允许仅因「超长行」只读而被内置流式格式化器改写。
+    fn large_format_allowed(&self) -> bool {
+        self.is_overlong_large_only() || self.readonly_reason().is_none()
+    }
+
+    /// 是否支持流式格式化当前大文档（含仅因超长行只读打开的单行大文件）。
+    pub fn can_format_large(&self) -> bool {
+        matches!(&self.text, Content::Large(large) if large.is_utf8())
+            && self.large_format_allowed()
+    }
+
+    /// 返回要交给内置流式格式化器的大文件内容（深拷贝文件句柄和片段表）。
+    ///
+    /// 允许仅因「存在超长行」而只读打开的 UTF-8 大文件（如单行压缩 JSON）直接格式化，格式化
+    /// 换行后自动恢复可编辑；其他只读原因（用户锁定、二进制、非 UTF-8 等）仍拒绝。
+    ///
+    /// # Errors
+    ///
+    /// 文档不可格式化、不是 UTF-8 大文件或复制文件句柄失败时返回原因。
+    pub fn large_format_source(&self) -> Result<LargeText, String> {
+        if !self.large_format_allowed()
+            && let Some(reason) = self.readonly_reason()
+        {
+            return Err(reason.to_owned());
+        }
+        match &self.text {
+            Content::Large(large) if large.is_utf8() => {
+                large.try_clone().map_err(|e| e.to_string())
+            }
+            Content::Large(_) => Err(t!("editor-readonly-not-utf8").to_owned()),
+            Content::Rope(_) => Err(t!("format-file-too-large").to_owned()),
+        }
+    }
+}
+
 impl Formatter {
     /// 以流式 I/O 运行外部格式化工具处理大文件（> 16 MiB），不把全文载入内存，也不受 64 MiB
     /// `MAX_OUTPUT` 缓冲上限约束。

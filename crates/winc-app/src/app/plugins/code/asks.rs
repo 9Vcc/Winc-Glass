@@ -133,9 +133,8 @@ pub(crate) struct PluginPick {
 }
 
 /// `winc/chooseFile` 的应答。
-fn files_result(paths: &[String]) -> Json {
-    let list = paths.iter().cloned().map(Json::String).collect();
-    Json::object([("paths", Json::Array(list))])
+fn files_result(paths: Vec<Json>) -> Json {
+    Json::object([("paths", Json::Array(paths))])
 }
 
 /// 读取 `params` 中的可选文字 `key`，控制字符换成空格并截取前 `max` 个字符。
@@ -335,7 +334,7 @@ impl App {
                     multiple: request.multiple,
                 };
                 if !self.pick_files(ask) {
-                    self.code_answer_ask(plugin, token, files_result(&[]));
+                    self.code_answer_ask(plugin, token, files_result(Vec::new()));
                 }
             }
         }
@@ -495,9 +494,9 @@ impl App {
             Vec::new()
         } else {
             self.code_interacted(&ask.plugin);
-            self.code_grant_files(&ask.plugin, &paths)
+            self.code_grant_files(&ask.plugin, paths)
         };
-        self.code_answer_ask(&ask.plugin, ask.token, files_result(&paths));
+        self.code_answer_ask(&ask.plugin, ask.token, files_result(paths));
     }
 
     /// 以 `result` 应答插件 `plugin` 序号为 `token` 的请求。请求已应答过或进程已停止时不做什么。

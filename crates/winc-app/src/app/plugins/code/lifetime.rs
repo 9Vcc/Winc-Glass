@@ -304,6 +304,7 @@ impl App {
         } else if repaint {
             self.request_redraw();
         }
+        self.forget_plugin_hover(Some(generation));
         self.fail_plugin_formats(plugin);
         self.clear_plugin_problem_sources(problems.as_slice());
         self.code_terminals_stop(terminals);
@@ -368,6 +369,7 @@ impl App {
         plugins.timers = Default::default();
         self.preview.pages = Default::default();
         self.editor.watch_plugin_documents(false);
+        self.forget_plugin_hover(None);
         for id in plugins_stopped {
             self.fail_plugin_formats(&id);
         }

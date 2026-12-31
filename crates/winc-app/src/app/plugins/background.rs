@@ -32,8 +32,10 @@ pub(in crate::app) enum Destination {
     NewDocument(Option<String>, Option<Split>),
     Clipboard,
     Open {
+        path: PathBuf,
         base: PathBuf,
-        relative: String,
+        /// 绝对路径同时位于基准目录和工作目录内时，解析链接后可按任一目录核对。
+        working: Option<PathBuf>,
     },
     /// 打开输出所指的文件夹，值是命令的工作目录。
     OpenFolder(PathBuf),
@@ -169,7 +171,7 @@ impl Destination {
     pub(in crate::app) fn from_command(
         output: &CommandOutput,
         (doc, active): (Option<&winc_editor::Document>, Option<DocumentId>),
-        (base, dir): (&Path, &Path),
+        (folder, dir): (&Path, PathBuf),
         expand: impl FnOnce(&str) -> Option<String>,
     ) -> Result<Self, &'static str> {
         let edit = |doc: Option<&winc_editor::Document>| {
@@ -232,16 +234,10 @@ impl Destination {
                 Self::NewDocument(language.clone(), *split)
             }
             CommandOutput::Clipboard => Self::Clipboard,
-            CommandOutput::OpenFolder => Self::OpenFolder(dir.to_path_buf()),
-            CommandOutput::Open { path } => {
-                let relative = expand(path)
-                    .filter(|path| winc_config::plugin::relative_path(path).is_some())
-                    .ok_or(t!("settings-plugin-command-output-path"))?;
-                Self::Open {
-                    base: base.to_path_buf(),
-                    relative,
-                }
-            }
+            CommandOutput::OpenFolder => Self::OpenFolder(dir),
+            CommandOutput::Open { path } => expand(path)
+                .and_then(|path| open::destination(folder, dir, path))
+                .ok_or(t!("settings-plugin-command-output-path"))?,
             CommandOutput::ReplaceSelection
             | CommandOutput::ReplaceSelectionAndKeep
             | CommandOutput::Insert
@@ -286,7 +282,11 @@ impl Destination {
                 text,
             },
             Self::Clipboard => Effect::Clipboard(text),
-            Self::Open { base, relative } => Effect::Open(open::OutputFile::read(&base, &relative)),
+            Self::Open {
+                path,
+                base,
+                working,
+            } => Effect::Open(open::OutputFile::read(path, &base, working.as_deref())),
             Self::OpenFolder(dir) => Effect::OpenFolder(open::output_folder(&dir, &text, mask)),
         }
     }

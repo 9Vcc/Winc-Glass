@@ -80,10 +80,9 @@ impl App {
         let (entry, background) =
             (self.prepare_plugin_run(&command, target, &BTreeMap::new(), false)).ok()?;
         let background = background?;
-        let Destination::Open { base, relative } = background.destination else {
+        let Destination::Open { path: pdf, .. } = background.destination else {
             return None;
         };
-        let pdf = winc_backend::join(&base, &relative);
         let dir = entry.working_directory();
         let program = background
             .program

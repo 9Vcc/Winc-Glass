@@ -60,6 +60,9 @@ pub(super) struct HoverState {
 /// 代码框的诊断在应答中的来源编号，不与服务器的编号重复。
 const NOTES: u64 = u64::MAX;
 
+/// 插件在服务器都没有说明时自行给出的说明在应答中的来源编号，不与服务器的编号重复。
+const OFFERED: u64 = u64::MAX - 1;
+
 /// 一次服务器运行在当前查询中的应答。
 #[derive(Default)]
 struct Answer {
@@ -67,19 +70,26 @@ struct Answer {
     display: usize,
     /// 尚未应答时为 `None`，空应答为没有行的列表。
     lines: Option<Vec<HoverLine>>,
+    /// 服务器是否以错误应答，之后悬停到同一位置时重新查询。
+    failed: bool,
     /// 保留限长后的原文，以便插件启停后重新转换。
     contents: Vec<Markup>,
     /// 最近一次转换的插件标识和进程启动序号。尚未转换或转换被打断时为 `None`。
     providers: Option<Vec<(Arc<str>, u64)>>,
     /// 当前正在等待的插件请求。
     asked: Option<plugin::Asked>,
-    /// 插件转换后的行，代替 `lines` 显示。
-    shown: Option<Vec<HoverLine>>,
+    /// 给出当前说明的插件进程启动序号及其显示的行。
+    shown: Option<(u64, Vec<HoverLine>)>,
     /// 该应答在合并后的行列表中的结束位置，不含此位置。
     end: usize,
 }
 
 impl HoverState {
+    /// 插件自行提供的说明在所有服务器的应答之后。
+    fn has_offer(&self) -> bool {
+        self.answers.last().is_some_and(|a| a.wake == OFFERED)
+    }
+
     /// 只显示每段文字的第一份应答，保留重复项供前面的服务器退出后使用。
     fn merge(&mut self) {
         self.lines.clear();
@@ -87,11 +97,13 @@ impl HoverState {
             let (earlier, rest) = self.answers.split_at_mut(i);
             let answer = &mut rest[0];
             if let Some(lines) = &answer.lines
-                && !lines.is_empty()
-                && !earlier
-                    .iter()
-                    .filter_map(|a| a.lines.as_ref())
-                    .any(|other| other == lines)
+                && let shown = answer.shown.as_ref().map_or(lines, |(_, shown)| shown)
+                && !shown.is_empty()
+                && (lines.is_empty()
+                    || !earlier
+                        .iter()
+                        .filter_map(|a| a.lines.as_ref())
+                        .any(|other| other == lines))
             {
                 if self.lines.is_empty()
                     && let Some((_, _, _, display)) = &mut self.cached
@@ -105,8 +117,7 @@ impl HoverState {
                 {
                     self.lines.push(HoverLine::rule());
                 }
-                let lines = answer.shown.as_ref().unwrap_or(lines);
-                self.lines.extend_from_slice(lines);
+                self.lines.extend_from_slice(shown);
             }
             answer.end = self.lines.len();
         }
@@ -307,7 +318,8 @@ impl App {
             let at = name_range(doc, head).map_or(head, |name| name.start);
             return self.request_hover(doc.id, at, None, head);
         }
-        if let Some((at, _)) = self.name_span().filter(|_| self.lsp_any(|caps| caps.hover))
+        if let Some((at, _)) =
+            (self.name_span()).filter(|_| self.lsp_any(|caps| caps.hover) || self.hover_offered())
             && let Some(doc) = self.editor.active()
         {
             self.request_hover(doc.id, at, None, at);
@@ -337,6 +349,16 @@ impl App {
     /// 指针在诊断卡片或说明卡片上时保留已有的说明，不重新查询：说明与诊断合并在诊断卡片中
     /// 显示，移入卡片后可以滚动和选择其中的文字。
     pub(super) fn lsp_hover_tick(&mut self, now: Instant, hover: bool) -> Option<Instant> {
+        let hover = hover || self.lsp.boxes.shown() || self.hover_offered();
+        if !hover {
+            // 最后一个提供说明的插件退出后，指针不再触发查询，也要收起它留下的卡片。
+            if self.lsp.hover.anchor.is_some() && self.lsp.hover.has_offer() {
+                self.dismiss_lsp_hover();
+            }
+            if self.config.preview_images_on_hover != Some(true) {
+                return None;
+            }
+        }
         if matches!(self.pointer.hover, crate::app::Hover::LspDiagnostic(_))
             && self.lsp_in_pointer_card()
         {
@@ -515,7 +537,8 @@ impl App {
             at,
             word,
         };
-        if self.lsp.hover.anchor == Some(anchor) {
+        let offered = self.code_hover_providers(doc).next().is_some();
+        if self.lsp.hover.anchor == Some(anchor) && self.lsp.hover.has_offer() == offered {
             self.ask_hover_plugins();
             return;
         }
@@ -529,7 +552,9 @@ impl App {
         let answers = &self.lsp.hover.answers;
         if !answers.is_empty()
             && answers.iter().all(|a| a.lines.is_some())
-            && servers().eq(answers.iter().map(|a| a.wake))
+            && servers()
+                .chain(offered.then_some(OFFERED))
+                .eq(answers.iter().map(|a| a.wake))
             && self.lsp.hover.cached.is_some_and(|(doc, revision, at, _)| {
                 (doc, revision, at) == (anchor.doc, anchor.revision, anchor.at)
             })
@@ -552,7 +577,13 @@ impl App {
             display: at,
             ..Answer::default()
         });
-        let answers = notes.into_iter().chain(servers).collect();
+        let offer = offered.then(|| Answer {
+            wake: OFFERED,
+            display: at,
+            lines: Some(Vec::new()),
+            ..Answer::default()
+        });
+        let answers = notes.into_iter().chain(servers).chain(offer).collect();
         if self.request_lsp_in(id, Feature::Hover, move |doc, caps| {
             if !caps.hover {
                 return None;
@@ -560,6 +591,7 @@ impl App {
             let position = caps.encoding.position(doc.text().rope()?, at)?;
             Some(Request::Hover(position))
         }) || noted
+            || offered
         {
             let state = &mut self.lsp.hover;
             state.anchor = Some(anchor);
@@ -570,6 +602,7 @@ impl App {
             if noted {
                 self.request_redraw();
             }
+            self.ask_hover_plugins();
         }
     }
 
@@ -577,9 +610,7 @@ impl App {
     pub(super) fn forget_detached_hover(&mut self, id: DocumentId) {
         let state = &mut self.lsp.hover;
         let attached = |wake| {
-            self.editor
-                .document(id)
-                .is_some_and(|d| d.lsp_attached_to(wake))
+            (self.editor.document(id)).is_some_and(|d| wake == OFFERED || d.lsp_attached_to(wake))
         };
         if state.command.is_some()
             || state.cached.is_some_and(|(doc, ..)| doc != id)
@@ -600,6 +631,15 @@ impl App {
         }
         for (plugin, call) in cancelled {
             self.code_document_cancel(&plugin, call);
+        }
+    }
+
+    /// 服务器 `wake` 没有给出当前查询的说明，之后不再等待它的应答。
+    pub(super) fn lsp_hover_failed(&mut self, wake: u64) {
+        let answers = &mut self.lsp.hover.answers;
+        if let Some(answer) = answers.iter_mut().find(|a| a.wake == wake) {
+            answer.failed = true;
+            self.ask_hover_plugins();
         }
     }
 
@@ -634,6 +674,7 @@ impl App {
         let empty = lines.iter().all(|line| line.text.trim().is_empty());
         answer.lines = Some(if empty { Vec::new() } else { lines });
         if empty {
+            self.ask_hover_plugins();
             return;
         }
         answer.display = hover
@@ -756,7 +797,9 @@ impl App {
         }
         let doc = self.shown_document(anchor.doc)?;
         if doc.revision != anchor.revision
-            || !(doc.lsp_attached() || self.lsp.hover.command.is_some())
+            || !(doc.lsp_attached()
+                || self.lsp.hover.command.is_some()
+                || self.lsp.hover.has_offer())
             || self.lsp.hover.lines.is_empty()
             || (anchor.word.is_some() && !self.cursor_inside())
         {

@@ -1,4 +1,4 @@
-//! 远端定义预取测试：复用已就绪结果与预读文件、取消清理。
+//! 定义预取测试：复用已就绪结果与预读文件、保留已点击的查询、取消清理。
 
 use std::sync::Arc;
 
@@ -55,6 +55,7 @@ fn prefetched_definition_and_file_open_immediately_on_click() {
         revision,
         from: 14,
         to: 20,
+        quoted_at: None,
     };
     let uri = winc_editor::shell::lsp_uri(&dest).unwrap();
     let range = Range {
@@ -95,6 +96,32 @@ fn prefetched_definition_and_file_open_immediately_on_click() {
     );
 }
 
+/// 点击字符串中的名字后立即松开修饰键，仍接收这次跳转的应答；移到别处后不再接收。
+#[test]
+fn releasing_the_modifier_keeps_a_clicked_definition() {
+    let mut app = App::for_test(Editor::default(), Config::default());
+    app.new_file();
+    app.run(winc_editor::Command::Insert(r#""total-tax""#.into()));
+    let doc = app.editor.active_mut().unwrap();
+    doc.selection = winc_core::Selection::point(8);
+    let key = PrefetchKey {
+        doc: doc.id,
+        revision: doc.revision,
+        from: 7,
+        to: 10,
+        quoted_at: Some(8),
+    };
+    app.lsp.prefetch.target = Some(key);
+    app.lsp.prefetch.state = PrefetchState::Querying { key, promote: None };
+    assert!(app.try_prefetched_definition(false));
+    app.update_definition_prefetch(None);
+    assert!(app.lsp.prefetch.accepts_reply(key));
+
+    app.editor.active_mut().unwrap().selection = winc_core::Selection::point(1);
+    app.update_definition_prefetch(None);
+    assert!(!app.lsp.prefetch.accepts_reply(key));
+}
+
 #[test]
 fn clearing_prefetch_cancels_inflight_read_and_drops_stale_reply() {
     let dir = tempfile::tempdir().unwrap();
@@ -118,6 +145,7 @@ fn clearing_prefetch_cancels_inflight_read_and_drops_stale_reply() {
         revision: 1,
         from: 0,
         to: 4,
+        quoted_at: None,
     };
     app.lsp.prefetch.state = PrefetchState::Ready {
         key,
@@ -129,7 +157,7 @@ fn clearing_prefetch_cancels_inflight_read_and_drops_stale_reply() {
     };
 
     assert!(!progress.is_cancelled());
-    app.clear_definition_prefetch();
+    app.lsp.prefetch.clear();
     assert!(progress.is_cancelled());
     assert!(!app.lsp.prefetch.accepts_reply(key));
 }

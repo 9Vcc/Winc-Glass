@@ -1,6 +1,6 @@
 //! 源代码中的链接：`⌘` 单击（其他平台为 `Ctrl` 单击）、右键菜单和命令打开光标处的网址、
 //! Markdown 链接、维基链接，或引号中指向现有文件的路径；按住修饰键时鼠标下的链接加下划线，
-//! 代码中可以转到定义的名字同样加下划线。
+//! 代码中可以转到定义的名字同样加下划线，字符串中的名字要等语言服务器确认有定义。
 
 use super::*;
 use crate::app::preview::markdown::local_target;
@@ -64,6 +64,8 @@ pub(crate) struct TextLink {
     pub url: Option<String>,
     /// 差异视图中所在的一侧（`LEFT` / `RIGHT`）；普通编辑区中为 `None`。
     pub diff_side: Option<usize>,
+    /// 字符串中指针所指的实际字符位置，供语言服务器确认定义。
+    pub quoted_at: Option<usize>,
 }
 
 impl App {
@@ -103,6 +105,7 @@ impl App {
             to: start + link.cols.end,
             url: Some(url),
             diff_side: None,
+            quoted_at: None,
         })
     }
 
@@ -138,9 +141,9 @@ impl App {
         exists.then_some(link)
     }
 
-    /// 返回代码中位置 `pos` 处可以转到定义的名字；关键字、注释、字符串和数字中的不算。
+    /// 返回代码中位置 `pos` 处可以转到定义的名字，关键字、注释和数字中的不算。
     ///
-    /// 未接入语言服务器时，标记语言只在内嵌的脚本和样式中查找，标签和正文不算。
+    /// 未接入语言服务器时，字符串中的不算，标记语言只在内嵌的脚本和样式中查找，标签和正文不算。
     fn definition_name_at(&self, pos: usize) -> Option<TextLink> {
         let doc = self.editor.active().filter(|doc| doc.shows_text())?;
         let language = doc.highlighter.language();
@@ -162,14 +165,15 @@ impl App {
         }
         let start = pos - col;
         let chars: Vec<char> = doc.text_range(start, start + len)?.chars().collect();
-        let range = navigable_name_range(language, &doc.highlighter, line, &chars, col)?;
-        Some(TextLink {
+        let (range, quoted) = navigable_range(language, &doc.highlighter, line, &chars, col)?;
+        (!quoted || doc.lsp_attached()).then_some(TextLink {
             doc: doc.id,
             revision: doc.revision,
             from: start + range.start,
             to: start + range.end,
             url: None,
             diff_side: None,
+            quoted_at: quoted.then_some(pos),
         })
     }
 
@@ -197,14 +201,15 @@ impl App {
         if chars.len() > LINE_MAX {
             return None;
         }
-        let range = navigable_name_range(language, &text_side.highlighter, line, &chars, col)?;
-        Some(TextLink {
+        let (range, quoted) = navigable_range(language, &text_side.highlighter, line, &chars, col)?;
+        (!quoted).then_some(TextLink {
             doc: doc.id,
             revision: doc.revision,
             from: line_start + range.start,
             to: line_start + range.end,
             url: None,
             diff_side: Some(side),
+            quoted_at: None,
         })
     }
 
@@ -236,9 +241,10 @@ impl App {
         let link = (self.link_modifier())
             .then(|| self.in_hovered_pane(|app| app.link_under_mouse()))
             .flatten();
+        self.update_definition_prefetch(link.as_ref());
+        let link = link.and_then(|link| self.confirmed_link(link));
         if self.pointer.link != link {
             self.pointer.link = link;
-            self.update_definition_prefetch();
             self.update_cursor_icon();
             self.request_redraw();
         }
@@ -269,6 +275,7 @@ impl App {
             to,
             url: None,
             diff_side: None,
+            quoted_at: None,
         })
     }
 
@@ -308,33 +315,46 @@ impl App {
     }
 }
 
-/// 返回第 `line` 行 `col` 列处可跳转到定义的标识符列范围；关键字、注释、字符串和数字不算。
-fn navigable_name_range(
+/// 返回第 `line` 行 `col` 列处可跳转到定义的列范围，以及它是否在字符串中，关键字、注释和数字
+/// 不算。字符串中不属于标识符的字符单独成为一个范围。
+fn navigable_range(
     language: &winc_syntax::Language,
     highlighter: &winc_syntax::Highlighter,
     line: usize,
     chars: &[char],
     col: usize,
-) -> Option<std::ops::Range<usize>> {
-    let range = language.name_range(chars, col)?;
+) -> Option<(std::ops::Range<usize>, bool)> {
     let mut tokens = Vec::new();
     if !highlighter.known_code_tokens(line, &mut tokens) {
         return None;
     }
-    let kind = tokens
-        .iter()
-        .find(|t| (t.start..t.end).contains(&range.start));
-    if kind.is_some_and(|t| {
-        matches!(
-            t.kind,
+    let kind_at = |col: usize| {
+        let token = tokens.iter().find(|t| (t.start..t.end).contains(&col));
+        token.map(|t| t.kind)
+    };
+    if matches!(kind_at(col), Some(TokenKind::String | TokenKind::Escape)) {
+        // 模板表达式按脚本分词，标签名允许的连字符在 `total-tax` 中是减号。
+        let language = if language.tag_indent {
+            winc_syntax::by_id("typescript").unwrap_or(language)
+        } else {
+            language
+        };
+        let range = language
+            .name_range(chars, col)
+            .filter(|name| name.contains(&col))
+            .or_else(|| (!chars.get(col)?.is_whitespace()).then_some(col..col + 1))?;
+        return Some((range, true));
+    }
+    let name = language.name_range(chars, col)?;
+    let skipped = matches!(
+        kind_at(name.start),
+        Some(
             TokenKind::Keyword
                 | TokenKind::Comment
                 | TokenKind::String
                 | TokenKind::Escape
                 | TokenKind::Number
         )
-    }) {
-        return None;
-    }
-    Some(range)
+    );
+    (!skipped).then_some((name, false))
 }

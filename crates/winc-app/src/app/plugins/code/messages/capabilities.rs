@@ -439,7 +439,10 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/submit", "tab version"),
                 ("winc/key", "page tab id key"),
                 ("winc/paste", "page tab id mime data"),
-                ("winc/drop", "page tab id paths folders"),
+                (
+                    "winc/drop",
+                    "page tab id paths folders remote.host remote.path remoteFolders.host remoteFolders.path",
+                ),
                 ("winc/chooseFile", "title extensions multiple paths"),
                 (
                     "winc/applyEdit",
@@ -546,11 +549,12 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/getSecret", "key value"),
                 ("winc/showTerminal", "id"),
                 ("winc/closeTerminal", "id"),
-                ("winc/lspServers", "document servers.name servers.encoding"),
+                (language::SERVERS, "document servers.name servers.encoding"),
                 (
-                    "winc/lspRequest",
+                    language::REQUEST,
                     "document revision method params server result encoding",
                 ),
+                (language::RESTART, "document restarted"),
                 ("winc/runCommand", "command ran"),
                 ("winc/sendKeys", "keys"),
                 (

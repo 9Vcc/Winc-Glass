@@ -197,14 +197,13 @@ impl App {
             .flatten()
     }
 
-    /// 标签打开的本机文件。插件文件页面的路径记在页面上，差异视图指向的文件不参与投递。
+    /// 标签打开的文件。插件文件页面的路径记在页面上，差异视图指向的文件不参与投递。
     fn tab_drop_file(&self, doc: DocumentId) -> Option<&Path> {
         self.editor
             .document(doc)?
             .path
             .as_deref()
             .or_else(|| self.plugin_page_file(doc))
-            .filter(|path| !winc_backend::is_remote(path))
     }
 
     /// 拖出标签栏的 `docs` 在 (`x`, `y`) 松开时接收文件的插件页面和节点。

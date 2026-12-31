@@ -30,7 +30,7 @@ pub(in crate::app) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_se
 pub(super) enum Lane {
     /// 定义和引用共享跳转位置。
     Navigation,
-    /// 远端按住修饰键悬停时的定义预取，不取消显式跳转。
+    /// 按住修饰键悬停时的定义预取，不取消显式跳转。
     PrefetchDefinition,
     /// 查询鼠标或光标处的说明。
     Hover,
@@ -164,7 +164,7 @@ pub(super) enum Feature {
         /// 发起请求时光标所在的名字。
         name: String,
     },
-    /// 远端按住修饰键悬停时预取定义。
+    /// 按住修饰键悬停时预取定义。
     PrefetchDefinition(super::prefetch::PrefetchKey),
     /// 查询代码框中名字的定义。
     BoxDefinition,
@@ -251,6 +251,7 @@ impl Feature {
             }
             | Self::Signature
             | Self::Navigate { .. }
+            | Self::PrefetchDefinition(_)
             | Self::Symbols
             | Self::Folding => Mode::One { retry: true },
             _ => Mode::One { retry: false },
@@ -456,7 +457,7 @@ impl App {
             self.cancel_lsp_rename();
             self.caches.sticky_cache.clear();
             self.outline_source_changed();
-            self.clear_definition_prefetch();
+            self.lsp.prefetch.clear();
         }
     }
 
@@ -489,7 +490,6 @@ impl App {
             highlights |= caps.interactive.highlights;
             None::<()>
         });
-        hover |= self.lsp.boxes.shown();
         if let Some(id) = self.code_box_document() {
             (signature, completion) = (false, false);
             self.lsp_find_in(id, |_, caps| {
@@ -509,9 +509,7 @@ impl App {
             || self.manifest_active()
             || self.completion_plugin_declared()
             || self.lsp.completion.active();
-        let a = (hover || self.config.preview_images_on_hover == Some(true))
-            .then(|| self.lsp_hover_tick(now, hover))
-            .flatten();
+        let a = self.lsp_hover_tick(now, hover);
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion_active
             .then(|| self.lsp_completion_tick(now))
@@ -560,6 +558,15 @@ impl App {
         id: DocumentId,
         mut f: impl FnMut(&ServerKey, &Capabilities) -> Option<R>,
     ) -> Option<R> {
+        self.find_attached_lsp(id, |key, caps, _| f(key, caps))
+    }
+
+    /// 只访问本窗口已向服务器登记的文档，同时提供登记时的 URI。
+    fn find_attached_lsp<R>(
+        &self,
+        id: DocumentId,
+        mut f: impl FnMut(&ServerKey, &Capabilities, &str) -> Option<R>,
+    ) -> Option<R> {
         let hub = self.link.shared.lsp.borrow();
         if !hub.running() {
             return None;
@@ -569,7 +576,7 @@ impl App {
             let server = hub.get(key).filter(|server| !server.stopping)?;
             let sent = self.lsp.sessions.get(key)?.documents.get(&doc.id)?;
             doc.lsp_attached_to(sent.server).then_some(())?;
-            f(key, server.caps.as_deref()?)
+            f(key, server.caps.as_deref()?, &sent.uri)
         })
     }
 
@@ -1211,6 +1218,8 @@ impl App {
             Feature::Hover => {
                 if let Ok(Response::Hover(hover)) = result {
                     self.lsp_hover_result(wake, encoding, hover);
+                } else {
+                    self.lsp_hover_failed(wake);
                 }
             }
 

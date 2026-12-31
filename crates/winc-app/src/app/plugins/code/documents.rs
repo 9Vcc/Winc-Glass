@@ -320,14 +320,37 @@ pub(super) enum Flush {
     Denied,
 }
 
+impl Process {
+    /// 进程仍在运行并跟踪文档的当前实例。
+    pub(super) fn tracks_document(&self, doc: &Document) -> bool {
+        self.running()
+            && self.followed.contains_key(&doc.id)
+            && doc.plugin_attached(self.generation)
+    }
+}
+
 impl App {
-    /// 返回仍在运行且跟踪文档这一实例的插件进程启动序号。
-    pub(super) fn code_document_generation(&self, name: &str, doc: &Document) -> Option<u64> {
-        let process = self.plugins.as_ref()?.code.running.get(name)?;
-        (process.running()
-            && process.followed.contains_key(&doc.id)
-            && doc.plugin_attached(process.generation))
-        .then_some(process.generation)
+    /// 按标识顺序列出正在跟踪文档的插件。悬停和补全只需检查这些进程。
+    pub(super) fn document_plugins(
+        &self,
+        doc: &Document,
+    ) -> impl Iterator<Item = (&str, &CodePlugin, u64)> {
+        self.plugins.iter().flat_map(move |plugins| {
+            plugins
+                .code
+                .running
+                .iter()
+                .filter_map(move |(name, process)| {
+                    if !process.tracks_document(doc) {
+                        return None;
+                    }
+                    Some((
+                        name.as_str(),
+                        plugins.active.code.get(name)?,
+                        process.generation,
+                    ))
+                })
+        })
     }
 
     /// 向插件 `plugin` 发出涉及文档版本 `(document, revision)` 的请求，返回插件进程的启动序号和

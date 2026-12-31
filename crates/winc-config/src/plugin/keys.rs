@@ -294,7 +294,9 @@ pub const ROW_WHEN_FIELDS: &[&str] = &[
 ];
 
 /// 菜单项条目的键。
-pub const MENU_FIELDS: &[&str] = &["command", "where", "title", "icon", "position", "when"];
+pub const MENU_FIELDS: &[&str] = &[
+    "command", "where", "title", "icon", "position", "group", "when",
+];
 
 /// 菜单项 `position` 的取值。
 pub const MENU_POSITIONS: &[&str] = &["start", "end"];

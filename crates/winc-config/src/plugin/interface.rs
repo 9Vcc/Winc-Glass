@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use super::issue::{
-    Expected, Issue, Reason, choice, optional_choice, optional_text, quoted, required,
-    required_choice, text_field, unknown_keys,
+    Expected, Issue, Reason, choice, optional_bool, optional_choice, optional_text, quoted,
+    required, required_choice, text_field, unknown_keys,
 };
 use super::keys::{BUTTON_FIELDS, BUTTON_LOCATIONS, MENU_FIELDS, MENU_LOCATIONS, MENU_POSITIONS};
 use super::scope::Scope;
@@ -117,6 +117,8 @@ pub struct Menu {
     pub icon: Option<&'static str>,
     /// 相对于内置菜单项的位置。
     pub position: MenuPosition,
+    /// 是否与同一插件的其他此类菜单项收在一个子菜单中。
+    pub group: bool,
     /// 显示条件。
     pub when: When,
     /// 条目在清单中的序号，从 0 开始，用于在问题说明中指出条目。
@@ -205,6 +207,7 @@ impl Menu {
             Some("start") => MenuPosition::Start,
             _ => MenuPosition::End,
         };
+        let group = optional_bool(item, "group")?.unwrap_or(false);
         let when = When::parse(item, notes)?;
         when.check_settings(scope.settings)
             .map_err(|issue| issue.at("when"))?;
@@ -214,6 +217,7 @@ impl Menu {
             title,
             icon,
             position,
+            group,
             when,
             entry: 0,
         })

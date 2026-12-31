@@ -1,4 +1,5 @@
-//! 代码插件转换悬停说明：先显示服务器的原文，插件应答后就地替换。卡片收起时取消未应答的请求。
+//! 代码插件转换悬停说明：先显示服务器的原文，插件应答后就地替换。服务器都没有说明时以空内容
+//! 询问插件，由插件自行给出说明。卡片收起时取消未应答的请求。
 
 use super::*;
 
@@ -6,6 +7,8 @@ use super::*;
 pub(super) struct Asked {
     /// 当前插件在应答的插件列表中的位置。
     index: usize,
+    /// 之前有插件未能收到请求或应答，下一次悬停时重新询问。
+    retry: bool,
     /// 插件进程的启动序号与请求序号。
     call: (u64, u64),
     /// 翻译等操作可能需要网络，沿用插件发起语言服务请求的等待上限。
@@ -29,7 +32,22 @@ impl Answer {
     }
 }
 
+impl HoverState {
+    /// 是否每台服务器都已应答且没有说明。
+    fn undescribed(&self) -> bool {
+        self.answers
+            .iter()
+            .filter(|a| a.wake != NOTES && a.wake != OFFERED)
+            .all(|a| a.failed || a.lines.as_ref().is_some_and(Vec::is_empty))
+    }
+}
+
 impl App {
+    /// 是否有插件可以给出当前文档的悬停说明。
+    pub(super) fn hover_offered(&self) -> bool {
+        (self.editor.active()).is_some_and(|doc| self.code_hover_providers(doc).next().is_some())
+    }
+
     /// 悬停位置仍属于当前文档版本时返回该文档。
     fn hover_document(&self) -> Option<&Document> {
         let anchor = self.lsp.hover.anchor?;
@@ -37,20 +55,29 @@ impl App {
             .filter(|d| d.revision == anchor.revision)
     }
 
-    /// 只转换实际显示的说明。重新打开相同位置时，仅在插件启停或上次转换被打断后重新转换。
+    /// 只转换实际显示的说明，服务器都没有说明时请插件给出。重新打开相同位置时，仅在插件启停或
+    /// 上次转换被打断后重新询问。
     pub(super) fn ask_hover_plugins(&mut self) {
         let Some(doc) = self.hover_document() else {
             return;
         };
-        let providers = self.code_hover_providers(doc);
+        let providers: Vec<_> = self
+            .code_hover_providers(doc)
+            .map(|(name, generation)| (Arc::from(name), generation))
+            .collect();
+        let undescribed = self.lsp.hover.undescribed();
         let mut changed = false;
         for i in 0..self.lsp.hover.answers.len() {
             let (earlier, rest) = self.lsp.hover.answers.split_at_mut(i);
             let answer = &mut rest[0];
-            if answer.contents.is_empty()
-                || answer.providers.as_ref() == Some(&providers)
-                || earlier.last().is_some_and(|a| a.end == answer.end)
-            {
+            let hidden = match answer.wake {
+                OFFERED => !undescribed,
+                _ => {
+                    answer.contents.is_empty()
+                        || earlier.last().is_some_and(|a| a.end == answer.end)
+                }
+            };
+            if hidden || answer.providers.as_ref() == Some(&providers) {
                 continue;
             }
             let cancel = answer.cancel();
@@ -61,7 +88,7 @@ impl App {
             }
             if !providers.is_empty() {
                 let input = self.lsp.hover.answers[i].contents.clone();
-                self.ask_next_hover_plugin(i, 0, input);
+                self.ask_next_hover_plugin(i, 0, input, false);
             }
         }
         if changed {
@@ -71,7 +98,13 @@ impl App {
     }
 
     /// 把目前有效的说明交给下一个仍在运行的插件。
-    fn ask_next_hover_plugin(&mut self, i: usize, mut index: usize, input: Vec<Markup>) {
+    fn ask_next_hover_plugin(
+        &mut self,
+        i: usize,
+        mut index: usize,
+        input: Vec<Markup>,
+        mut retry: bool,
+    ) {
         let Some(anchor) = self.lsp.hover.anchor else {
             return;
         };
@@ -88,13 +121,33 @@ impl App {
                     Instant::now() + crate::app::lsp::features::WORKSPACE_REQUEST_TIMEOUT;
                 self.lsp.hover.answers[i].asked = Some(Asked {
                     index,
+                    retry,
                     call,
                     input,
                     deadline,
                 });
                 return;
             }
+            retry = true;
             index += 1;
+        }
+        if retry {
+            self.lsp.hover.answers[i].providers = None;
+        }
+    }
+
+    /// 说明的提供者退出后恢复原文，仍在运行的插件可以重新给出说明。
+    pub(in crate::app) fn forget_plugin_hover(&mut self, generation: Option<u64>) {
+        let hover = &self.lsp.hover;
+        if hover.anchor.is_some()
+            && hover.answers.iter().any(|answer| {
+                answer
+                    .shown
+                    .as_ref()
+                    .is_some_and(|(source, _)| generation.is_none_or(|id| id == *source))
+            })
+        {
+            self.ask_hover_plugins();
         }
     }
 
@@ -158,17 +211,18 @@ impl App {
             self.lsp.hover.answers[i].providers = None;
             return;
         }
+        let retry = asked.retry || contents.is_none();
         let mut input = asked.input;
         if let Some(contents) = contents {
             let lines = markup_lines(&contents);
             if lines.iter().any(|line| !line.text.trim().is_empty()) {
-                self.lsp.hover.answers[i].shown = Some(lines);
+                self.lsp.hover.answers[i].shown = Some((asked.call.0, lines));
                 self.lsp.hover.merge();
                 self.request_redraw();
                 input = clipped(contents);
             }
         }
-        self.ask_next_hover_plugin(i, asked.index + 1, input);
+        self.ask_next_hover_plugin(i, asked.index + 1, input, retry);
     }
 }
 
@@ -176,8 +230,7 @@ impl App {
 mod tests {
     use super::*;
 
-    #[test]
-    fn hover_chain_keeps_the_translation_through_null_and_exit() {
+    fn hover_app(plugins: &[&str]) -> App {
         let mut app = App::for_test(
             winc_editor::Editor::default(),
             winc_config::Config::default(),
@@ -185,10 +238,48 @@ mod tests {
         app.plugins = Some(Box::default());
         app.new_file();
         app.editor.active_mut().unwrap().set_language("short.rs");
-        for plugin in ["acme.a", "acme.b", "acme.c", "acme.d"] {
+        for plugin in plugins {
             app.code_fake_hover(plugin);
         }
+        app.run(winc_editor::Command::Insert("name".into()));
         app.code_tick(Instant::now());
+        app
+    }
+
+    fn reply(app: &mut App, plugin: &str, result: &str) {
+        let id = app.lsp.hover.answers[0].asked.as_ref().unwrap().call.1;
+        app.code_message(
+            plugin,
+            &format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#),
+        );
+    }
+
+    /// 没有语言服务器时，超时后重新悬停仍能得到说明；插件退出后卡片随之收起。
+    #[test]
+    fn plugin_hover_retries_after_timeout_and_closes_on_exit() {
+        let mut app = hover_app(&["acme.a", "acme.b"]);
+        app.show_lsp_hover();
+        let deadline = app.hover_plugin_tick(Instant::now()).unwrap();
+        app.hover_plugin_tick(deadline);
+        reply(&mut app, "acme.b", "null");
+        app.dismiss_lsp_hover();
+        app.show_lsp_hover();
+        reply(
+            &mut app,
+            "acme.a",
+            r#"{"contents":[{"kind":"plaintext","value":"hint"}]}"#,
+        );
+        reply(&mut app, "acme.b", "null");
+        assert!(app.lsp_hover_card().is_some());
+        // 第二个插件仍在运行，不能等所有插件退出后才收起第一个插件的说明。
+        app.code_fake_stop("acme.a");
+        app.lsp_feature_tick(Instant::now());
+        assert!(app.lsp_hover_card().is_none());
+    }
+
+    #[test]
+    fn hover_chain_keeps_the_translation_through_null_and_exit() {
+        let mut app = hover_app(&["acme.a", "acme.b", "acme.c", "acme.d"]);
         let doc = app.editor.active().unwrap();
         app.lsp.hover.anchor = Some(Anchor {
             doc: doc.id,
@@ -208,13 +299,6 @@ mod tests {
         app.lsp.hover.merge();
         app.ask_hover_plugins();
 
-        let reply = |app: &mut App, plugin: &str, result: &str| {
-            let id = app.lsp.hover.answers[0].asked.as_ref().unwrap().call.1;
-            app.code_message(
-                plugin,
-                &format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#),
-            );
-        };
         reply(
             &mut app,
             "acme.a",

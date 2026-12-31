@@ -1426,17 +1426,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
-impl super::TerminalPanel {
-    /// 测试用：返回等待启动的运行配置列表。
-    pub(crate) fn queued_run_configs(&self) -> Vec<&winc_config::RunConfig> {
-        self.run_queue
-            .iter()
-            .map(|start| &start.entry.config)
-            .collect()
-    }
-}
-
 mod code_plugin;
 mod debug;
 mod remote;

@@ -23,11 +23,13 @@ use crate::app::preview::markdown::suggest::{Hit, Kind};
 
 mod cursors;
 mod doc;
+mod imports;
 mod manifest;
 mod plugin;
 mod snippets;
 
 use cursors::{growth, growth_from};
+use imports::naming_imports;
 use plugin::{PluginState, Source};
 
 /// 连续输入后请求补全的等待时间（毫秒，120）。
@@ -336,19 +338,15 @@ impl App {
                         .checked_sub(1)
                         .and_then(|at| doc.text().rope()?.get_char(at));
                     let after = after.map(|ch| ch.to_string());
-                    let trigger = self.typed_find(|_, caps| {
-                        let triggers = &caps.completion.as_ref()?.trigger_characters;
-                        triggers
-                            .iter()
-                            .find(|t| after.as_ref() == Some(*t))
-                            .cloned()
-                    });
-                    let trigger = trigger.or_else(|| {
-                        let typed = after.as_deref()?;
-                        self.code_completion_trigger(doc, typed)
-                            .then(|| typed.to_owned())
-                    });
                     let quote = after.as_deref() == Some("\"") && self.is_manifest(cursor.doc);
+                    let declared = after.as_ref().is_some_and(|c| {
+                        self.typed_any(|caps| {
+                            caps.completion
+                                .as_ref()
+                                .is_some_and(|o| o.trigger_characters.contains(c))
+                        }) || self.code_completion_trigger(doc, c)
+                    });
+                    let trigger = after.filter(|c| declared || naming_imports(self, cursor, c));
                     if trigger.is_some() || quote || cursor.head > cursor.start {
                         let trigger = if let Some(trigger) = trigger {
                             CompletionTrigger::Character(trigger)
@@ -485,19 +483,23 @@ impl App {
         self.lsp.completion.trigger_character = matches!(trigger, CompletionTrigger::Character(_));
         let keep_skip =
             matches!(trigger, CompletionTrigger::Incomplete) && self.lsp.completion.skip_lsp;
+        // 空前缀只询问声明该触发字符的服务器，Python 导入名称时也允许普通查询。
         let char_only = match &trigger {
-            CompletionTrigger::Character(c) if cursor.head == cursor.start => Some(c.clone()),
+            CompletionTrigger::Character(c)
+                if cursor.head == cursor.start && !naming_imports(self, cursor, c) =>
+            {
+                Some(c)
+            }
             _ => None,
         };
         let servers = !keep_skip
             && self.typed_any(|caps| {
-                caps.completion.as_ref().is_some_and(|o| {
-                    char_only
-                        .as_ref()
-                        .is_none_or(|c| o.trigger_characters.contains(c))
-                })
+                caps.completion
+                    .as_ref()
+                    .is_some_and(|o| char_only.is_none_or(|c| o.trigger_characters.contains(c)))
             });
-        self.lsp.completion.skip_lsp = keep_skip || (char_only.is_some() && !servers);
+        let restricted = char_only.is_some();
+        self.lsp.completion.skip_lsp = keep_skip || (restricted && !servers);
         self.ask_completion_plugins(cursor, &trigger, servers);
         if !servers {
             self.lsp.completion.lsp_pending = None;
@@ -519,10 +521,9 @@ impl App {
             let position = caps
                 .encoding
                 .position(doc.text().rope()?, doc.selection.head)?;
-            // 空前缀下仅询问声明了该触发字符的服务器，避免插件触发字符引发全量补全。
             let trigger = match &trigger {
                 CompletionTrigger::Character(c) if !options.trigger_characters.contains(c) => {
-                    if cursor.head == cursor.start {
+                    if restricted {
                         return None;
                     }
                     CompletionTrigger::Invoked

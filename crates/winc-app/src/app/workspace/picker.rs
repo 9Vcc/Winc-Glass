@@ -1344,6 +1344,7 @@ impl Picker {
 }
 
 /// 快速打开面板与位置浮窗的状态：文件索引、查询、结果列表，以及符号、位置、分支等列表模式。
+#[derive(Default)]
 pub struct Picker {
     /// 工作区中各文件的路径与匹配用的索引。
     pub(crate) index: FileIndex,
@@ -1414,42 +1415,4 @@ pub struct Picker {
     pub(crate) places_in: Option<crate::app::animation::Clock>,
     /// 位置浮窗关闭后的淡出状态；不在淡出时为 `None`。
     pub(crate) places_out: Option<PlacesGhost>,
-}
-
-impl Default for Picker {
-    fn default() -> Self {
-        Picker {
-            index: FileIndex::default(),
-            open: false,
-            doc: None,
-            input: TextField::default(),
-            hits: Vec::new(),
-            selected: 0,
-            source: None,
-            default: None,
-            recent: 0,
-            goto: None,
-            stale: false,
-            scroll: 0.0,
-            symbols: None,
-            mode: PickerMode::Text,
-            bookmark_digest: 0,
-            preview: Default::default(),
-            log_choices: None,
-            tab_windows: None,
-            form_branch_folders: Default::default(),
-            filtered_branch_folders: Default::default(),
-            anchor: GitAnchor::Branch,
-            compare_file: None,
-            height: None,
-            motion: None,
-            fold: None,
-            card: Default::default(),
-            places_bottom: None,
-            places_frame: None,
-            places_wheel: 0.0,
-            places_in: None,
-            places_out: None,
-        }
-    }
 }

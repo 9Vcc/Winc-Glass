@@ -810,20 +810,24 @@ impl App {
                 pairs.extend(node.as_deref().map(|node| ("node", node)));
                 self.code_send(plugin, "winc/selectionMenu", with_tab(&pairs));
             }
-            PageEvent::Drop { id, paths, folders } => {
-                self.code_interacted(plugin);
-                let paths = self.code_grant_files(plugin, &paths);
-                if paths.is_empty() && folders.is_empty() {
+            PageEvent::Drop { id, items } => {
+                let paths = self.code_grant_files(plugin, items.files);
+                let groups = [
+                    ("folders", items.folders),
+                    ("remote", items.remote),
+                    ("remoteFolders", items.remote_folders),
+                ];
+                if paths.is_empty() && groups.iter().all(|(_, items)| items.is_empty()) {
                     return;
                 }
+                self.code_interacted(plugin);
                 let mut params = with_tab(&[("page", page), ("id", &id)]);
                 if let Json::Object(fields) = &mut params {
-                    let list = paths.into_iter().map(Json::String).collect();
-                    fields.insert("paths".into(), Json::Array(list));
-                    if !folders.is_empty() {
-                        let folders = folders.iter().map(|f| f.to_string_lossy().into_owned());
-                        let list = folders.map(Json::String).collect();
-                        fields.insert("folders".into(), Json::Array(list));
+                    fields.insert("paths".into(), Json::Array(paths));
+                    for (key, list) in groups {
+                        if !list.is_empty() {
+                            fields.insert(key.into(), Json::Array(list));
+                        }
                     }
                 }
                 self.code_send(plugin, "winc/drop", params);
