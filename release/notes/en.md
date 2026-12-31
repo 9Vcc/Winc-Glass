@@ -1,3 +1,15 @@
+## 0.3.808 · 2027-01-01
+
+### What's changed
+
+- Merged upstream Winc updates through upstream 0.4.401: expanded the plugin API with custom pages, code boxes with LSP/Vim/Helix support, plugin-managed terminals, folder icons, workspace extra folders, hover and edit suggestions, plugin LSP and language-server takeover, submenu and modal keyboard handling, file-permission and page-layout fixes, and a refreshed plugin page layout and scrolling model.
+- Added editor and language features: Helix keybindings, LSP semantic highlighting and theme semantic token styles, call hierarchies and document highlights, diff LSP navigation and semantic styles, large-file incremental loading, hex and remote page editing, plain-text formatting and formatting budgets, GB18030/GBK save fixes, Arabic shaping and bidirectional text, Markdown math symbols/spacing and Mermaid architecture/sequence diagrams, and plain-text word count.
+- Expanded Git, workspace and settings workflows: Git log commit info drawer, pinned branch lane, grouped log branches, tree and untracked-file Git actions, Git log restore protection, caret and match markers on diff overview rulers, search filters and result navigation, settings organization and folding, and improved session and draft preservation.
+- Improved terminal and remote SSH workflows: terminals kept running across workspace reopen and shared between windows, coding-agent tab icons, terminal links/context actions and recent directories, opt-in SSH compression, remote LaTeX/SyncTeX compilation, remote large-file paging and shared listings, remote `GIT_EDITOR`/`winc --wait`, and Unicode-path SSH askpass fixes on Windows.
+- Updated window and rendering behavior: upgraded cpui-render and cpui-icons to 0.5.0 with the local Glass transparency patch, restored full-screen state on startup, preserved windows, sessions and dialogs across native window loss, fixed hidden-window resume, and added tab shortcut hints and steadier plugin page metrics and scrolling.
+- Fixed Windows issues: prevented unbound Alt shortcuts from inserting text, fixed rounded setup dropdown label truncation, limited plugin file access to user-granted folders, enforced v7 file versions and guarded remote saves, validated SQLite WAL previews, and fixed several save, close and crash edge cases.
+- Kept Winc Glass customizations: Windows-only build without WSL/macOS/Linux support, glass transparency with the patched cpui-render, signed JSON update manifests with GitHub/CNB sources, custom installer/icon mappings, English/Simplified Chinese built-in UI, and no anonymous telemetry.
+
 ## 0.3.807 · 2026-12-29
 
 ### What's changed
