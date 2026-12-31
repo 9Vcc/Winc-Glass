@@ -337,7 +337,7 @@ impl App {
         self.ask_confirmation(message, detail, AlertButton::new(action), done)
     }
 
-    /// 弹出确认危险操作的提示框。macOS 上危险操作的按钮不响应回车。
+    /// 弹出确认危险操作的提示框。
     ///
     /// `action` 是危险操作的确认按钮，另一个是「取消」（Esc）；选择后以「是否确认」
     /// 调用 `done`。返回值同 [`App::show_alert`]。

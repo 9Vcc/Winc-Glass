@@ -90,7 +90,6 @@ impl App {
     /// 隐藏窗口：应用仍在运行，由 [`App::show_window`] 重新显示。
     pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
-        self.window.hidden = true;
         self.hide_system_window();
     }
 
@@ -143,7 +142,7 @@ impl App {
         // 其他窗口不能留下不可见的编辑会话。
         if !self.window.hidden && !self.closing.quit_requested {
             self.show_window();
-        }        }
+        }
     }
 
     /// 打开 `targets` 里的文件，`文件:行:列` 跳到该位置，再把窗口切到前台。
@@ -457,6 +456,7 @@ impl App {
         if !self.window.hidden {
             return;
         }
+        self.resume_window();
         self.relayout();
         self.request_redraw();
         self.redraw();

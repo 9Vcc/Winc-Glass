@@ -157,7 +157,6 @@ impl App {
     }
 }
 
-
 /// 是否为单按 Ctrl 加字母：终端里是发给程序的控制字符。
 fn control_char(stroke: Stroke) -> bool {
     stroke.mods == Mods::CTRL && matches!(stroke.key, KeyCode::Char(c) if c.is_ascii_alphabetic())

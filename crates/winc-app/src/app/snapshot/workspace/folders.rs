@@ -169,4 +169,3 @@ fn launch_files_choose_the_deepest_previous_window_only_for_file_targets() {
     assert!(crate::launch_home(&state, &args, &Config::default()).is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
-

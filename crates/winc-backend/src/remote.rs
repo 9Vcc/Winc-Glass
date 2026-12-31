@@ -1187,7 +1187,6 @@ pub fn allow_blocking<R>(work: impl FnOnce() -> R) -> R {
     result
 }
 
-
 /// 已经以可复用的方式建立过连接的目标（见 [`Ssh::share`]）。
 static SHARED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 

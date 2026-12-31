@@ -275,9 +275,7 @@ impl App {
             for path in paths {
                 match winc_backend::locate(path) {
                     Some(at) if at.target == to.host => {}
-                    None if !winc_backend::is_remote(path) => {
-                        local = true
-                    }
+                    None if !winc_backend::is_remote(path) => local = true,
                     _ => {
                         self.notify(NoticeKind::Warning, t!("terminal-upload-other-host"));
                         return;

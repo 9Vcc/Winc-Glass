@@ -7,7 +7,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::samples::{samples, samples_dir};
 use crate::{build_release, root};
 
-
 /// 从外部启动进程到呈现文件首帧的启动预算（毫秒）。
 ///
 /// 取自调参：把各样本文件的实测启动中位数向上整到 200 ms，超出即视为启动变慢。

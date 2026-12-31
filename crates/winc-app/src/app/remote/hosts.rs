@@ -19,11 +19,21 @@ struct HostRegistry {
 /// 各台主机的设置，由 [`install`] 登记。
 static HOSTS: Mutex<Option<HostRegistry>> = Mutex::new(None);
 
+/// 测试中串行化全局登记的访问：其他测试可能同时保存配置并替换这里的登记。
+#[cfg(test)]
+static TEST_LOCK: Mutex<()> = Mutex::new(());
+
 /// 按配置 `config` 登记全局默认与各台主机的设置，此前的登记全部替换。
 ///
 /// 环境变量另外登记到连接层（见 `winc_backend::remote::set_default_env` 与 `set_envs`），由在
 /// 远端启动工具和终端的一方取用。键不是有效连接目标的主机在读入配置时已报告并略过。
 pub(crate) fn install(config: &Config) {
+    #[cfg(test)]
+    let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    install_locked(config);
+}
+
+fn install_locked(config: &Config) {
     let hosts: HashMap<Target, RemoteHost> = (config.remote_hosts.iter())
         .filter_map(|(host, settings)| Some((Target::new(host)?, settings.clone())))
         .collect();
@@ -124,7 +134,8 @@ mod tests {
                 .compression = Some(true);
         }
 
-        install(&config);
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        install_locked(&config);
 
         let fresh = Target::new("new-box").unwrap();
         let prod = Target::new("prod").unwrap();
@@ -154,6 +165,6 @@ mod tests {
             ]
         );
 
-        install(&Config::default());
+        install_locked(&Config::default());
     }
 }

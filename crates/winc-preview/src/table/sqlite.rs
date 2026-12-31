@@ -1039,7 +1039,6 @@ mod tests {
         assert_eq!(value(&damaged), "9");
     }
 
-
     /// 主库保留旧值，只有 WAL 包含最新提交。日志过大或无法读取时不能显示主库中的值。
     #[test]
     fn a_present_wal_must_not_be_silently_skipped() {

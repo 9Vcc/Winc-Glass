@@ -221,14 +221,29 @@ impl LanguageRegistry {
             .entries
             .get(id)
             .cloned()?;
-        if entry.status() == LanguageStatus::Registered {
-            // 编译时不持有任务的锁：编译要读注册表，而查询状态在持有注册表时取任务的锁。
-            let compiled = self.0.compile(&entry);
+        // 编译时不持有任务的锁：编译要读注册表，而查询状态在持有注册表时取任务的锁。
+        // 先占住任务再编译；后台已在编译同一份定义时等它结束，避免只着色一次时拿到
+        // 尚未就绪的结果（调用方不会再等后台编译完重画）。
+        loop {
             let mut job = entry.job.lock().unwrap_or_else(PoisonError::into_inner);
-            if matches!(*job, Job::Idle) {
-                *job = compiled;
-                drop(job);
-                self.0.changed();
+            match &*job {
+                Job::Idle => {
+                    *job = Job::Pending;
+                    drop(job);
+                    let compiled = self.0.compile(&entry);
+                    let mut job = entry.job.lock().unwrap_or_else(PoisonError::into_inner);
+                    if matches!(*job, Job::Pending) {
+                        *job = compiled;
+                        drop(job);
+                        self.0.changed();
+                    }
+                    break;
+                }
+                Job::Pending => {
+                    drop(job);
+                    std::thread::yield_now();
+                }
+                _ => break,
             }
         }
         self.select(id).0

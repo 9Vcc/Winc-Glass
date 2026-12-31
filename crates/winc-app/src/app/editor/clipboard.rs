@@ -272,12 +272,6 @@ impl Clipboard {
         #[cfg(not(test))]
         let source = 'write: {
             // 显式复制富文本时保留 HTML 和纯文本两种格式。
-            #[cfg(target_os = "linux")]
-            if (html.is_none() || mark_editor_html)
-                && crate::wayland::copy_text(&text, mark_editor_html)
-            {
-                break 'write None;
-            }
             let Some(system) = self.system() else {
                 return false;
             };

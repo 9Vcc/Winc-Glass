@@ -2,48 +2,6 @@
 
 use super::*;
 
-impl App {
-    /// 在两次运行中复用请求标识和序号，让旧应答先进入新进程的应答箱。
-    #[cfg(unix)]
-    pub(in crate::app) fn check_late_reply(&mut self, plugin: &str, id: Json) {
-        let start = |app: &mut App, value| {
-            let process = app.code_process_mut(plugin).unwrap();
-            process.jobs.push(Job {
-                request: None,
-                token: 1,
-                run: true,
-                scope_root: None,
-                stage: None,
-                cancel: Cancel::default(),
-            });
-            Reply {
-                page_save: false,
-                token: 1,
-                generation: process.generation,
-                receipt: Receipt::default(),
-                id: id.clone(),
-                method: "winc/run",
-                result: Ok(Payload::File(Json::Number(value))),
-            }
-        };
-        let late = start(self, 1.0);
-        self.code_fake_stop(plugin);
-        self.code_fake_start(plugin, "python3 main.py");
-        let fresh = start(self, 2.0);
-        assert_ne!(late.generation, fresh.generation);
-        let process = self.code_process_mut(plugin).unwrap();
-        process.replies.push(late);
-        process.replies.push(fresh);
-        self.code_wake(plugin);
-        assert!(self.code_fake_sent(plugin).is_empty());
-        self.code_wake(plugin);
-        assert_eq!(
-            self.code_fake_sent(plugin),
-            [messages::response(id, Json::Number(2.0))]
-        );
-    }
-}
-
 #[test]
 fn pending_write_cannot_replace_a_moved_dirty_page() {
     let dir = tempfile::tempdir().unwrap();

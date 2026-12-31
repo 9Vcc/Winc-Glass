@@ -732,7 +732,7 @@ impl App {
 
     /// 每隔 [`VISIBLE_POLL`] 检查一次各窗格当前标签的文件，返回下一次检查的时刻。
     ///
-    /// macOS 和 Windows 在写入的程序关闭文件之后才通知变化，日志这类一直打开着写的文件只能主动
+    /// 文件系统在写入的程序关闭文件之后才通知变化，日志这类一直打开着写的文件只能主动
     /// 检查。上一次检查或重读还没有结束的文件跳过。窗口看不见或没有显示本机文件时不检查。
     pub(in crate::app) fn visible_files_tick(&mut self, now: Instant) -> Option<Instant> {
         if self.window.handle.is_none() || self.unseen() {

@@ -432,9 +432,6 @@ impl Snapshot {
 
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // 备份可能来自只有本人可读的文件，不让其他用户读到。
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         // 只清理本次成功创建的临时文件，不能删除已存在的同名文件。
         let file = options.open(&tmp)?;
         let result = (|| {

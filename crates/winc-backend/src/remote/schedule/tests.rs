@@ -103,17 +103,6 @@ fn both_frame_classes_make_progress_in_fifo_order() {
     });
 }
 
-fn connect(target: &Target) -> Arc<Connection> {
-    let (requests, output) = io::pipe().unwrap();
-    let (input, replies) = io::pipe().unwrap();
-    thread::spawn(move || {
-        let _ = serve(requests, replies);
-    });
-    register(target.clone(), Connection::over(input, output).unwrap());
-    connection(target).unwrap()
-}
-
-
 #[test]
 fn stalled_mirrors_allow_foreground_work_and_release_slots_on_cancel() {
     let host = Target::new("mirror-cancel").unwrap();

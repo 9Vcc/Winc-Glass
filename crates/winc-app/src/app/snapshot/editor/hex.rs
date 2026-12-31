@@ -34,6 +34,3 @@ fn truncated_hex_selection_keeps_clipboard() {
     assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
     std::fs::remove_dir_all(dir).unwrap();
 }
-
-
-

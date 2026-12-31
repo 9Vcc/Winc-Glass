@@ -32,7 +32,7 @@ use winc_editor::git::ASKPASS_ENDPOINT;
 use winc_i18n::t;
 
 use crate::app::NoticeKind;
-use crate::app::git::form::{FormDialog, FormKind};
+use crate::app::git::form::FormKind;
 use crate::app::git::question::Asker;
 use crate::app::lifecycle::notice::{NoticeAction, NoticeKey};
 use crate::app::workspace::picker::home_dir;
@@ -496,10 +496,7 @@ fn connect(
     on_progress: programs::Progress,
     on_failure: Arc<Mutex<Option<programs::FailedDownload>>>,
 ) -> Result<(), String> {
-    let deploy = hosts::deployment(
-        target,
-        programs::programs(source, on_progress, on_failure),
-    );
+    let deploy = hosts::deployment(target, programs::programs(source, on_progress, on_failure));
     if deploy.programs.is_empty() {
         return Err(t!("workspace-remote-no-server").to_owned());
     }
@@ -801,7 +798,6 @@ impl App {
         }
     }
 
-
     /// 最近列表中的目录 `folder` 在远端主机上时，在后台连接（已有连接时沿用）并打开，返回真；
     /// 本机的目录返回假，由调用方按通常的方式打开。
     ///
@@ -952,6 +948,7 @@ impl App {
             if !self.remote.declined {
                 let message = self.remote.connection_message(busy);
                 self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
+            }
             return;
         }
         // 经对话框连接时进度和取消都在对话框里，不另外提示。

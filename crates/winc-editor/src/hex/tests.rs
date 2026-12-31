@@ -29,5 +29,3 @@ fn bytes_are_read_across_blocks_and_files_reload() {
     assert_eq!(view.selection(), 3..4);
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
-

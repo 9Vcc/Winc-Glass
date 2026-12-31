@@ -1169,9 +1169,7 @@ impl App {
         let unit = if cmd { Unit::Word } else { Unit::Char };
 
         let shortcut = match base {
-            _ if shift && event.logical_key == Key::Named(NamedKey::Insert) => {
-                Some(Action::Paste)
-            }
+            _ if shift && event.logical_key == Key::Named(NamedKey::Insert) => Some(Action::Paste),
             _ if !cmd => None,
             "a" => Some(Action::SelectAll),
             "c" => Some(Action::Copy),
@@ -1242,7 +1240,6 @@ impl App {
             Key::Named(NamedKey::Delete) => self.edit_field(|f| f.delete(unit, true)),
             _ => {
                 if !cmd
-                    && !(mac && self.pointer.modifiers.control_key())
                     && let Some(text) = &event.text
                     && !text.chars().any(char::is_control)
                 {

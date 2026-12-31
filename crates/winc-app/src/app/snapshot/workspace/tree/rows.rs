@@ -3,15 +3,13 @@
 use super::*;
 
 #[test]
-fn toggle_all_restores_nested_files_without_following_a_link_back_to_the_root() {
+fn toggle_all_restores_nested_files() {
     use winc_layout::TreeTool;
 
     let (mut app, root, _) = compact_app("tree-fold");
     let dir = root.join("src/main/java/a");
     let file = dir.join("Main.java");
     std::fs::write(&file, "class Main {}").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&root, dir.join("link")).unwrap();
 
     let &(button, _) = app
         .hits

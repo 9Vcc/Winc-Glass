@@ -100,7 +100,6 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some((frame, Some(at))) = frame {
             attributes = attributes.with_position(window_position(at, frame.scale));
         }
-        }
 
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
         self.sync_title_bar();
@@ -346,7 +345,6 @@ impl App {
 
     /// 处理窗口事件 `event`。
     fn handle_window_event(&mut self, event: WindowEvent) {
-
         if matches!(
             event,
             WindowEvent::KeyboardInput { .. }
@@ -699,9 +697,6 @@ impl App {
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
             UserEvent::TerminalLinkResolved(path, is_dir) => {
                 self.open_terminal_resolved(path, is_dir);
-            }
-            UserEvent::ProjectConfigReady(path, result) => {
-                self.project_config_ready(path, result);
             }
             UserEvent::Searched => {
                 self.poll_global();

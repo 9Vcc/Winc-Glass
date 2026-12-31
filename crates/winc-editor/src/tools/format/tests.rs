@@ -263,4 +263,3 @@ fn json_budget_counts_all_selections_and_detects_bad_input() {
         Err(JsonError::Invalid(17))
     );
 }
-

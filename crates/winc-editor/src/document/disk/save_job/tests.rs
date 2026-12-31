@@ -11,8 +11,6 @@ fn open_large(path: &Path) -> Document {
     doc
 }
 
-
-
 #[test]
 fn local_large_auto_save_cannot_replace_another_file_or_recreate_a_deleted_one() {
     let dir = crate::test_util::scratch("local-queued-save");
@@ -93,5 +91,3 @@ fn local_large_save_rechecks_the_target_before_publishing() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
-
-

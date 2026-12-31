@@ -415,7 +415,7 @@ impl App {
 
     /// 是否对鼠标滚轮和触控板使用过渡。
     ///
-    /// 显示链接或 Wayland 的帧回调能跟随屏幕刷新。只靠计时器时不额外绘制过渡帧。
+    /// 帧回调能跟随屏幕刷新。只靠计时器时不额外绘制过渡帧。
     fn next_wheel_glide(&self) -> bool {
         let follows_refresh = self.frame.display_link.is_some();
         follows_refresh

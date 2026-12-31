@@ -14,7 +14,6 @@ pub fn volume_space(file: &File, dir: &Path) -> io::Result<(u64, u64)> {
     query(file, dir)
 }
 
-
 #[allow(unsafe_code, reason = "只在此处调用 Win32 查询卷号和用户可用空间")]
 fn query(file: &File, dir: &Path) -> io::Result<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;

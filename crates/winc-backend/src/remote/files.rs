@@ -338,7 +338,6 @@ impl Connection {
         options: &crate::fs::SaveOptions<'_>,
         write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
     ) -> Result<(Metadata, Option<PathBuf>), SaveError> {
-
         let (metadata, real) = self.save(&at.path, options, write)?;
         Ok((metadata, Some(crate::virtual_path(&at.target, &real))))
     }

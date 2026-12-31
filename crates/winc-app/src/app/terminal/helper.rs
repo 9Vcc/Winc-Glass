@@ -738,7 +738,8 @@ impl App {
                 let mut tab = TermTab::new(id, size);
                 tab.endpoint = endpoint.map(|(name, _)| name.clone());
                 tab.keep = keep.is_some();
-                tab.set_launch_target(host, open_host.as_ref(), &launch);                let spawn = ToHelper::Spawn {
+                tab.set_launch_target(host, open_host.as_ref());
+                let spawn = ToHelper::Spawn {
                     tab: id,
                     program: launch.program,
                     args: launch.args,

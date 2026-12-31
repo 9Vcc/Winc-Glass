@@ -228,7 +228,7 @@ pub(super) fn hosts_json(hosts: &BTreeMap<String, RemoteHost>) -> Option<Json> {
 /// 连接目标 `target` 是否命中 `patterns` 中的任一条忽略规则（`remote.ignoreRecentHosts`）。
 ///
 /// 规则支持 `*`（匹配任意长度）和 `?`（匹配单个字符），按 ASCII 不区分大小写比较：
-/// - 含 `@` 或面向容器、WSL 目标时，匹配完整目标（`target.as_str()`）与去掉端口后的主机
+/// - 含 `@` 或面向容器目标时，匹配完整目标（`target.as_str()`）与去掉端口后的主机
 ///   （`target.host()`），使 `*@cloud-dev.example` 同时覆盖带端口的 `user@cloud-dev.example:2222`；
 /// - 不含 `@` 的规则对 SSH 目标还匹配主机名部分（去掉 `user@`），使 `cloud-dev.example`、
 ///   `*.ephemeral.example` 也能匹配带用户名的连接目标；

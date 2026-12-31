@@ -530,7 +530,7 @@ impl App {
     /// 一帧绘制完成后，如果仍有动画在进行，则安排下一帧。只有加载图标在转动时按计时器每隔
     /// [`SPIN_INTERVAL`] 绘制一帧。
     ///
-    /// 优先跟随显示链接或 Wayland 合成器的帧回调，其余窗口按计时器唤醒。
+    /// 优先跟随帧回调，其余窗口按计时器唤醒。
     pub(super) fn schedule_frame(&mut self, started: Instant) {
         let animating = self.animating();
         let interval = self.frame.frame_interval;

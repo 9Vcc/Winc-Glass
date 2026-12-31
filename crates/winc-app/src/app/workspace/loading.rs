@@ -145,7 +145,6 @@ impl Default for Loads {
 
 impl Loads {
     fn finish(&mut self, id: DocumentId) -> Option<ReadProgress> {
-
         self.bar.take_if(|bar| bar.id == id);
         self.since.take_if(|(key, _)| *key == id);
         self.progress.remove(&id)

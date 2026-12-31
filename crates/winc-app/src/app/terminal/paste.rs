@@ -33,7 +33,7 @@ impl App {
         if let Some(target) = tab.upload_target() {
             return self.upload_paste(target, text_empty);
         }
-        // 嵌套登录的 Unix shell 无法直接访问本机路径，沿用文字粘贴。
+        // 嵌套登录到远端 shell 后无法直接访问本机路径，沿用文字粘贴。
         if tab.cwd.starts_with(b"/") {
             return false;
         }

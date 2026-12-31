@@ -155,7 +155,7 @@ fn remote_save_preserves_a_write_during_upload() {
     disconnect(&target);
 }
 
-'/// 分段保存不能发布缺失的内容，也不能覆盖受保护或已被替换的文件。
+/// 分段保存不能发布缺失的内容，也不能覆盖受保护或已被替换的文件。
 #[cfg(unix)]
 #[test]
 fn checked_upload_preserves_the_destination_on_failure() {

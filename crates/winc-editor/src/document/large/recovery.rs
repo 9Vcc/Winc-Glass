@@ -73,7 +73,7 @@ impl Version {
         }
         if let Some(changed) = metadata.changed {
             hash.write(&changed.secs.to_le_bytes());
-            // 既有 Unix 备份的纳秒字段为 i64。
+            // 既有备份的纳秒字段为 i64。
             hash.write(&i64::from(changed.nanos).to_le_bytes());
         }
         Ok(hash.finish())

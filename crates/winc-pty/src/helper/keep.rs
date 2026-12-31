@@ -159,7 +159,6 @@ impl Tab {
         (keep.listener.is_some() && keep.link.is_none()).then_some(keep.checked + CHECK_INTERVAL)
     }
 
-
     /// 转发终端仿真刚处理的输出。
     pub(super) fn forward(&mut self, bytes: &[u8]) {
         if !self.watched() {

@@ -576,7 +576,7 @@ pub enum GraphicsEvent {
 
 /// `winc` 命令打开请求的 OSC 内容上限（字节，32 KiB）。
 ///
-/// Linux 的 `PATH_MAX` 为 4096 字节，百分号编码后不超过 3 倍，连同其他字段不到 13 KiB；
+/// 远端系统的 `PATH_MAX` 通常为 4096 字节，百分号编码后不超过 3 倍，连同其他字段不到 13 KiB；
 /// 超出上限的请求不是集成脚本发出的。
 pub(crate) const MAX_OPEN: usize = 32 << 10;
 

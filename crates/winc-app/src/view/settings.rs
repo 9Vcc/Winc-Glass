@@ -25,7 +25,8 @@ use winc_i18n::t;
 use winc_layout::{
     ActionButton, ProductParts, SLIDER_KNOB, SLIDER_TRACK_H, Setting, SettingControl, SettingRow,
     SettingsLayout, SettingsPage, SettingsPart, SliderParts, StepperParts, THEME_CHOICES,
-    setting_text_column, settings_thumb, theme_segment,};
+    setting_text_column, settings_thumb, theme_segment,
+};
 
 /// 返回设置浮层的布局：绘制期间渲染器不在 `App` 中，文字改用 `frame` 量宽度。
 fn layout(app: &App, frame: &mut Frame<'_>) -> SettingsLayout {

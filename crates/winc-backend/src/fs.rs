@@ -187,7 +187,7 @@ impl Metadata {
     }
 
     fn attributes(raw: &std::fs::Metadata) -> Self {
-        let info = Self {
+        Self {
             kind: raw.file_type().into(),
             len: raw.len(),
             modified: raw.modified().ok().map(Stamp::from),
@@ -195,8 +195,7 @@ impl Metadata {
             identity: None,
             changed: None,
             unix: None,
-        };
-        info
+        }
     }
 }
 

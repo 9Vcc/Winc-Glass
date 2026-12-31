@@ -524,5 +524,3 @@ pub(super) fn read_large(
         _ => raw.decode_file(chosen, detected, progress),
     }
 }
-
-
