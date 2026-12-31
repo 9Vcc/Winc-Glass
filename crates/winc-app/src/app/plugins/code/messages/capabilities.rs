@@ -189,6 +189,8 @@ fn limits() -> Json {
         ("sendKeysBytes", number(code::commands::MAX_KEYS)),
         ("ghostBytes", number(code::ghost::MAX_GHOST_BYTES)),
         ("ghostLines", number(code::ghost::MAX_GHOST_LINES)),
+        ("editSuggestionBytes", number(code::ghost::MAX_GHOST_BYTES)),
+        ("editSuggestionLines", number(code::ghost::MAX_GHOST_LINES)),
         ("completionItems", number(completion::MAX_ITEMS)),
         ("completionTransformItems", number(completion::MAX_SENT)),
         ("completionReplyBytes", number(completion::MAX_REPLY)),
@@ -205,6 +207,8 @@ fn limits() -> Json {
             "completionTriggerCharacters",
             number(winc_config::plugin::MAX_COMPLETION_TRIGGERS),
         ),
+        ("hoverBytes", number(crate::app::lsp::hover::MARKUP_BYTES)),
+        ("hoverMs", number(language::TIMEOUT_MS)),
         ("formatMs", number(formatting::TIMEOUT.as_millis() as usize)),
         (
             "formatOnSaveMs",
@@ -299,6 +303,8 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 "winc/terminalExited",
                 "winc/ghostTextAccepted",
                 "winc/ghostTextDismissed",
+                "winc/editSuggestionAccepted",
+                "winc/editSuggestionDismissed",
                 "$/cancelRequest",
                 "winc/saveFinished",
                 "winc/releaseView",
@@ -318,6 +324,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 "winc/canvasFrame",
                 "winc/completion",
                 "winc/format",
+                "winc/hover",
             ]),
         ),
         (
@@ -462,6 +469,10 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                     "winc/format",
                     "document revision language options options.tabSize options.insertSpaces range range.start range.end edits edits.start edits.end edits.text",
                 ),
+                (
+                    "winc/hover",
+                    "document revision position contents contents.kind contents.value",
+                ),
                 ("$/cancelRequest", "id"),
                 (
                     "winc/render",
@@ -594,6 +605,18 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "winc/ghostTextDismissed",
+                    "document position.line position.column reason",
+                ),
+                (
+                    "winc/setEditSuggestion",
+                    "document revision range.start range.end text",
+                ),
+                (
+                    "winc/editSuggestionAccepted",
+                    "document position.line position.column",
+                ),
+                (
+                    "winc/editSuggestionDismissed",
                     "document position.line position.column reason",
                 ),
                 ("winc/openFile", "view line column readOnly origin beside"),
