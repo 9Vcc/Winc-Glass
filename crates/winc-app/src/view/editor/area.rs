@@ -113,11 +113,26 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     } else {
         app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
+    // 闪烁局部重绘时，只提取脏区涉及的行。折叠、选区和高亮进度仍按整个视口计算。
+    let offset = (scroll - first_row as f64) as f32 * lh;
+    let painted = if app.frame.incremental.partial && motion_ref.is_none() {
+        let dirty = frame.damage_rect();
+        // 物理像素边界向外各留一个像素，行内仍按实际裁剪区判断。
+        let line_at = |px: u32| {
+            let y = px as f32 / frame.scale() - layout.text.y + offset;
+            doc.line_of_row(first_row + (y / lh) as usize)
+        };
+        line_at(dirty.y.saturating_sub(1))..line_at(dirty.y + dirty.height) + 1
+    } else {
+        0..count
+    };
+    let paint_range =
+        |range: &Range<usize>| range.start.max(painted.start)..range.end.min(painted.end);
     let mut visible_tokens = Vec::new();
     let large = doc.is_large();
     for range in &segments {
         app.caches.highlight_pending |= !doc.prepare_visible_highlight(range.end - 1);
-        for line in range.clone() {
+        for line in paint_range(range) {
             let mut tokens = Vec::new();
             if large {
                 display_tokens(doc, line, &mut tokens);
@@ -259,7 +274,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             segments: &segments,
             visible: visible.clone(),
             first_row,
-            offset: (scroll - first_row as f64) as f32 * lh,
+            offset,
             motion: motion_ref,
             hidden,
             turning: motion_ref.map(|m| (doc.line_of_row(m.rows.start - 1), m.reveal())),
@@ -353,7 +368,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                 }
             });
         let mut visible_tokens = visible_tokens.iter();
-        for range in &segments {
+        for range in segments.iter().map(paint_range).filter(|r| !r.is_empty()) {
             text.visit_lines(range.start, read_cap, |line, line_start, content| {
                 let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
                 let mut draw = |frame: &mut Frame<'_>| {

@@ -86,7 +86,7 @@ impl App {
         let g = &self.panels.global;
         let version = g.engine.version();
         let replacement = g.replace.text().to_owned();
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             use crate::app::AlertButton;
             let total = g.engine.total();
             let files = g.engine.results.len();

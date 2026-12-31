@@ -7,7 +7,9 @@ use winit::event_loop::ControlFlow;
 impl ApplicationHandler<Envelope> for Winc {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         for slot in &mut self.windows {
-            slot.app.resumed(event_loop);
+            if !slot.app.window.hidden {
+                slot.app.resumed(event_loop);
+            }
         }
         self.sync_plugin_watch();
         self.after_event(event_loop);
@@ -24,6 +26,7 @@ impl ApplicationHandler<Envelope> for Winc {
                     app.raise();
                 }
             }
+
             UserEvent::UpdateFound(version) => {
                 *self.shared.update.borrow_mut() = version;
                 for slot in &mut self.windows {

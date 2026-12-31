@@ -328,7 +328,7 @@ impl App {
 
     /// 打开设置并定位到 `target`；窗口模式下路由到全局单例独立设置窗口，无头测试下在当前窗口打开。
     pub(crate) fn open_settings_target(&mut self, target: crate::winc::SettingsTarget) {
-        if !self.is_settings_window() && self.window.handle.is_some() {
+        if !self.is_settings_window() && self.window.has_ui() {
             self.link
                 .shared
                 .request(crate::winc::Request::OpenSettings(target));

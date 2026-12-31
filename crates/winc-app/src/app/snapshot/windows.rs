@@ -68,6 +68,49 @@ fn closing_a_window_without_a_folder_asks_about_unsaved_files() {
 }
 
 #[test]
+fn a_destroyed_window_keeps_its_unsaved_document_in_the_original_slot() {
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(blank_app(false));
+    let other = winc.add_detached(blank_app(false));
+    winc.set_active(other);
+
+    let app = winc.app(key);
+    app.new_file();
+    app.run(Command::Insert("未保存".into()));
+    app.window_destroyed();
+    assert!(app.frame.renderer.is_none());
+
+    // 按焦点重建会把编辑会话交给另一个窗口，标成已关闭则会在收尾时丢弃它。
+    let (requests, exit) = winc.settle_for_test();
+    assert!(!exit && requests.contains(&Request::Focus(key, None)));
+    let doc = winc.app(key).editor.active().unwrap();
+    assert_eq!(doc.text().rope().unwrap(), "未保存");
+}
+
+#[test]
+fn quitting_still_asks_if_a_terminal_becomes_busy_after_window_destruction() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(blank_app(false));
+    let app = winc.app(key);
+    let tab = crate::app::terminal::TermTab::new(1, app.terminal_size());
+    app.terminal.tabs.push(tab);
+    app.config.confirm_close = Some(false);
+    app.window_destroyed();
+    winc.settle_for_test();
+
+    let app = winc.app(key);
+    app.terminal.tabs[0].process = "vim".into();
+    app.ask_quit();
+    let (requests, exit) = winc.settle_for_test();
+    assert!(!exit && requests.contains(&Request::Focus(key, None)));
+    let app = winc.app(key);
+    assert!(app.alert_key(&Key::Named(NamedKey::Escape), false));
+    assert!(!app.closing_pending() && app.terminal_busy());
+}
+
+#[test]
 fn reopening_a_hidden_window_shows_the_startup_view() {
     let (mut winc, _a, b, dir) = two_windows("windows-reopen-startup");
     winc.app(b).config.startup_view = Some(winc_config::StartupView::NewFile);

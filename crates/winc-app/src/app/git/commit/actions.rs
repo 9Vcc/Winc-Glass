@@ -444,7 +444,7 @@ impl App {
         };
         let label = operation.label();
         let message = t!("git-abort-confirm", operation = label);
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             let detail = t!("git-abort-confirm-detail");
             let button = t!("git-abort-confirm-button", operation = label);
             self.show_confirm(&message, detail, &button, move |ok| {
@@ -464,7 +464,7 @@ impl App {
         if operation.is_none_or(|operation| operation == Operation::Merge) {
             return;
         }
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             let message = t!("git-skip-confirm");
             let detail = t!("git-skip-confirm-detail");
             let button = t!("git-skip-confirm-button");
@@ -552,7 +552,7 @@ impl App {
     /// 确认后把 `paths` 回滚到 `to`。
     fn confirm_rollback_to(&mut self, paths: Vec<PathBuf>, to: RollbackTo) {
         let message = rollback_message(&paths);
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             // 远端主机上没有废纸篓：未跟踪的文件直接删除。
             let remote = paths.iter().any(|path| winc_backend::is_remote(path));
             let detail = match (to, remote) {
@@ -579,7 +579,7 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             let message = rollback_message(&paths);
             let detail = match paths.iter().any(|path| winc_backend::is_remote(path)) {
                 false => t!("git-discard-checked-detail"),
@@ -1201,7 +1201,7 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        if self.window.handle.is_none() {
+        if !self.window.has_ui() {
             self.resolve_conflicts(root, paths, side);
             return;
         }

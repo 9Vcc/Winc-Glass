@@ -215,7 +215,7 @@ impl App {
             self.reopen_with_encoding(id, encoding);
             return;
         }
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             let message = t!("workspace-reopen-confirm");
             let detail = t!("workspace-reopen-confirm-detail");
             let button = t!("workspace-reopen-discard");

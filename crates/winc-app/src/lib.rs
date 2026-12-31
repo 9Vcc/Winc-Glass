@@ -369,6 +369,7 @@ pub fn run() {
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
     winc.watch_themes(themes_dir);
     let (key, proxy) = winc.reserve();
+
     startup_trace("before_fonts");
     // 字体在建窗口之前加载，界面状态一开始就按真实的字体度量排版。
     let preloaded = match font_loader {

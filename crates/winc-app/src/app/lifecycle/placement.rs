@@ -554,6 +554,10 @@ impl App {
 
     /// 建窗口时沿用的大小和位置：开着目录时先用该目录记下的，再用最后关闭的窗口的。
     pub(in crate::app) fn saved_window_frame(&self) -> Option<WindowFrame> {
+        // 同一会话重建宿主时沿用最近的位置，启动时的恢复偏好不影响它。
+        if self.window.destroyed && self.window.frame.is_some() {
+            return self.window.frame;
+        }
         // 测量时窗口大小必须固定，测量结果才可比较。
         if self.config.restore_window == Some(false) || self.frame.bench.silent() {
             return None;

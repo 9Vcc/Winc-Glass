@@ -65,7 +65,7 @@ impl App {
         let Some(rev) = self.log_file_revision(&path) else {
             return;
         };
-        if self.window.handle.is_some() && self.restore_overwrites(&root, &path) {
+        if self.window.has_ui() && self.restore_overwrites(&root, &path) {
             let name = winc_editor::display_name(&path).into_owned();
             let message = t!(
                 "git-log-file-restore-confirm",
@@ -600,7 +600,7 @@ impl App {
                 return self.run_log_confirmed(op);
             }
         };
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             let Some(root) = self.git.root.clone() else {
                 return;
             };

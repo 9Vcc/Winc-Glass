@@ -800,7 +800,7 @@ impl App {
         if self.closing.confirming.is_some() {
             return true;
         }
-        if self.config.terminal_confirm_close == Some(false) {
+        if self.config.terminal_confirm_close == Some(false) || !self.window.has_ui() {
             return false;
         }
         let busy: Vec<&str> = (self.terminal.all_tabs().flat_map(TermTab::panes))
@@ -857,17 +857,16 @@ impl App {
         if self.window.handle.is_some() {
             // macOS 上关闭最后一个窗口时窗口只是隐藏，终端继续运行：先显示窗口，确认框才可见。
             self.show_window();
-            let shown = self.show_question(&message, detail, button, move |ok| {
-                Some(UserEvent::TerminalQuit(ok))
-            });
-            // 没有弹出时不记「正在确认」：否则退出、关窗口一直等一个不会来的回答。这次关闭
-            // 不进行，与取消相同。
-            if shown {
-                self.closing.confirming = Some(request);
-            }
-            return true;
         }
-        false
+        let shown = self.show_question(&message, detail, button, move |ok| {
+            Some(UserEvent::TerminalQuit(ok))
+        });
+        // 没有弹出时不记「正在确认」：否则退出、关窗口一直等一个不会来的回答。这次关闭
+        // 不进行，与取消相同。
+        if shown {
+            self.closing.confirming = Some(request);
+        }
+        true
     }
 
     /// 新建一个终端标签（⌘T），使用默认面板。面板上的新建按钮使用所在的停靠栏。
@@ -989,7 +988,7 @@ impl App {
         }
         let busy = busy.filter(|_| self.config.terminal_confirm_close != Some(false));
         if let Some(busy) = busy
-            && self.window.handle.is_some()
+            && self.window.has_ui()
         {
             let message = t!("terminal-close-confirm", name = busy);
             let detail = t!("terminal-close-confirm-detail");

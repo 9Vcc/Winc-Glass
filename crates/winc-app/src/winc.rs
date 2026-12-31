@@ -1069,9 +1069,15 @@ impl Winc {
                         self.new_window(event_loop, Some(folder), None, false);
                     }
                     Request::Focus(key, token) => {
+                        if self.left_screen || event_loop.exiting() {
+                            continue;
+                        }
                         if let Some(app) = self.by_key(key) {
                             if token.is_some() {
                                 app.set_activation(token);
+                            }
+                            if !app.restore_window(event_loop) {
+                                continue;
                             }
                             app.raise();
                         }

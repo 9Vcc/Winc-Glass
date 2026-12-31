@@ -295,6 +295,10 @@ impl App {
         if self.overlays.alert.is_some() {
             return false;
         }
+        // 等待重建时没有宿主可以挂系统面板。在原会话里保留这次询问，并请求重建窗口。
+        if self.window.destroyed {
+            self.show_window();
+        }
         self.overlays.alert = Some(InAppAlert {
             message: message.to_owned(),
             detail: detail.to_owned(),

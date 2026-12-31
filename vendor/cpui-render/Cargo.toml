@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.89"
 name = "cpui-render"
-version = "0.4.3"
+version = "0.5.0"
 authors = [
     "Chenyme",
     "DEEIX AI",

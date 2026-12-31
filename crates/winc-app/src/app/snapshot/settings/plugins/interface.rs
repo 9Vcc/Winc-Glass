@@ -174,5 +174,12 @@ fn git_commit_plugin_button_shows_without_document_and_passes_repository() {
     app.code_message("emoji", &msg);
     assert_eq!(app.git.commit.message.text(), "feat: from plugin");
 
+    // 已授权的插件在宿主销毁后才回复，不能覆盖用户的草稿。
+    app.click_bar_button(main_id);
+    app.git.commit.message.set_text("draft");
+    app.window_destroyed();
+    app.code_message("emoji", &msg);
+    assert_eq!(app.git.commit.message.text(), "draft");
+
     let _ = delete_for_test(&dir);
 }

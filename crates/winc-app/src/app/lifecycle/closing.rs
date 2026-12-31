@@ -112,10 +112,7 @@ impl App {
     /// 关闭第 `index` 个标签；有未保存的修改时先询问。
     pub(in crate::app) fn close_tab(&mut self, index: usize) {
         if let Some(doc) = self.editor.documents.get(index) {
-            let ids = [doc.id];
-            if !self.confirm_editor_terminal_tabs(&ids) {
-                self.request_close(CloseRequest::Tabs(self.editor.panes.focused, ids.to_vec()));
-            }
+            self.close_tabs(vec![doc.id]);
         }
     }
 
@@ -896,7 +893,7 @@ impl App {
         };
 
         // 没有窗口（测试中）时不弹出，由测试直接回答（`answer_save_prompt`）。
-        if self.window.handle.is_none() {
+        if !self.window.has_ui() {
             return;
         }
         let mut buttons = vec![
@@ -1050,8 +1047,12 @@ impl App {
                 return;
             }
             if doc.path.is_none() {
-                self.closing.continuation = Some(prompt);
-                self.pick(Pick::SaveAs(id));
+                // 面板受理后才登记后续动作，未启动的请求不能替换已有的保存。
+                if self.try_pick(Pick::SaveAs(id)) {
+                    self.closing.continuation = Some(prompt);
+                } else {
+                    self.cancel_save_as(prompt);
+                }
                 return;
             }
             if self.prepares_on_save(id) {
@@ -1083,6 +1084,14 @@ impl App {
                 self.request_redraw();
             }
         }
+    }
+
+    /// 另存为未启动、取消或失败时停止本次关闭。
+    pub(in crate::app) fn cancel_save_as(&mut self, prompt: SavePrompt) {
+        if prompt.request == Some(CloseRequest::Quit) {
+            quit_abandoned();
+        }
+        self.resume_page_close();
     }
 
     /// 在所有未保存的修改都已保存或放弃之后，执行 `request` 对应的关闭。

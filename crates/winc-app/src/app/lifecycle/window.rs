@@ -87,16 +87,63 @@ impl App {
         self.place_traffic_lights();
     }
 
-    /// 隐藏窗口（macOS 上关闭窗口时）：应用留在程序坞中，点击图标时由 [`App::show_window`]
-    /// 重新显示。
-    ///
-    /// 全屏的窗口不直接隐藏，否则留下黑色的全屏空间：还有别的窗口时它随后被关掉，由系统退出
-    /// 全屏；否则先退出全屏，完成后再隐藏（[`App::finish_hiding`]）。
+    /// 隐藏窗口：应用仍在运行，由 [`App::show_window`] 重新显示。
     pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
+        self.window.hidden = true;
+        self.hide_system_window();
+    }
+
+    fn hide_system_window(&mut self) {
         if let Some(window) = &self.window.handle {
             window.set_visible(false);
+            // 已被遮住的窗口隐藏后可能不再收到 Occluded。此时系统预览也不用保留最后一帧了。
+            self.set_occluded(true);
         }
+    }
+
+    /// 直接销毁窗口时系统不一定发来失焦通知。先撤下依赖旧窗口的输入与辅助功能状态。
+    pub(super) fn release_window_input(&mut self) {
+        if self.plugins.is_some() {
+            self.page_interaction(None);
+            self.report_page_focus();
+        }
+        self.clear_tab_number_hints();
+        self.cancel_touch();
+        self.cancel_chord();
+        self.set_recording(false);
+    }
+
+    /// 系统直接销毁了窗口，未经过关闭确认。只拆下原生资源，保留标签、终端和窗口编号。
+    pub(in crate::app) fn window_destroyed(&mut self) {
+        self.window.focused = false;
+        self.pointer.modifiers = Default::default();
+        self.release_window_input();
+        self.frame.display_link = None;
+        self.input.touch.window_input = None;
+        self.input.touch.file_drop = None;
+        self.ime = Default::default();
+        self.frame.renderer = None;
+        self.window = WindowState {
+            hidden: self.window.hidden,
+            always_on_top: self.window.always_on_top,
+            settings_only: self.window.settings_only,
+            frame: self.window.frame,
+            session_due: self.window.session_due,
+            // 文件面板的回调仍会交给这个窗口，收到结果前不能再弹出另一个面板。
+            file_dialog: std::mem::take(&mut self.window.file_dialog),
+            destroyed: true,
+            focused: false,
+            ..WindowState::default()
+        };
+        self.drop_drags();
+        self.cursor_left();
+        self.set_occluded(true);
+
+        // 其他窗口不能留下不可见的编辑会话。
+        if !self.window.hidden && !self.closing.quit_requested {
+            self.show_window();
+        }        }
     }
 
     /// 打开 `targets` 里的文件，`文件:行:列` 跳到该位置，再把窗口切到前台。
@@ -294,6 +341,10 @@ impl App {
     /// 窗口建不起来（系统窗口或渲染器）：还有别的窗口时只放弃这一个（标成关掉，应用层去掉它），
     /// 否则结束。
     pub(super) fn give_up_window(&mut self, event_loop: &ActiveEventLoop) {
+        // 重建失败仍保留原来的文档，用户可以再次尝试。
+        if self.window.destroyed {
+            return;
+        }
         if self.link.shared.others() {
             self.window.handle = None;
             self.window.hidden = true;
@@ -356,18 +407,12 @@ impl App {
     ///
     /// 置顶不改变界面上的任何内容，因此切换后给出提示。
     pub(in crate::app) fn toggle_always_on_top(&mut self) {
-        use winit::window::WindowLevel;
-
         let Some(window) = &self.window.handle else {
             return;
         };
         let on = !self.window.always_on_top;
         self.window.always_on_top = on;
-        window.set_window_level(if on {
-            WindowLevel::AlwaysOnTop
-        } else {
-            WindowLevel::Normal
-        });
+        window.set_window_level(self.window.level());
         let message = if on {
             winc_i18n::t!("window-always-on-top-on")
         } else {
@@ -390,18 +435,28 @@ impl App {
         }
     }
 
-    /// 重新显示隐藏的窗口，并让它成为前台窗口；窗口没有隐藏时不做任何事。
+    /// 重新显示或成功重建系统窗口后，在首帧前恢复当前会话的可见状态。
+    pub(super) fn resume_window(&mut self) {
+        self.set_occluded(false);
+        if std::mem::take(&mut self.window.hidden) {
+            self.code_subscriptions();
+            self.ensure_open_terminal_tab();
+        }
+    }
+
+    /// 重新显示隐藏的窗口；系统窗口已被销毁时，由应用层在原来的窗口槽位上重建。
     ///
     /// 先在隐藏的窗口上画好一帧（开始页）再显示，不会先显示关闭前的画面。
     pub(in crate::app) fn show_window(&mut self) {
+        if self.window.destroyed {
+            if let Some(key) = self.link.key {
+                self.request_focus(key);
+            }
+            return;
+        }
         if !self.window.hidden {
             return;
         }
-        self.window.hidden = false;
-        self.code_subscriptions();
-        // 关着时系统当它看不见；显示之前先画好一帧，不等 `Occluded(false)`。
-        self.set_occluded(false);
-        self.ensure_open_terminal_tab();
         self.relayout();
         self.request_redraw();
         self.redraw();
@@ -834,6 +889,8 @@ pub(in crate::app) enum UnseenReclaim {
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
+    /// 系统窗口已经销毁，再次显示时只重建宿主，不重新恢复应用会话。
+    pub(crate) destroyed: bool,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
     /// 窗口当前是否以逐像素透明呈现（半透明主题；由渲染器和窗口状态决定，见
@@ -869,6 +926,8 @@ pub struct WindowState {
     pub(in crate::app) minimized: bool,
     /// 窗口持续不可见时的预览位图回收状态（见 [`App::unseen_reclaim_tick`]）。
     pub(in crate::app) unseen_reclaim: UnseenReclaim,
+    /// 文件面板属于编辑会话，重建系统窗口时仍要等待同一次选择。
+    pub(in crate::app) file_dialog: crate::windows::FileDialog,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     pub(in crate::app) cloaked: bool,
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
@@ -886,10 +945,33 @@ pub struct WindowState {
     pub(in crate::app) corners_supported: bool,
 }
 
+impl WindowState {
+    pub(super) fn level(&self) -> winit::window::WindowLevel {
+        use winit::window::WindowLevel;
+        if self.always_on_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
+    }
+
+    /// 只由系统面板的结果解除独占，应用内的目录选择也会调用 `on_picked`。
+    pub(super) fn finish_file_dialog(&mut self) {
+        #[cfg(windows)]
+        self.file_dialog.finish(self.handle.as_deref());
+    }
+
+    /// 桌面会话即使正在等待重建系统窗口，仍须询问用户。仅无头模式可跳过交互。
+    pub(in crate::app) fn has_ui(&self) -> bool {
+        self.handle.is_some() || self.destroyed
+    }
+}
+
 impl Default for WindowState {
     fn default() -> Self {
         Self {
             handle: None,
+            destroyed: false,
             controls: false,
             translucent: false,
             buttons: WindowControls::default(),
@@ -904,6 +986,7 @@ impl Default for WindowState {
             occluded: false,
             minimized: false,
             unseen_reclaim: UnseenReclaim::Visible,
+            file_dialog: Default::default(),
             cloaked: false,
             fullscreen: false,
             fullscreen_was_maximized: false,

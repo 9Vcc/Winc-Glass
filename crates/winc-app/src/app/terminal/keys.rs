@@ -59,7 +59,7 @@ impl App {
         }
         if input::paste_needs_confirm(&text, modes) {
             let message = t!("terminal-paste-confirm", count = text.lines().count());
-            if self.window.handle.is_some() {
+            if self.window.has_ui() {
                 // 换行可能直接执行命令。取消放在首位，回车和空格不能顺带确认粘贴。
                 use crate::app::AlertButton;
                 let buttons = vec![

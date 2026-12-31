@@ -170,8 +170,12 @@ fn blink_partial_damage_matches_full_redraw_and_preserves_hits() {
     use crate::app::lifecycle::damage::FrameDamage;
 
     let mut app = blank_app(false);
-    app.editor
-        .open_untitled_with("sample.rs", "fn main() {\n    let x = 42;\n}\n");
+    app.editor.open_untitled_with("sample.rs", CODE);
+    // 折叠后，第二个光标的显示行号与文档行号不同。
+    let doc = app.editor.active_mut().unwrap();
+    doc.fold_lines(0, 3);
+    let second = doc.text().line_start(4) + 8;
+    doc.set_selections(vec![Selection::point(0), Selection::point(second)], 0);
     app.focus = Focus::Editor;
     app.window.focused = true;
     app.blink.visible = true;
@@ -205,4 +209,5 @@ fn blink_partial_damage_matches_full_redraw_and_preserves_hits() {
     let partial_on = snapshot_pixels(&app);
     let full_on = full_redraw_pixels(&mut app);
     assert_eq!(partial_on, full_on);
+    assert!(full_off != full_on);
 }

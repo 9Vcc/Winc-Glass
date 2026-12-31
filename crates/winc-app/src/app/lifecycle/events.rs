@@ -88,6 +88,7 @@ impl ApplicationHandler<UserEvent> for App {
         let theme = forced_theme(&self.appearance.theme_choice).or_else(|| self.system_theme());
         let mut attributes = Window::default_attributes()
             .with_title(&title)
+            .with_window_level(self.window.level())
             .with_inner_size(LogicalSize::new(width, height))
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
             .with_theme(theme)
@@ -214,6 +215,8 @@ impl ApplicationHandler<UserEvent> for App {
         let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
+        #[cfg(windows)]
+        self.window.file_dialog.attach(window.as_ref());
         // 独立设置窗口在创建系统窗口前已列出设置，此时才能确定实际的显示后端。
         if self.settings.open && self.waits_for_callback() {
             self.settings.listed.frame_callback = true;
@@ -231,31 +234,36 @@ impl ApplicationHandler<UserEvent> for App {
         self.sync_zoom();
         self.sync_window_corners();
         self.place_traffic_lights();
-        self.install_system_hooks();
-        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、
-        // 辅助栏、侧栏。
-        self.refresh_exclude();
-        self.watch_folder();
-        self.watch_extra_folders();
-        self.load_run_configs_for_window();
-        self.restore_terminal_for_window();
-        self.restore_aux_for_window();
-        self.restore_sidebar_for_window();
+        if std::mem::take(&mut self.window.destroyed) {
+            // 只换系统窗口，现有目录监视、终端和窗格仍在。
+            self.resume_window();
+        } else {
+            self.install_system_hooks();
+            // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、
+            // 辅助栏、侧栏。
+            self.refresh_exclude();
+            self.watch_folder();
+            self.watch_extra_folders();
+            self.load_run_configs_for_window();
+            self.restore_terminal_for_window();
+            self.restore_aux_for_window();
+            self.restore_sidebar_for_window();
 
-        // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
-        // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
-        if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
-            self.format.formatter.prepare(|| {});
+            // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
+            // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
+            if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
+                self.format.formatter.prepare(|| {});
+            }
+
+            if self.editor.active.is_none()
+                && self.editor.workspace.is_some()
+                && self.panels.sidebar.visible
+            {
+                self.set_focus(Focus::Tree);
+            }
+
+            self.announce_readonly();
         }
-
-        if self.editor.active.is_none()
-            && self.editor.workspace.is_some()
-            && self.panels.sidebar.visible
-        {
-            self.set_focus(Focus::Tree);
-        }
-
-        self.announce_readonly();
 
         if !missing.is_empty() {
             let fonts = missing.join(winc_i18n::t!("workspace-list-separator"));
@@ -305,7 +313,13 @@ impl ApplicationHandler<UserEvent> for App {
         window.request_redraw();
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        // 菜单命令可能立即打开系统文件面板。只为用户操作恢复宿主，不因后台通知重开窗口。
+        if matches!(event, UserEvent::CommandMenu(_) | UserEvent::MenuCommand(_))
+            && !self.restore_window(event_loop)
+        {
+            return;
+        }
         self.handle_event(event);
         self.finish_input_event();
     }
@@ -317,6 +331,14 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// 只恢复已销毁的宿主。创建失败时会话仍在，但本次操作不能继续。
+    pub(crate) fn restore_window(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        if self.window.destroyed && !event_loop.exiting() {
+            self.resumed(event_loop);
+        }
+        !self.window.destroyed
+    }
+
     /// 事件处理完后更新焦点及输入法上下文，供下一次按键查询。
     fn finish_input_event(&mut self) {
         self.settle_focus();
@@ -346,6 +368,7 @@ impl App {
         }
         match event {
             WindowEvent::CloseRequested => self.request_close_window(),
+            WindowEvent::Destroyed => self.window_destroyed(),
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::Moved(_) => {
                 // 窗口移动后，此前的按下不再参与顶栏双击的判定。触摸拖动窗口时系统接管输入，
@@ -420,15 +443,16 @@ impl App {
             WindowEvent::ThemeChanged(theme) => self.system_theme_changed(theme),
             WindowEvent::Focused(focused) => {
                 // 窗口在文件对话框打开期间被激活（任务栏、Alt+Tab）：对话框回到前台。
-                if focused && let Some(window) = &self.window.handle {
-                    crate::windows::raise_file_dialog(window);
+                #[cfg(windows)]
+                if focused {
+                    self.window.file_dialog.raise();
                 }
                 self.focus_changed(focused);
             }
             // 窗口被完全遮挡、最小化或移到其他桌面时同样视为后台，恢复时按焦点状态处理。
             // 完全不可见时不绘制，并将呈现缓冲标记为可清除（打开多个窗口时只有可见窗口占用缓冲）；
             // 重新可见时立即重绘一帧。测量时窗口透明，系统将其视为不可见，此时仍然绘制。
-            WindowEvent::Occluded(occluded) => {
+            WindowEvent::Occluded(occluded) if !self.window.hidden => {
                 if occluded {
                     self.cancel_touch();
                 }
@@ -594,19 +618,7 @@ impl App {
         self.window.focused = focused;
         // 其他窗口可能改过候选窗的位置，下一帧重新设置。
         self.ime.last_area = None;
-        if !focused && self.plugins.is_some() {
-            self.page_interaction(None);
-            self.report_page_focus();
-        }
         self.update_foreground(focused);
-        // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
-        if !focused {
-            self.clear_tab_number_hints();
-            self.cancel_touch();
-            self.set_recording(false);
-            self.frame.after_paint = None;
-        }
-
         if focused {
             self.check_disk();
             self.reset_blink();
@@ -615,11 +627,12 @@ impl App {
             self.reload_state();
             self.refresh_plugin_secrets();
         } else {
+            self.release_window_input();
+            self.frame.after_paint = None;
             if self.editing_stepper() {
                 self.settings_leave_field();
             }
             self.vim_commit_insert_prefix();
-            self.cancel_chord();
             self.dismiss_command_popup();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
             self.dismiss_popup();
@@ -673,8 +686,15 @@ impl App {
             }
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::FontSamplesRead => self.request_redraw(),
-            UserEvent::Picked(kind, path) => self.on_picked(kind, path),
-            UserEvent::PluginFiles(ask, result) => self.plugin_files_picked(&ask, result),
+            UserEvent::Picked(kind, path) => {
+                self.window.finish_file_dialog();
+                self.on_picked(kind, path);
+            }
+            UserEvent::PluginFiles(ask, result) => {
+                self.window.finish_file_dialog();
+                self.code_files_picked(&ask, result);
+                self.request_redraw();
+            }
             UserEvent::ProjectIconSaved(result) => self.project_icon_saved(result),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
             UserEvent::TerminalLinkResolved(path, is_dir) => {

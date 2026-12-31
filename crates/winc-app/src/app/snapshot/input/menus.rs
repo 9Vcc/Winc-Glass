@@ -110,6 +110,10 @@ fn save_all_saves_named_files_before_asking_where_to_save_untitled_ones() {
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.starts_with("// x"), "{}", path.display());
     }
+    // 重复请求和其他文档迟到的选择都不能接管或取消草稿的保存。
+    let other = app.editor.active().unwrap().id;
+    assert!(!app.try_pick(Pick::SaveAs(draft)));
+    app.on_picked(Pick::SaveAs(other), None);
     assert!(app.closing.continuation.is_some());
     app.on_picked(Pick::SaveAs(draft), None);
     assert!(app.editor.document(draft).unwrap().is_dirty());

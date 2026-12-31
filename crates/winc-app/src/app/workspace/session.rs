@@ -103,7 +103,7 @@ impl App {
     /// 「不再询问」。
     /// 没有窗口（测试中）时直接在此窗口打开。
     fn ask_open_folder(&mut self, target: PathBuf) {
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             use crate::app::AlertButton;
             use winc_i18n::t;
 
@@ -197,7 +197,7 @@ impl App {
                 }
             }
             // 没有打开目录时，窗口里带内容的未命名文档要问过才移入该目录。
-            None if self.window.handle.is_some() && self.has_unsaved_untitled() => {
+            None if self.window.has_ui() && self.has_unsaved_untitled() => {
                 self.ask_move_untitled(target);
             }
             None => self.open_first_folder(&target),

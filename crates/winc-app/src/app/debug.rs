@@ -520,7 +520,7 @@ impl App {
         let config = &entry.config;
         // 没有窗口（测试）时无法询问。
         if entry.file
-            || self.window.handle.is_none()
+            || !self.window.has_ui()
             || (self.state).command_approved(&trust_key(&entry), &config.approval())
         {
             self.begin_debugging(entry);

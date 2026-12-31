@@ -896,7 +896,7 @@ impl App {
         range: Option<Box<Sections>>,
         approval: Approval,
     ) -> Result<(), FormatError> {
-        if self.window.handle.is_some() {
+        if self.window.has_ui() {
             use crate::app::AlertButton;
 
             let message = if approval.on_save {

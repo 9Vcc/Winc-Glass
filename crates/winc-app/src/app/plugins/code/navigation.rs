@@ -96,11 +96,16 @@ impl App {
 
     /// 页面被遮挡时不接受定位请求。
     pub(super) fn page_covered(&self) -> bool {
+        self.page_focus_blocked() || self.popup().is_some()
+    }
+
+    // 上下文菜单保留控件焦点，但不接受插件的定位请求。
+    fn page_focus_blocked(&self) -> bool {
         self.settings.open
-            || self.modal_open()
             || self.overlays.has_dialog()
             || self.overlays.picker.open
-            || (self.window.handle.is_some() && !self.window.focused)
+            || self.overlays.alert.is_some()
+            || (self.window.has_ui() && !self.window.focused)
     }
 
     /// 显式指定的标签须属于请求页面。省略标签时优先取键盘所在页，否则只接受唯一可见的页面。
@@ -346,13 +351,7 @@ impl App {
         let doc = self.keyboard_page()?;
         let page = self.plugin_page(doc)?;
         let key = page.focus.as_deref()?;
-        if page.detached()
-            || self.settings.open
-            || self.overlays.has_dialog()
-            || self.overlays.picker.open
-            || self.overlays.alert.is_some()
-            || (self.window.handle.is_some() && !self.window.focused)
-        {
+        if page.detached() || self.page_focus_blocked() {
             return None;
         }
         let PageState::Ready(tree) = &page.state else {
